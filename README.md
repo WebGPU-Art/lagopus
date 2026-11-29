@@ -7,9 +7,13 @@
 
 ![Dandelions, made previously with Triadica](https://pbs.twimg.com/media/FlUvndXaYAEK0iu?format=jpg)
 
-### 0.5.21 候选 / Calcit 0.49.0
+### 0.5.22 候选 / Calcit 0.52.0
 
-请配对正式 Calcit 和 `@calcit/procs` 0.49.0，重新安装依赖并生成 JS；使用 Quaternion 0.2.29 和 JS-FFI 0.2.26。渲染接口、数据格式和 HUD 保持，正式 tag 发布后再升级。39 处旧默认值改为仅在 nil 时回退，保留 false 与默认值的惰性求值。开放属性、宿主对象缓存等动态边界仍需逐项收窄。
+候选模块使用 Calcit / `@calcit/procs` 0.52.0、Quaternion 0.2.31 和 JS-FFI 0.2.29；重新安装依赖并生成 JS。公开渲染接口及 HUD 保持，正式版本以 Git tag 为准。
+
+### 0.5.21 / Calcit 0.49.0
+
+请配对正式 Calcit 和 `@calcit/procs` 0.49.0，重新安装依赖并生成 JS；使用 Quaternion 0.2.29 和 JS-FFI 0.2.26。渲染接口、数据格式和 HUD 保持，升级后重新生成 JS。39 处旧默认值改为仅在 nil 时回退，保留 false 与默认值的惰性求值。开放属性、宿主对象缓存等动态边界仍需逐项收窄。
 
 0.49 迁移将缺失值转换为 Option，并明确历史几何、折线及宿主输入的受检边界；原默认值、错误顺序和数据格式保留。现有弱类型汇总仍有 29 处 unsafe、32 处 schema Dynamic 与 11 处 nil；真实 WebGPU 设备尚未重新验收。
 
@@ -70,7 +74,7 @@ CLI/runtime 仍配对正式 0.32.1，原正式依赖图保持。新 tag 验收�
 
 ### 开发与部署
 
-使用 Node.js 24、Yarn 4.18.0、Caps 0.1.2 和正式 Calcit 0.49.0：
+使用 Node.js 24、Yarn 4.18.0、Caps 0.1.2 和正式 Calcit 0.52.0：
 
 ```sh
 caps --strict --ci
