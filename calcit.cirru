@@ -649,9 +649,7 @@
             let
                 position $ v3-js $ lagopus.math/require-v3
                   .unwrap $ get props :position
-                host-props $ unsafe-coerce
-                  to-js-data $ assoc props :position position
-                  , JsObject
+                host-props $ contract/expect-object |button-props $ to-js-data (assoc props :position position)
                 create! $ unsafe-coerce compButton $ Fn JsObject
                   Fn JsObject
                     Fn Op $ -> Unit
@@ -715,9 +713,7 @@
             let
                 position $ v3-js $ lagopus.math/require-v3
                   .unwrap $ get props :position
-                host-props $ unsafe-coerce
-                  to-js-data $ assoc props :position position
-                  , JsObject
+                host-props $ contract/expect-object |flat-button-props $ to-js-data (assoc props :position position)
                 create! $ unsafe-coerce compFlatButton $ Fn JsObject
                   Fn JsObject
                     Fn Op $ -> Unit
@@ -742,7 +738,7 @@
                     -> Unit
                   -> JsObject
               create!
-                unsafe-coerce (to-js-data props) JsObject
+                contract/expect-object |slider-props $ to-js-data props
                 fn (move d!)
                   hint-fn $ Fn Motion
                     Fn Op $ -> Unit
@@ -777,6 +773,7 @@
             |@triadica/lagopus/lib/comp/button.mjs :refer $ compFlatButton
             quaternion.vector :refer $ v3
             quaternion.complex :refer $ complex
+            js-ffi.contract :as contract
     'lagopus.comp.container $ %{} 'FileEntry
       :defs $ {}
         'city-wgsl $ %{} 'CodeEntry (:doc |)
