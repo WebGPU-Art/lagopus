@@ -7,9 +7,11 @@
 
 ![Dandelions, made previously with Triadica](https://pbs.twimg.com/media/FlUvndXaYAEK0iu?format=jpg)
 
-### 0.5.21 候选 / Calcit 0.48.0
+### 0.5.21 候选 / Calcit 0.49.0
 
-请配对正式 Calcit 和 `@calcit/procs` 0.48.0，重新安装依赖并生成 JS；使用 Quaternion 0.2.29 和 JS-FFI 0.2.26。渲染接口、数据格式和 HUD 保持，正式 tag 发布后再升级。39 处旧默认值改为仅在 nil 时回退，保留 false 与默认值的惰性求值。开放属性、宿主对象缓存等动态边界仍需逐项收窄。
+请配对正式 Calcit 和 `@calcit/procs` 0.49.0，重新安装依赖并生成 JS；使用 Quaternion 0.2.29 和 JS-FFI 0.2.26。渲染接口、数据格式和 HUD 保持，正式 tag 发布后再升级。39 处旧默认值改为仅在 nil 时回退，保留 false 与默认值的惰性求值。开放属性、宿主对象缓存等动态边界仍需逐项收窄。
+
+0.49 迁移将缺失值转换为 Option，并明确历史几何、折线及宿主输入的受检边界；原默认值、错误顺序和数据格式保留。现有弱类型汇总仍有 29 处 unsafe、32 处 schema Dynamic 与 11 处 nil；真实 WebGPU 设备尚未重新验收。
 
 ### 0.5.19 / Calcit 0.45.1
 
@@ -68,7 +70,7 @@ CLI/runtime 仍配对正式 0.32.1，原正式依赖图保持。新 tag 验收�
 
 ### 开发与部署
 
-使用 Node.js 24、Yarn 4.18.0、Caps 0.1.2 和正式 Calcit 0.48.0：
+使用 Node.js 24、Yarn 4.18.0、Caps 0.1.2 和正式 Calcit 0.49.0：
 
 ```sh
 caps --strict --ci
@@ -81,7 +83,7 @@ corepack yarn dev
 
 CI 保留完整 strict、全定义、18 个公开命名空间及附带测试，不跳过 proof audit。生产构建使用 `VITE_BASE_URL=https://cos-sh.tiye.me/WebGPU-Art/lagopus/`，COS action 的 `public-base-url` 启用内置校验；服务器部署路径不变。PR 只检查和构建，不上传生产资源。需要原有 `COS_BUCKET`、`COS_SECRET_ID`、`COS_SECRET_KEY`、`rsync_private_key` secrets。
 
-这次迁移没有清零全部类型债务：当前仍有 48 处既有 unsafe 宿主边界；schema Dynamic 从 76 降至 66（保留真实受检 V3 入口）。没有放宽类型门禁或质量基线；后续应继续按真实宿主合同收窄，而不是以数量取代代码检查。WebGPU 页面验收与 CI、部署状态分别确认。
+这次迁移没有清零全部类型债务：当前仍有 29 处既有 unsafe 宿主边界及 32 处 schema Dynamic（保留真实受检 V3 入口）。没有放宽类型门禁或质量基线；后续应继续按真实宿主合同收窄，而不是以数量取代代码检查。WebGPU 页面验收与 CI、部署状态分别确认。
 
 ### APIs
 

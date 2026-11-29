@@ -72,6 +72,14 @@
                 do (eprintln "|Unknown format" format) |float32
           :examples $ []
           :schema $ quote $ Fn Input (-> String) (:generics Input) (:features :io)
+        'checked-cached-object $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn checked-cached-object (value)
+            if
+              = :js-object $ type-of value
+              contract/expect-object "|cached renderer host object" value
+              raise "|Expected a cached renderer host object"
+          :examples $ []
+          :schema $ quote $ Fn Input (-> JsObject) (:generics Input) (:features :js-ffi) (:open :decode)
         'clear-object-cache! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn clear-object-cache! ()
             reset! *object-cache $ {}
@@ -128,6 +136,7 @@
             -> Unit
             :generics Input
             :features :io
+            :open :decode
         'collect-index-values! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn collect-index-values! (values collect!)
             &doseq (value values)
@@ -146,14 +155,14 @@
                 + acc $ count-recursive y
               , 1
           :examples $ []
-          :schema $ quote $ Fn T (-> Number) (:generics T)
+          :schema $ quote $ Fn T (-> Number) (:generics T) (:open :reflect)
         'create-object! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn create-object! (options attrs-list vertices-size buffers)
             let
                 indices $ get options :indices
-                textures $ match (get options :textures)
-                  (:some matched-field-value)
-                    if (nil? matched-field-value) ([]) matched-field-value
+                textures $ match
+                  present-option $ get options :textures
+                  (:some value) value
                   (:none) ([])
               contract/expect-object |renderer $ createRenderer $ js-object
                 :shader $ inject-shader-snippets $ decode-map-as
@@ -166,10 +175,10 @@
                 :verticesLength vertices-size
                 :vertices $ js-array & buffers
                 :hitRegion nil
-                :indices $ match indices
+                :indices $ match (present-option indices)
                   (:none) js/undefined
                   (:some indices)
-                    if (nil? indices) js/undefined $ let
+                    let
                         arr $ js-cast (js-array) NumberArray
                         collect! $ fn (x)
                           hint-fn $ Fn Number (-> Unit) (:features :js-ffi)
@@ -202,7 +211,7 @@
               IndexChunk :children $ decode-map-as value $ List IndexValue
               IndexChunk :index $ decode-map-as value Number
           :examples $ []
-          :schema $ quote $ Fn T (-> IndexChunk) (:generics T)
+          :schema $ quote $ Fn T (-> IndexChunk) (:generics T) (:open :decode)
           :tests $ [] $ %{} 'TestEntry (:name |rejects-invalid-nested-index)
             :code $ quote $ assert= true
               try
@@ -224,7 +233,7 @@
                 decode-map-as value $ List Number
               true $ decode-map-as value Number
           :examples $ []
-          :schema $ quote $ Fn Input (-> VertexAttribute) (:generics Input)
+          :schema $ quote $ Fn Input (-> VertexAttribute) (:generics Input) (:open :decode)
         'expand-attr $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn expand-attr (x)
             if (enum? x)
@@ -236,10 +245,12 @@
           :schema $ quote $ Fn Input
             -> $ Map Tag Dynamic
             :generics Input
+            :open :decode
         'group $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn group (a & children)
             if
-              not $ or (nil? a)
+              not $ or
+                .none? $ present-option $ Some a
                 &= a $ {}
               eprintln "|group options is not used at current" a
             let
@@ -257,6 +268,16 @@
             -> code (browser/replace-first "|#import lagopus::simplex" wgsl-simplex) (browser/replace-first "|#import lagopus::perspective" wgsl-perspective) (browser/replace-first "|#import lagopus::colors" wgsl-colors) (browser/replace-first "|#import lagopus::rand" wgsl-rand) (browser/replace-first "|#import lagopus::rotation" wgsl-rotation) (browser/replace-first "|#import lagopus::hsluv" wgsl-hsluv)
           :examples $ []
           :schema $ quote $ Fn String (-> String)
+        'invoke-legacy-writer! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn invoke-legacy-writer! (writer collect!)
+            if (fn? writer) (writer collect!) (raise "|Expected object writer function")
+            , &unit
+          :examples $ []
+          :schema $ quote $ Fn Input
+            Fn (List Vertex) (-> Unit)
+            -> Unit
+            :generics Input Vertex
+            :open :decode
         'make-empty-js-arrays $ %{} 'CodeEntry
           :doc "|create nested array of js, as placeholder for attributes data"
           :code $ quote $ defn make-empty-js-arrays (n)
@@ -279,10 +300,7 @@
                         v $ f
                       reset! *object-cache $ assoc @*object-cache f v
                       , v
-              if
-                = :js-object $ type-of value
-                contract/expect-object "|cached renderer host object" value
-                raise "|Expected a cached renderer host object"
+              checked-cached-object value
           :examples $ []
           :schema $ quote $ Fn
             Fn (-> R) (:features :io)
@@ -340,7 +358,7 @@
               fn (collect!)
                 let
                     writer $ .unwrap $ get options :writer
-                  if (fn? writer) (writer collect!) (raise "|Expected object writer function")
+                  invoke-legacy-writer! writer collect!
                 , &unit
               fn (record idx)
                 let
@@ -412,6 +430,25 @@
           :schema $ quote $ Fn VertexAttribute
             Fn Number $ -> Unit
             -> Unit
+        'present-option $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn present-option (value)
+            match value
+              (:none) None
+              (:some item)
+                if (nil? item) None $ Some item
+          :examples $ []
+          :schema $ quote $ Fn (Option T)
+            -> $ Option T
+            :generics T
+            :open :decode
+          :tests $ [] $ %{} 'TestEntry (:name |preserves-false-and-zero)
+            :code $ quote $ do
+              assert= None $ present-option None
+              assert= None $ present-option $ Some nil
+              assert= (Some false)
+                present-option $ Some false
+              assert= (Some 0)
+                present-option $ Some 0
         'read-attribute-layout $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn read-attribute-layout (raw)
             let
@@ -612,9 +649,7 @@
             let
                 position $ v3-js $ lagopus.math/require-v3
                   .unwrap $ get props :position
-                host-props $ unsafe-coerce
-                  to-js-data $ assoc props :position position
-                  , JsObject
+                host-props $ contract/expect-object |button-props $ to-js-data (assoc props :position position)
                 create! $ unsafe-coerce compButton $ Fn JsObject
                   Fn JsObject
                     Fn Op $ -> Unit
@@ -672,14 +707,13 @@
             -> JsObject
             :generics Op
             :features :io :js-ffi
+            :open :decode
         'comp-flat-button $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-flat-button (props on-click)
             let
                 position $ v3-js $ lagopus.math/require-v3
                   .unwrap $ get props :position
-                host-props $ unsafe-coerce
-                  to-js-data $ assoc props :position position
-                  , JsObject
+                host-props $ contract/expect-object |flat-button-props $ to-js-data (assoc props :position position)
                 create! $ unsafe-coerce compFlatButton $ Fn JsObject
                   Fn JsObject
                     Fn Op $ -> Unit
@@ -704,7 +738,7 @@
                     -> Unit
                   -> JsObject
               create!
-                unsafe-coerce (to-js-data props) JsObject
+                contract/expect-object |slider-props $ to-js-data props
                 fn (move d!)
                   hint-fn $ Fn Motion
                     Fn Op $ -> Unit
@@ -739,6 +773,7 @@
             |@triadica/lagopus/lib/comp/button.mjs :refer $ compFlatButton
             quaternion.vector :refer $ v3
             quaternion.complex :refer $ complex
+            js-ffi.contract :as contract
     'lagopus.comp.container $ %{} 'FileEntry
       :defs $ {}
         'city-wgsl $ %{} 'CodeEntry (:doc |)
@@ -843,11 +878,9 @@
                   .unwrap $ get states :cursor
                   List Tag
                 state $ decode-map-as
-                  match (get states :data)
-                    (:some matched-field-value)
-                      if (nil? matched-field-value)
-                        {} $ :pos $ [] 60 0 0
-                        , matched-field-value
+                  match
+                    present-option $ get states :data
+                    (:some value) value
                     (:none)
                       {} $ :pos $ [] 60 0 0
                   Map Tag lagopus.main/DemoPosition
@@ -1137,7 +1170,7 @@
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns lagopus.comp.container
           :require
-            lagopus.alias :refer $ group object
+            lagopus.alias :refer $ group object present-option
             lagopus.comp.button :refer $ comp-button comp-slider comp-drag-point comp-flat-button
             lagopus.comp.curves :refer $ comp-curves comp-axis comp-polylines comp-polylines-marked break-mark
             lagopus.comp.spots :refer $ comp-spots comp-bubbles
@@ -1155,14 +1188,14 @@
         'comp-cube $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-cube (options)
             let
-                base $ lagopus.math/require-v3 $ match (get options :position)
-                  (:some matched-field-value)
-                    if (nil? matched-field-value) (v3 0 0 0) matched-field-value
+                base $ lagopus.math/require-v3 $ match
+                  present-option $ get options :position
+                  (:some value) value
                   (:none) (v3 0 0 0)
                 radius $ decode-map-as
-                  match (get options :radius)
-                    (:some matched-field-value)
-                      if (nil? matched-field-value) 80 matched-field-value
+                  match
+                    present-option $ get options :radius
+                    (:some value) value
                     (:none) 80
                   , 'Number
               object $ {} (:shader wgsl-cube)
@@ -1204,7 +1237,7 @@
         :code $ quote $ ns lagopus.comp.cube
           :require
             lagopus.config :refer $ inline-shader
-            lagopus.alias :refer $ object
+            lagopus.alias :refer $ object present-option
             quaternion.vector :refer $ &v+ v-cross v-scale v-dot &v- v+ v3
     'lagopus.comp.curves $ %{} 'FileEntry
       :defs $ {}
@@ -1495,20 +1528,20 @@
             let
                 curves $ map
                   decode-map-as
-                    match (get options :curves)
-                      (:some matched-field-value)
-                        if (nil? matched-field-value) ([]) matched-field-value
+                    match
+                      present-option $ get options :curves
+                      (:some value) value
                       (:none) ([])
                     List $ List Dynamic
                   , normalize-curve
               object $ {}
-                :shader $ match (get options :shader)
-                  (:some matched-field-value)
-                    if (nil? matched-field-value) wgsl-curves matched-field-value
+                :shader $ match
+                  present-option $ get options :shader
+                  (:some value) value
                   (:none) wgsl-curves
-                :topology $ match (get options :topology)
-                  (:some matched-field-value)
-                    if (nil? matched-field-value) :triangle-list matched-field-value
+                :topology $ match
+                  present-option $ get options :topology
+                  (:some value) value
                   (:none) :triangle-list
                 :attrs-list $ [] (:: :float32x3 :position) (:: :uint32 :brush) (:: :float32x3 :direction) (:: :float32 :curve_ratio) (:: :uint32 :color_index) (:: :float32 :width)
                 :data $ let
@@ -1526,13 +1559,13 @@
               object-writer-with
                 .merge
                   {}
-                    :shader $ match (get options :shader)
-                      (:some matched-field-value)
-                        if (nil? matched-field-value) wgsl-polylines matched-field-value
+                    :shader $ match
+                      present-option $ get options :shader
+                      (:some value) value
                       (:none) wgsl-polylines
-                    :topology $ match (get options :topology)
-                      (:some matched-field-value)
-                        if (nil? matched-field-value) :triangle-list matched-field-value
+                    :topology $ match
+                      present-option $ get options :topology
+                      (:some value) value
                       (:none) :triangle-list
                     :attrs-list $ [] (:: :float32x3 :position) (:: :uint32 :brush) (:: :float32x3 :direction) (:: :float32 :width)
                   select-keys options $ [] :get-params :compute-options
@@ -1549,15 +1582,14 @@
                             emit-polyline-points *prev (decode-polyline-input x) write!
                           emit-polyline-points *prev (decode-polyline-input p) write!
                         , &unit
-                    match chunk-writer!
+                    match (present-option chunk-writer!)
                       (:none) (eprintln "|expected polylines writer")
                       (:some writer)
-                        if (nil? writer) (eprintln "|expected polylines writer")
-                          if (fn? writer) (writer collect!) (raise "|Expected polylines writer function")
+                        if (fn? writer) (writer collect!) (raise "|Expected polylines writer function")
                   , &unit
                 , polylines-attribute
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io :state)
+          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io :state) (:open :decode)
         'comp-polylines-marked $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-polylines-marked (options)
             let
@@ -1565,13 +1597,13 @@
               object-writer-with
                 .merge
                   {}
-                    :shader $ match (get options :shader)
-                      (:some matched-field-value)
-                        if (nil? matched-field-value) wgsl-polylines-marked matched-field-value
+                    :shader $ match
+                      present-option $ get options :shader
+                      (:some value) value
                       (:none) wgsl-polylines-marked
-                    :topology $ match (get options :topology)
-                      (:some matched-field-value)
-                        if (nil? matched-field-value) :triangle-list matched-field-value
+                    :topology $ match
+                      present-option $ get options :topology
+                      (:some value) value
                       (:none) :triangle-list
                     :attrs-list $ [] (:: :float32x3 :position) (:: :uint32 :brush) (:: :float32x3 :direction) (:: :float32 :width) (:: :float32 :mark)
                   select-keys options $ [] :get-params :compute-options
@@ -1588,15 +1620,14 @@
                             emit-polyline-points-marked *prev (decode-marked-polyline-input x) write!
                           emit-polyline-points-marked *prev (decode-marked-polyline-input p) write!
                         , &unit
-                    match chunk-writer!
+                    match (present-option chunk-writer!)
                       (:none) (eprintln "|expected polylines writer")
                       (:some writer)
-                        if (nil? writer) (eprintln "|expected polylines writer")
-                          if (fn? writer) (writer collect!) (raise "|Expected polylines writer function")
+                        if (fn? writer) (writer collect!) (raise "|Expected polylines writer function")
                   , &unit
                 , polylines-marked-attribute
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io :state)
+          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io :state) (:open :decode)
         'count-hex $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn count-hex (xs)
             -> xs
@@ -1613,7 +1644,7 @@
                 decode-map-as point $ Map Tag Dynamic
                 , :position
           :examples $ []
-          :schema $ quote $ Fn T (-> quaternion.vector/V3) (:generics T)
+          :schema $ quote $ Fn T (-> quaternion.vector/V3) (:generics T) (:open :decode)
         'curve-width $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn curve-width (point)
             match
@@ -1627,7 +1658,7 @@
                   if (nil? width) 1 width
                   , Number
           :examples $ []
-          :schema $ quote $ Fn T (-> Number) (:generics T)
+          :schema $ quote $ Fn T (-> Number) (:generics T) (:open :decode)
         'decode-marked-polyline-input $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-marked-polyline-input (raw)
             if (enum? raw)
@@ -1638,7 +1669,7 @@
                 _ $ raise "|Expected polyline vertex or break Enum"
               raise "|Expected polyline vertex or break Enum"
           :examples $ []
-          :schema $ quote $ Fn T (-> MarkedPolylineInput) (:generics T)
+          :schema $ quote $ Fn T (-> MarkedPolylineInput) (:generics T) (:open :decode)
         'decode-polyline-input $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-polyline-input (raw)
             if (enum? raw)
@@ -1649,7 +1680,7 @@
                 _ $ raise "|Expected polyline vertex or break Enum"
               raise "|Expected polyline vertex or break Enum"
           :examples $ []
-          :schema $ quote $ Fn T (-> PolylineInput) (:generics T)
+          :schema $ quote $ Fn T (-> PolylineInput) (:generics T) (:open :decode)
         'emit-polyline-points $ %{} 'CodeEntry (:doc "|Emit geometry from a decoded point or break.")
           :code $ quote $ defn emit-polyline-points (*prev p write!)
             match p
@@ -1726,7 +1757,7 @@
               position->v3 $ decode-map-as point $ List Number
               position->v3 $ lagopus.math/require-v3 point
           :examples $ []
-          :schema $ quote $ Fn T (-> quaternion.vector/V3) (:generics T)
+          :schema $ quote $ Fn T (-> quaternion.vector/V3) (:generics T) (:open :decode)
           :tests $ [] $ %{} 'TestEntry (:name |checks-legacy-coordinate-lists)
             :code $ quote $ do
               assert= (v3 1 2 3)
@@ -1782,7 +1813,7 @@
           :code $ quote $ defn read-curve-point (raw)
             CurvePoint :position (curve-position raw) :width (curve-width raw) :enum-source? $ enum? raw
           :examples $ []
-          :schema $ quote $ Fn T (-> CurvePoint) (:generics T)
+          :schema $ quote $ Fn T (-> CurvePoint) (:generics T) (:open :decode)
         'wgsl-curves $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-curves (inline-shader |curves)
           :examples $ []
@@ -1799,7 +1830,7 @@
         :code $ quote $ ns lagopus.comp.curves
           :require
             lagopus.config :refer $ inline-shader
-            lagopus.alias :refer $ object group object-writer-with
+            lagopus.alias :refer $ object group object-writer-with present-option
             quaternion.vector :refer $ &v+ v-cross v-scale v-dot &v- v3
             lagopus.comp.stitch :refer $ comp-stitch
     'lagopus.comp.image $ %{} 'FileEntry
@@ -1876,56 +1907,56 @@
         'comp-plate $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-plate (options)
             let
-                base $ lagopus.math/require-v3 $ match (get options :position)
-                  (:some matched-field-value)
-                    if (nil? matched-field-value) (v3 0 0 0) matched-field-value
+                base $ lagopus.math/require-v3 $ match
+                  present-option $ get options :position
+                  (:some value) value
                   (:none) (v3 0 0 0)
-                x-direction $ lagopus.math/require-v3 $ match (get options :x-direction)
-                  (:some matched-field-value)
-                    if (nil? matched-field-value) (v3 1 0 0) matched-field-value
+                x-direction $ lagopus.math/require-v3 $ match
+                  present-option $ get options :x-direction
+                  (:some value) value
                   (:none) (v3 1 0 0)
-                y-direction $ lagopus.math/require-v3 $ match (get options :y-direction)
-                  (:some matched-field-value)
-                    if (nil? matched-field-value) (v3 0 1 0) matched-field-value
+                y-direction $ lagopus.math/require-v3 $ match
+                  present-option $ get options :y-direction
+                  (:some value) value
                   (:none) (v3 0 1 0)
                 radius $ decode-map-as
-                  match (get options :radius)
-                    (:some matched-field-value)
-                      if (nil? matched-field-value) 80 matched-field-value
+                  match
+                    present-option $ get options :radius
+                    (:some value) value
                     (:none) 80
                   , 'Number
                 iteration $ decode-map-as
-                  match (get options :iteration)
-                    (:some matched-field-value)
-                      if (nil? matched-field-value) 4 matched-field-value
+                  match
+                    present-option $ get options :iteration
+                    (:some value) value
                     (:none) 4
                   , 'Number
                 color $ decode-map-as
-                  match (get options :color)
-                    (:some matched-field-value)
-                      if (nil? matched-field-value) ([] 0.6 0.8 0.76) matched-field-value
+                  match
+                    present-option $ get options :color
+                    (:some value) value
                     (:none) ([] 0.6 0.8 0.76)
                   List Number
                 *counter $ ref 0
                 r-unit $ / radius iteration
-                transformer $ match (get options :transformer)
-                  (:some matched-field-value)
-                    if (nil? matched-field-value) identity matched-field-value
+                transformer $ match
+                  present-option $ get options :transformer
+                  (:some value) value
                   (:none) identity
                 chromatism $ decode-map-as
-                  match (get options :chromatism)
-                    (:some matched-field-value)
-                      if (nil? matched-field-value) 0.1 matched-field-value
+                  match
+                    present-option $ get options :chromatism
+                    (:some value) value
                     (:none) 0.1
                   , 'Number
               object $ {}
-                :shader $ match (get options :shader)
-                  (:some matched-field-value)
-                    if (nil? matched-field-value) wgsl-plate matched-field-value
+                :shader $ match
+                  present-option $ get options :shader
+                  (:some value) value
                   (:none) wgsl-plate
-                :topology $ match (get options :topology)
-                  (:some matched-field-value)
-                    if (nil? matched-field-value) :triangle-list matched-field-value
+                :topology $ match
+                  present-option $ get options :topology
+                  (:some value) value
                   (:none) :triangle-list
                 :attrs-list $ [] (:: :float32x3 :position) (:: :uint32 :idx)
                 :data $ map (range 6)
@@ -1979,7 +2010,7 @@
                   hint-fn $ Fn (-> JsObject) (:features :js-ffi)
                   js-array & $ .append color chromatism
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io :js-ffi)
+          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io :js-ffi) (:open :decode)
         'sqrt-3 $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def sqrt-3 (sqrt 3)
           :examples $ []
@@ -1992,7 +2023,7 @@
         :code $ quote $ ns lagopus.comp.plate
           :require
             lagopus.config :refer $ inline-shader
-            lagopus.alias :refer $ object
+            lagopus.alias :refer $ object present-option
             quaternion.vector :refer $ &v+ v-cross v-scale v-dot &v- v-length v3 v+
             lagopus.browser :as browser
     'lagopus.comp.sphere $ %{} 'FileEntry
@@ -2056,37 +2087,37 @@
         'comp-sphere $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-sphere (options)
             let
-                base $ lagopus.math/require-v3 $ match (get options :position)
-                  (:some matched-field-value)
-                    if (nil? matched-field-value) (v3 0 0 0) matched-field-value
+                base $ lagopus.math/require-v3 $ match
+                  present-option $ get options :position
+                  (:some value) value
                   (:none) (v3 0 0 0)
                 radius $ decode-map-as
-                  match (get options :radius)
-                    (:some matched-field-value)
-                      if (nil? matched-field-value) 40 matched-field-value
+                  match
+                    present-option $ get options :radius
+                    (:some value) value
                     (:none) 40
                   , 'Number
                 iteration $ decode-map-as
-                  match (get options :iteration)
-                    (:some matched-field-value)
-                      if (nil? matched-field-value) 2 matched-field-value
+                  match
+                    present-option $ get options :iteration
+                    (:some value) value
                     (:none) 2
                   , 'Number
                 color $ decode-map-as
-                  match (get options :color)
-                    (:some matched-field-value)
-                      if (nil? matched-field-value) ([] 0.6 0.8 0.76) matched-field-value
+                  match
+                    present-option $ get options :color
+                    (:some value) value
                     (:none) ([] 0.6 0.8 0.76)
                   List Number
                 *counter $ ref 0
               object $ {}
-                :shader $ match (get options :shader)
-                  (:some matched-field-value)
-                    if (nil? matched-field-value) wgsl-sphere matched-field-value
+                :shader $ match
+                  present-option $ get options :shader
+                  (:some value) value
                   (:none) wgsl-sphere
-                :topology $ match (get options :topology)
-                  (:some matched-field-value)
-                    if (nil? matched-field-value) :triangle-list matched-field-value
+                :topology $ match
+                  present-option $ get options :topology
+                  (:some value) value
                   (:none) :triangle-list
                 :attrs-list $ [] (:: :float32x3 :position) (:: :uint32 :idx)
                 :data $ map unit-triangles $ fn (xs)
@@ -2132,7 +2163,7 @@
         :code $ quote $ ns lagopus.comp.sphere
           :require
             lagopus.config :refer $ inline-shader
-            lagopus.alias :refer $ object
+            lagopus.alias :refer $ object present-option
             quaternion.vector :refer $ &v+ v-cross v-scale v-dot &v- v-length v3
     'lagopus.comp.spots $ %{} 'FileEntry
       :defs $ {}
@@ -2203,11 +2234,9 @@
           :code $ quote $ defn comp-bubbles (options)
             let
                 bubbles $ decode-map-as
-                  match (get options :bubbles)
-                    (:some matched-field-value)
-                      if (nil? matched-field-value)
-                        [] $ [] 0 0 0 100
-                        , matched-field-value
+                  match
+                    present-option $ get options :bubbles
+                    (:some value) value
                     (:none)
                       [] $ [] 0 0 0 100
                   List $ List Number
@@ -2239,42 +2268,42 @@
             let
                 points $ map
                   decode-map-as
-                    match (get options :points)
-                      (:some matched-field-value)
-                        if (nil? matched-field-value) ([]) matched-field-value
+                    match
+                      present-option $ get options :points
+                      (:some value) value
                       (:none) ([])
                     List Dynamic
                   , lagopus.alias/decode-vertex-attribute
-                color $ lagopus.alias/decode-vertex-attribute $ match (get options :color)
-                  (:some matched-field-value)
-                    if (nil? matched-field-value) ([] 0.8 0.8 1) matched-field-value
+                color $ lagopus.alias/decode-vertex-attribute $ match
+                  present-option $ get options :color
+                  (:some value) value
                   (:none) ([] 0.8 0.8 1)
                 radius $ decode-map-as
-                  match (get options :radius)
-                    (:some matched-field-value)
-                      if (nil? matched-field-value) 12 matched-field-value
+                  match
+                    present-option $ get options :radius
+                    (:some value) value
                     (:none) 12
                   , 'Number
                 shift $ decode-map-as
-                  match (get options :shift)
-                    (:some matched-field-value)
-                      if (nil? matched-field-value) 40 matched-field-value
+                  match
+                    present-option $ get options :shift
+                    (:some value) value
                     (:none) 40
                   , 'Number
                 vertex-count $ &max 3 $ decode-map-as
-                  match (get options :vertex-count)
-                    (:some matched-field-value)
-                      if (nil? matched-field-value) 8 matched-field-value
+                  match
+                    present-option $ get options :vertex-count
+                    (:some value) value
                     (:none) 8
                   , 'Number
               object $ {}
-                :shader $ match (get options :shader)
-                  (:some matched-field-value)
-                    if (nil? matched-field-value) wgsl-spots matched-field-value
+                :shader $ match
+                  present-option $ get options :shader
+                  (:some value) value
                   (:none) wgsl-spots
-                :topology $ match (get options :topology)
-                  (:some matched-field-value)
-                    if (nil? matched-field-value) :triangle-list matched-field-value
+                :topology $ match
+                  present-option $ get options :topology
+                  (:some value) value
                   (:none) :triangle-list
                 :attrs-list $ [] (:: :float32x3 :base) (:: :float32x3 :color) (:: :float32 :radius) (:: :uint32 :vertex-count) (:: :uint32 :angle-idx) (:: :float32 :shift) (:: :uint32 :spot-idx)
                 :data $ map-indexed points $ fn (spot-idx base)
@@ -2302,7 +2331,7 @@
         :code $ quote $ ns lagopus.comp.spots
           :require
             lagopus.config :refer $ inline-shader
-            lagopus.alias :refer $ object
+            lagopus.alias :refer $ object present-option
             quaternion.vector :refer $ &v+ v+ v-cross v-scale v-dot &v- v3
             quaternion.complex :refer $ complex
     'lagopus.comp.stitch $ %{} 'FileEntry
@@ -2315,19 +2344,19 @@
           :code $ quote $ defn comp-stitch (props)
             let
                 chars $ decode-map-as
-                  match (get props :chars)
-                    (:some matched-field-value)
-                      if (nil? matched-field-value) ([] 0x1111) matched-field-value
+                  match
+                    present-option $ get props :chars
+                    (:some value) value
                     (:none) ([] 0x1111)
                   List Number
-                position $ lagopus.math/require-v3 $ match (get props :position)
-                  (:some matched-field-value)
-                    if (nil? matched-field-value) (v3 0 0 0) matched-field-value
+                position $ lagopus.math/require-v3 $ match
+                  present-option $ get props :position
+                  (:some value) value
                   (:none) (v3 0 0 0)
                 size $ decode-map-as
-                  match (get props :size)
-                    (:some matched-field-value)
-                      if (nil? matched-field-value) 24 matched-field-value
+                  match
+                    present-option $ get props :size
+                    (:some value) value
                     (:none) 24
                   , 'Number
                 gap 4
@@ -2474,7 +2503,7 @@
         :code $ quote $ ns lagopus.comp.stitch
           :require
             lagopus.config :refer $ inline-shader
-            lagopus.alias :refer $ group object
+            lagopus.alias :refer $ group object present-option
             quaternion.vector :refer $ &v+ v-cross v-scale v-dot &v- v3
             lagopus.browser :refer $ stitch-pattern
     'lagopus.config $ %{} 'FileEntry
@@ -2818,7 +2847,7 @@
           :code $ quote $ defn require-v3 (value)
             if (enum? value) (decode-map-as value 'quaternion.vector/V3) (raise |Expected-V3)
           :examples $ []
-          :schema $ quote $ Fn Input (-> quaternion.vector/V3) (:generics Input)
+          :schema $ quote $ Fn Input (-> quaternion.vector/V3) (:generics Input) (:open :decode)
         'rotate-3d $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn rotate-3d (origin axis-0 angle p)
             let
@@ -3032,7 +3061,7 @@
               color-atom .reset host-color
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
-          :schema $ quote $ Fn Color (-> Unit) (:generics Color) (:features :js-ffi)
+          :schema $ quote $ Fn Color (-> Unit) (:generics Color) (:features :js-ffi) (:open :decode)
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns lagopus.util
           :require (|bottom-tip :default hud!)
