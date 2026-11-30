@@ -839,14 +839,14 @@
                 states $ decode-map-as
                   .unwrap $ get store :states
                   Map Tag Dynamic
-              group nil (lagopus.alias/memo-object comp-tabs)
+              group ({}) (lagopus.alias/memo-object comp-tabs)
                 match
                   .unwrap-or (get store :tab) :lagopus/no-tab
                   :axis $ comp-axis $ Some
                     {} (:n 20) (:unit 20)
                   :mountains $ lagopus.alias/memo-object comp-mountains
                   :city $ lagopus.alias/memo-object comp-city
-                  :bends $ group nil
+                  :bends $ group $ {}
                   :cube $ comp-cube $ {}
                     :position $ v3 40 0 0
                     :radius 40
@@ -868,7 +868,7 @@
                   :triangles $ comp-triangles-demo
                   :image $ comp-image-demo textures-dict
                   :kaleidoscope $ comp-kaleidoscope textures-dict
-                  _ $ group nil
+                  _ $ group $ {}
           :examples $ []
           :schema $ quote $ Fn (Map Tag Dynamic) (Map Tag lagopus.gpu/Texture) (-> JsObject) (:features :io :state)
         'comp-control-demo $ %{} 'CodeEntry (:doc |)
@@ -884,7 +884,7 @@
                     (:none)
                       {} $ :pos $ [] 60 0 0
                   Map Tag lagopus.main/DemoPosition
-              group nil
+              group ({})
                 comp-slider
                   {} $ :position $ [] 0 0 0
                   fn (change _dispatch!)
@@ -980,13 +980,13 @@
           :schema $ quote $ Fn (-> JsObject) (:features :io)
         'comp-stitch-demo $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-stitch-demo ()
-            group nil $ comp-stitch $ {}
-              :chars $ [] 0xf2dfea34 0xc3c4a59d 0x88737645
+            group ({})
+              comp-stitch $ {} $ :chars ([] 0xf2dfea34 0xc3c4a59d 0x88737645)
           :examples $ []
           :schema $ quote $ Fn (-> JsObject) (:features :io)
         'comp-tabs $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-tabs ()
-            group nil
+            group ({})
               comp-button
                 {}
                   :position $ v3 0 260 0
@@ -1133,7 +1133,7 @@
           :code $ quote $ defn comp-triangles-demo ()
             let
                 width 2
-              group nil
+              group ({})
                 ; comp-polylines $ {} (; :topology :line-strip)
                   :writer $ fn (write!)
                     write! $ []
@@ -1488,36 +1488,37 @@
                 w $ decode-map-as
                   .unwrap-or (get settings :width) 1
                   , 'Number
-              group nil $ comp-polylines-marked $ {}
-                :shader $ inline-shader |axis
-                :writer $ fn (write!)
-                  hint-fn $ Fn
-                    Fn AxisStrokeInput $ -> Unit
-                    -> Unit
-                  &doseq
-                    idx $ range
-                      inc $ negate n
-                      , n
-                    write! $ AxisStrokePoint :vertex
-                      v3 (* idx unit) 0 0
-                      , w 0
-                  write! break-mark
-                  &doseq
-                    idx $ range
-                      inc $ negate n
-                      , n
-                    write! $ AxisStrokePoint :vertex
-                      v3 0 (* idx unit) 0
-                      , w 1
-                  write! break-mark
-                  &doseq
-                    idx $ range
-                      inc $ negate n
-                      , n
-                    write! $ AxisStrokePoint :vertex
-                      v3 0 0 $ * idx unit
-                      , w 2
-                  write! break-mark
+              group ({})
+                comp-polylines-marked $ {}
+                  :shader $ inline-shader |axis
+                  :writer $ fn (write!)
+                    hint-fn $ Fn
+                      Fn AxisStrokeInput $ -> Unit
+                      -> Unit
+                    &doseq
+                      idx $ range
+                        inc $ negate n
+                        , n
+                      write! $ AxisStrokePoint :vertex
+                        v3 (* idx unit) 0 0
+                        , w 0
+                    write! break-mark
+                    &doseq
+                      idx $ range
+                        inc $ negate n
+                        , n
+                      write! $ AxisStrokePoint :vertex
+                        v3 0 (* idx unit) 0
+                        , w 1
+                    write! break-mark
+                    &doseq
+                      idx $ range
+                        inc $ negate n
+                        , n
+                      write! $ AxisStrokePoint :vertex
+                        v3 0 0 $ * idx unit
+                        , w 2
+                    write! break-mark
           :examples $ []
           :schema $ quote $ Fn
             Option $ Map Tag Dynamic
