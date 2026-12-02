@@ -3046,7 +3046,7 @@
         'reset-clear-color! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn reset-clear-color! (color)
             let
-                color-atom $ unsafe-coerce atomClearColor ColorAtom
+                color-atom $ js-cast atomClearColor ColorAtom
                 host-color $ if (enum? color)
                   match color
                     (:rgba r g b a)
