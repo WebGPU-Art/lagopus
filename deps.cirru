@@ -1,5 +1,5 @@
 
-{} (:calcit-version |0.53.0)
-  :version |0.5.23
-  :dependencies $ {} (|calcit-lang/js-ffi |0.2.31)
-    |calcit-lang/quaternion |0.2.32
+{} (:calcit-version |0.57.0)
+  :version |0.5.24
+  :dependencies $ {} (|calcit-lang/js-ffi |0.2.34)
+    |calcit-lang/quaternion |0.2.33
