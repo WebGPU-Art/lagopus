@@ -606,9 +606,7 @@
           :schema $ quote $ Fn (-> MobileInfo) (:features :js-ffi)
         'replace-first $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn replace-first (text pattern replacement)
-            let
-                host $ unsafe-coerce text TextHost
-              host .replace pattern replacement
+            contract/expect-string |String.replace $ js/String.prototype.replace.call text pattern replacement
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn String String String (-> String) (:features :js-ffi)
