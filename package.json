@@ -1,5 +1,5 @@
 {
-  "version": "0.5.27",
+  "version": "0.5.26",
   "dependencies": {
     "@calcit/procs": "0.60.1",
     "@triadica/lagopus": "0.2.0",
