@@ -171,15 +171,15 @@
                 :topology $ to-string $ decode-map-as
                   .unwrap $ get options :topology
                   , 'Tag
-                :attrsList $ to-js-data attrs-list
+                :attrsList $ calcit.js/to-js-data attrs-list
                 :verticesLength vertices-size
-                :vertices $ js-array & buffers
+                :vertices $ calcit.js/js-array & buffers
                 :hitRegion nil
                 :indices $ match (present-option indices)
                   (:none) js/undefined
                   (:some indices)
                     let
-                        arr $ js-cast (js-array) NumberArray
+                        arr $ js-cast (calcit.js/js-array) NumberArray
                         collect! $ fn (x)
                           hint-fn $ Fn Number (-> Unit) (:features :js-ffi)
                           arr .push x
@@ -189,7 +189,7 @@
                 :getParams $ match (get options :get-params)
                   (:some value) value
                   (:none) js/null
-                :textures $ js-array & $ map
+                :textures $ calcit.js/js-array & $ map
                   decode-map-as textures $ List Dynamic
                   fn (texture)
                     hint-fn $ Fn Dynamic (-> Texture) (:features :js-ffi)
@@ -281,10 +281,10 @@
         'make-empty-js-arrays $ %{} 'CodeEntry
           :doc "|create nested array of js, as placeholder for attributes data"
           :code $ quote $ defn make-empty-js-arrays (n)
-            js-array & $ map (range n)
+            calcit.js/js-array & $ map (range n)
               fn (_idx)
                 hint-fn $ Fn Number (-> JsObject) (:features :js-ffi)
-                js-array
+                calcit.js/js-array
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn Number (-> JsObject) (:features :js-ffi)
@@ -338,7 +338,7 @@
                         , 'Tag
                       write! $ fn (x)
                         hint-fn $ Fn Number (-> Unit) (:features :js-ffi)
-                        aset buffer @*offset x
+                        calcit.js/aset buffer @*offset x
                         swap! *offset inc
                         , &unit
                     collect-from-records! data field idx write!
@@ -387,7 +387,7 @@
                   &doseq (record chunk) (swap! *counter inc)
                     &doseq (idx attribute-indices)
                       let
-                          arr $ js-cast (aget bundles idx) NumberArray
+                          arr $ js-cast (calcit.js/aget bundles idx) NumberArray
                           write! $ fn (value)
                             hint-fn $ Fn Number (-> Unit) (:features :js-ffi)
                             arr .push value
@@ -400,7 +400,7 @@
                     hint-fn $ Fn Number AttributeLayout (-> NumberBuffer) (:features :js-ffi)
                     js-cast
                       newBufferFormatArray (attr :format)
-                        contract/expect-object |vertex-array $ aget bundles idx
+                        contract/expect-object |vertex-array $ calcit.js/aget bundles idx
                       , lagopus.alias/NumberBuffer
                 create-object! options
                   map attrs-list $ fn (attr) (attr :source)
@@ -614,7 +614,7 @@
           :code $ quote $ defn set-resize-handler! (handler)
             let
                 window-host $ js-cast js/window Window
-              js-set window-host :onresize handler
+              calcit.js/js-set window-host :onresize handler
               , &unit
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
@@ -647,7 +647,7 @@
             let
                 position $ v3-js $ lagopus.math/require-v3
                   .unwrap $ get props :position
-                host-props $ contract/expect-object |button-props $ to-js-data (assoc props :position position)
+                host-props $ contract/expect-object |button-props $ calcit.js/to-js-data (assoc props :position position)
                 create! $ unsafe-coerce compButton $ Fn JsObject
                   Fn JsObject
                     Fn Op $ -> Unit
@@ -675,16 +675,16 @@
                   -> JsObject
                 host-props $ js-object
                   :color $ match color
-                    (:some value) (to-js-data value)
+                    (:some value) (calcit.js/to-js-data value)
                     (:none) js/null
                   :position $ match position
                     (:none)
-                      do (eprintln "|unknown position" nil) (js-array 10 0 0)
+                      do (eprintln "|unknown position" nil) (calcit.js/js-array 10 0 0)
                     (:some position)
                       if (enum? position)
                         v3-js $ lagopus.math/require-v3 position
-                        if (list? position) (to-js-data position)
-                          do (eprintln "|unknown position" position) (js-array 10 0 0)
+                        if (list? position) (calcit.js/to-js-data position)
+                          do (eprintln "|unknown position" position) (calcit.js/js-array 10 0 0)
               create! host-props $ fn (move d!)
                 hint-fn $ Fn Motion
                   Fn Op $ -> Unit
@@ -711,7 +711,7 @@
             let
                 position $ v3-js $ lagopus.math/require-v3
                   .unwrap $ get props :position
-                host-props $ contract/expect-object |flat-button-props $ to-js-data (assoc props :position position)
+                host-props $ contract/expect-object |flat-button-props $ calcit.js/to-js-data (assoc props :position position)
                 create! $ unsafe-coerce compFlatButton $ Fn JsObject
                   Fn JsObject
                     Fn Op $ -> Unit
@@ -736,7 +736,7 @@
                     -> Unit
                   -> JsObject
               create!
-                contract/expect-object |slider-props $ to-js-data props
+                contract/expect-object |slider-props $ calcit.js/to-js-data props
                 fn (move d!)
                   hint-fn $ Fn Motion
                     Fn Op $ -> Unit
@@ -760,7 +760,7 @@
           :code $ quote $ defn v3-js (position)
             match position $
               :v3 x y z
-              js-array x y z
+              calcit.js/js-array x y z
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn quaternion.vector/V3 (-> JsObject) (:features :js-ffi)
@@ -2007,7 +2007,7 @@
                                     []
                 :get-params $ fn ()
                   hint-fn $ Fn (-> JsObject) (:features :js-ffi)
-                  js-array & $ .append color chromatism
+                  calcit.js/js-array & $ .append color chromatism
           :examples $ []
           :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io :js-ffi) (:open :decode)
         'sqrt-3 $ %{} 'CodeEntry (:doc |)
@@ -2128,7 +2128,7 @@
                     .unwrap $ nth xs 2
                 :get-params $ fn ()
                   hint-fn $ Fn (-> JsObject) (:features :js-ffi)
-                  js-array & $ .append color 1
+                  calcit.js/js-array & $ .append color 1
           :examples $ []
           :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io :js-ffi :state)
         'pick-radian-middle $ %{} 'CodeEntry (:doc |)
@@ -2641,7 +2641,7 @@
                     :args $ []
                     :return $ :: 'JsNullish Context
                     :async true
-                context $ js-await $ initialize!
+                context $ calcit.js/js-await $ initialize!
               if (js-nullish? context) (raise "|WebGPU context initialization failed") (.-device context)
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
@@ -2663,9 +2663,9 @@
                   {}
                     :args $ [] Device 'JsObject
                     :return Texture
-                response $ js-await $ fetch! url
-                blob $ js-await $ response .blob
-                bitmap $ js-await $ decode! blob
+                response $ calcit.js/js-await $ fetch! url
+                blob $ calcit.js/js-await $ response .blob
+                bitmap $ calcit.js/js-await $ decode! blob
               upload! device $ js-object (:source bitmap)
                 :w $ .-width bitmap
                 :h $ .-height bitmap
@@ -2740,7 +2740,7 @@
         'load-images! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn load-images! (gpu-device *textures)
             let
-                texture $ js-await $ gpu/load-texture! gpu-device |https://cdn.tiye.me/logo/tiye.jpg
+                texture $ calcit.js/js-await $ gpu/load-texture! gpu-device |https://cdn.tiye.me/logo/tiye.jpg
               swap! *textures assoc :tiye texture
               , &unit
           :examples $ []
@@ -2755,9 +2755,9 @@
             if
               and bloom? $ not $ .-any mobile-info
               runtime/enable-bloom!
-            if dev? $ load-console-formatter!
-            js-await $ load-images!
-              js-await $ gpu/initialize-device!
+            if dev? $ calcit.js/load-console-formatter!
+            calcit.js/js-await $ load-images!
+              calcit.js/js-await $ gpu/initialize-device!
               , *global-textures
             runtime/initialize-textures!
             reset-clear-color! $ .unwrap-or bg-color $ lagopus.config/ClearColor :rgba 0.18 0.2 0.36 1
@@ -3056,7 +3056,7 @@
                         :b $ decode-map-as b 'Number
                         :a $ decode-map-as a 'Number
                     _ $ raise $ str "|unknown color: " color
-                  unsafe-coerce (to-js-data color) JsObject
+                  unsafe-coerce (calcit.js/to-js-data color) JsObject
               color-atom .reset host-color
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
