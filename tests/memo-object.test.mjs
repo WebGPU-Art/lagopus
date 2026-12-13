@@ -6,7 +6,10 @@ import test from 'node:test';
 const hook = registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === '@triadica/lagopus') {
-      return { url: 'data:text/javascript,export%20{}', shortCircuit: true };
+      return {
+        url: 'data:text/javascript,export%20const%20createRenderer%3Dundefined%2Cu32buffer%3Dundefined%2CnewBufferFormatLength%3Dundefined%2CnewBufferFormatArray%3Dundefined%3B',
+        shortCircuit: true,
+      };
     }
     return nextResolve(specifier, context);
   },

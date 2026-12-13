@@ -14,12 +14,17 @@
           :code $ quote $ defref *object-cache ({})
           :examples $ []
           :schema $ quote $ Ref
-            Map
-              Fn (-> Dynamic) (:features :io)
-              , Dynamic
+            Map Number $ Result JsObject String
+        'AttrShorthand $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defenum AttrShorthand (:float32 Tag) (:float32x2 Tag) (:float32x3 Tag) (:float32x4 Tag) (:uint32 Tag) (:sint32 Tag)
+          :examples $ []
+          :schema $ quote EnumDef
+        'AttrSourceValue $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defunion AttrSourceValue String Tag Number Bool
+          :examples $ []
         'AttributeLayout $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defstruct AttributeLayout (:format String)
-            :source $ Map Tag Dynamic
+            :source $ Map Tag AttrSourceValue
           :examples $ []
           :schema $ quote StructDef
         'IndexChunk $ %{} 'CodeEntry (:doc |)
@@ -51,6 +56,12 @@
           :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
+        'OptionValue $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defunion OptionValue Bool Number String Tag quaternion.vector/V3 quaternion.complex/Complex lagopus.gpu/Texture AttrShorthand IndexedVertex VertexRow JsValue
+            Fn (-> JsValue) (:features :js-ffi)
+            List OptionValue
+            Map Tag OptionValue
+          :examples $ []
         'VertexAttribute $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defunion VertexAttribute Number quaternion.vector/V3 (List Number)
           :examples $ []
@@ -59,6 +70,14 @@
           :code $ quote $ defunion VertexFormat Tag String
           :examples $ []
           :schema $ quote UnionDef
+        'VertexRow $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defenum VertexRow (:v1 VertexAttribute) (:v2 VertexAttribute VertexAttribute) (:v3 VertexAttribute VertexAttribute VertexAttribute) (:v6 VertexAttribute VertexAttribute VertexAttribute VertexAttribute VertexAttribute VertexAttribute) (:v7 VertexAttribute VertexAttribute VertexAttribute VertexAttribute VertexAttribute VertexAttribute VertexAttribute)
+          :examples $ []
+          :schema $ quote EnumDef
+        'attr-source $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn attr-source (v) v
+          :examples $ []
+          :schema $ quote $ Fn AttrSourceValue (-> AttrSourceValue)
         'buffer-format $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn buffer-format (format)
             match (try-decode-map-as format lagopus.alias/VertexFormat)
@@ -74,17 +93,20 @@
           :schema $ quote $ Fn Input (-> String) (:generics Input) (:features :io)
         'checked-cached-object $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn checked-cached-object (value)
-            if
-              = :js-object $ type-of value
-              contract/expect-object "|cached renderer host object" value
-              raise "|Expected a cached renderer host object"
+            try
+              match
+                js-value:as-object $ js-value:from value
+                (:some obj) (contract/expect-object "|cached renderer host object" obj)
+                (:none) (raise "|Expected a cached renderer host object")
+              fn (_err) (raise "|Expected a cached renderer host object")
           :examples $ []
-          :schema $ quote $ Fn Input (-> JsObject) (:generics Input) (:features :js-ffi) (:open :decode)
+          :schema $ quote $ Fn Input (-> JsObject) (:generics Input) (:features :js-ffi)
         'clear-object-cache! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn clear-object-cache! ()
             reset! *object-cache $ {}
             , &unit
           :examples $ []
+          :schema $ quote $ Fn (-> Unit) (:features :state)
         'collect-array! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn collect-array! (chunk collect!)
             match chunk
@@ -115,16 +137,50 @@
                 list? data
                 &doseq (x data) (collect-from-records! x field idx write!)
               (enum? data)
-                let
-                    tag $ .unwrap $ nth data 0
-                    xs $ .unwrap $ nth data (inc idx)
-                  if
-                    not $ &= :vertex tag
-                    eprintln "|expected :vertex tag" data
-                  write-attribute! xs write!
+                match data
+                  (:vertex a b)
+                    match idx
+                      0 $ write-attribute! a write!
+                      1 $ write-attribute! b write!
+                      _ $ raise "|vertex attribute index out of bounds"
+                  (:v1 a)
+                    match idx
+                      0 $ write-attribute! a write!
+                      _ $ raise "|vertex attribute index out of bounds"
+                  (:v2 a b)
+                    match idx
+                      0 $ write-attribute! a write!
+                      1 $ write-attribute! b write!
+                      _ $ raise "|vertex attribute index out of bounds"
+                  (:v3 a b c)
+                    match idx
+                      0 $ write-attribute! a write!
+                      1 $ write-attribute! b write!
+                      2 $ write-attribute! c write!
+                      _ $ raise "|vertex attribute index out of bounds"
+                  (:v6 a b c d e f)
+                    match idx
+                      0 $ write-attribute! a write!
+                      1 $ write-attribute! b write!
+                      2 $ write-attribute! c write!
+                      3 $ write-attribute! d write!
+                      4 $ write-attribute! e write!
+                      5 $ write-attribute! f write!
+                      _ $ raise "|vertex attribute index out of bounds"
+                  (:v7 a b c d e f g)
+                    match idx
+                      0 $ write-attribute! a write!
+                      1 $ write-attribute! b write!
+                      2 $ write-attribute! c write!
+                      3 $ write-attribute! d write!
+                      4 $ write-attribute! e write!
+                      5 $ write-attribute! f write!
+                      6 $ write-attribute! g write!
+                      _ $ raise "|vertex attribute index out of bounds"
+                  _ $ raise "|unknown vertex record"
               (map? data)
                 let
-                    row $ decode-map-as data $ Map Tag Dynamic
+                    row $ decode-map-as data $ Map Tag VertexAttribute
                   write-attribute!
                     .unwrap $ get row field
                     , write!
@@ -162,9 +218,19 @@
                 indices $ get options :indices
                 textures $ match
                   present-option $ get options :textures
-                  (:some value) value
+                  (:some value)
+                    match value
+                      (List xs)
+                        map xs $ fn (item)
+                          hint-fn $ Fn OptionValue $ -> Texture
+                          match item
+                            (Texture t) t
+                            _ $ raise "|Expected lagopus.gpu/Texture in :textures"
+                      _ $ raise "|Expected List in :textures"
                   (:none) ([])
-              contract/expect-object |renderer $ createRenderer $ js-object
+                make-renderer! $ js-cast createRenderer $ Fn JsObject (-> JsObject)
+                make-u32buffer! $ js-cast u32buffer $ Fn JsObject (-> JsObject)
+              contract/expect-object |renderer $ make-renderer! $ js-object
                 :shader $ inject-shader-snippets $ decode-map-as
                   .unwrap $ get options :shader
                   , 'String
@@ -179,31 +245,29 @@
                   (:none) js/undefined
                   (:some indices)
                     let
-                        arr $ js-cast (calcit.js/js-array) NumberArray
+                        arr $ calcit.js/js-array
+                        *len $ ref 0
                         collect! $ fn (x)
                           hint-fn $ Fn Number (-> Unit) (:features :js-ffi)
-                          arr .push x
+                          calcit.js/aset arr @*len x
+                          swap! *len inc
                           , &unit
                       collect-array! (decode-index-chunk indices) collect!
-                      contract/expect-object |index-buffer $ u32buffer $ contract/expect-object |index-values arr
+                      contract/expect-object |index-buffer $ make-u32buffer! arr
                 :getParams $ match (get options :get-params)
-                  (:some value) value
-                  (:none) js/null
-                :textures $ calcit.js/js-array & $ map
-                  decode-map-as textures $ List Dynamic
-                  fn (texture)
-                    hint-fn $ Fn Dynamic (-> Texture) (:features :js-ffi)
-                    js-cast texture 'lagopus.gpu/Texture
+                  (:some value) (js-value:from value)
+                  (:none) (js-value:from js/null)
+                :textures $ calcit.js/js-array & textures
                 :label $ match (get options :label)
-                  (:some value) value
-                  (:none) js/null
+                  (:some value) (js-value:from value)
+                  (:none) (js-value:from js/null)
                 :computeOptions $ match (get options :compute-options)
-                  (:some value) value
-                  (:none) js/null
+                  (:some value) (js-value:from value)
+                  (:none) (js-value:from js/null)
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
-          :schema $ quote $ Fn (Map Tag Dynamic)
-            List $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag OptionValue)
+            List $ Map Tag AttrSourceValue
             , Number (List NumberBuffer) (-> JsObject) (:features :js-ffi)
         'decode-index-chunk $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-index-chunk (value)
@@ -226,24 +290,54 @@
           :code $ quote $ defn decode-vertex-attribute (value)
             cond
                 enum? value
-                match value $
-                  :v3 x y z
-                  quaternion.vector/v3 (decode-map-as x Number) (decode-map-as y Number) (decode-map-as z Number)
+                match value
+                  (:v3 x y z)
+                    quaternion.vector/v3 (decode-map-as x Number) (decode-map-as y Number) (decode-map-as z Number)
+                  _ $ raise "|Expected :v3 vertex attribute"
               (list? value)
                 decode-map-as value $ List Number
               true $ decode-map-as value Number
           :examples $ []
           :schema $ quote $ Fn Input (-> VertexAttribute) (:generics Input) (:open :decode)
+        'empty-options $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn empty-options ()
+            assert-type ({}) (Map Tag OptionValue)
+          :examples $ []
+          :schema $ quote $ Fn
+            -> $ Map Tag OptionValue
         'expand-attr $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn expand-attr (x)
             if (enum? x)
-              {}
-                :field $ .unwrap $ nth x 1
-                :format $ .unwrap $ nth x 0
-              decode-map-as x $ Map Tag Dynamic
+              match x
+                (:float32 field)
+                  {}
+                    :field $ attr-source $ decode-map-as field 'Tag
+                    :format $ attr-source :float32
+                (:float32x2 field)
+                  {}
+                    :field $ attr-source $ decode-map-as field 'Tag
+                    :format $ attr-source :float32x2
+                (:float32x3 field)
+                  {}
+                    :field $ attr-source $ decode-map-as field 'Tag
+                    :format $ attr-source :float32x3
+                (:float32x4 field)
+                  {}
+                    :field $ attr-source $ decode-map-as field 'Tag
+                    :format $ attr-source :float32x4
+                (:uint32 field)
+                  {}
+                    :field $ attr-source $ decode-map-as field 'Tag
+                    :format $ attr-source :uint32
+                (:sint32 field)
+                  {}
+                    :field $ attr-source $ decode-map-as field 'Tag
+                    :format $ attr-source :sint32
+                _ $ raise "|Unknown attribute shorthand"
+              decode-map-as x $ Map Tag AttrSourceValue
           :examples $ []
           :schema $ quote $ Fn Input
-            -> $ Map Tag Dynamic
+            -> $ Map Tag AttrSourceValue
             :generics Input
             :open :decode
         'group $ %{} 'CodeEntry (:doc |)
@@ -292,15 +386,22 @@
           :doc "|Memoize a zero-argument callback using its original function identity, then check that the cached value is a renderer host object."
           :code $ quote $ defn memo-object (f)
             let
-                cached $ &map:get @*object-cache f
-                value $ match cached
-                  (:some v) v
+                key $ &hash f
+                cached $ &map:get @*object-cache key
+                outcome $ match cached
+                  (:some res) res
                   (:none)
                     let
-                        v $ f
-                      reset! *object-cache $ assoc @*object-cache f v
-                      , v
-              checked-cached-object value
+                        res $ try
+                          Result :ok $ checked-cached-object $ f
+                          fn (err)
+                            hint-fn $ Fn String $ -> (Result JsObject String)
+                            Result :err err
+                      reset! *object-cache $ assoc @*object-cache key res
+                      , res
+              match outcome
+                (:ok obj) obj
+                (:err msg) (raise msg)
           :examples $ []
           :schema $ quote $ Fn
             Fn (-> R) (:features :io)
@@ -319,18 +420,19 @@
         'object $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn object (options)
             let
-                attrs-list $ map
-                  decode-map-as
-                    .unwrap $ get options :attrs-list
-                    List Dynamic
-                  , read-attribute-layout
+                attrs-raw $ match
+                  .unwrap $ get options :attrs-list
+                  (List xs) xs
+                  _ $ raise "|Expected List in :attrs-list"
+                attrs-list $ map attrs-raw read-attribute-layout
                 data $ .unwrap $ get options :data
                 vertices-size $ count-recursive data
+                alloc-buffer! $ js-cast newBufferFormatLength $ Fn String Number (-> JsObject)
                 buffers $ map-indexed attrs-list $ fn (idx attr)
                   hint-fn $ Fn Number AttributeLayout (-> NumberBuffer) (:features :js-ffi)
                   let
                       buffer $ js-cast
-                        newBufferFormatLength (attr :format) vertices-size
+                        alloc-buffer! (attr :format) vertices-size
                         , lagopus.alias/NumberBuffer
                       *offset $ ref 0
                       field $ decode-map-as
@@ -351,7 +453,7 @@
                 , vertices-size buffers
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
-          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io :js-ffi)
+          :schema $ quote $ Fn (Map Tag OptionValue) (-> JsObject) (:features :io :js-ffi)
         'object-writer $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn object-writer (options)
             object-writer-with options
@@ -369,45 +471,52 @@
                   decode-vertex-attribute data
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
-          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io :js-ffi)
+          :schema $ quote $ Fn (Map Tag OptionValue) (-> JsObject) (:features :io :js-ffi)
         'object-writer-with $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn object-writer-with (options writer attribute-at)
             let
-                attrs-list $ map
-                  decode-map-as
-                    .unwrap $ get options :attrs-list
-                    List Dynamic
-                  , read-attribute-layout
+                attrs-raw $ match
+                  .unwrap $ get options :attrs-list
+                  (List xs) xs
+                  _ $ raise "|Expected List in :attrs-list"
+                attrs-list $ map attrs-raw read-attribute-layout
                 attribute-count $ count attrs-list
                 attribute-indices $ range attribute-count
                 bundles $ make-empty-js-arrays attribute-count
+                lengths $ calcit.js/js-array & $ map attribute-indices
+                  fn (_idx)
+                    hint-fn $ Fn Number $ -> Number
+                    , 0
                 *counter $ ref 0
                 collect! $ fn (chunk)
                   hint-fn $ Fn (List Vertex) (-> Unit) (:features :js-ffi)
                   &doseq (record chunk) (swap! *counter inc)
                     &doseq (idx attribute-indices)
                       let
-                          arr $ js-cast (calcit.js/aget bundles idx) NumberArray
+                          arr $ calcit.js/aget bundles idx
+                          *len $ ref $ decode-map-as (calcit.js/aget lengths idx) Number
                           write! $ fn (value)
                             hint-fn $ Fn Number (-> Unit) (:features :js-ffi)
-                            arr .push value
+                            calcit.js/aset arr @*len value
+                            swap! *len inc
                             , &unit
                         pack-vertex-attribute! (attribute-at record idx) write!
+                        calcit.js/aset lengths idx @*len
                   , &unit
               writer collect!
               let
+                  alloc-buffer-array! $ js-cast newBufferFormatArray $ Fn String (JsNullish JsObject) (-> JsObject)
                   buffers $ map-indexed attrs-list $ fn (idx attr)
                     hint-fn $ Fn Number AttributeLayout (-> NumberBuffer) (:features :js-ffi)
                     js-cast
-                      newBufferFormatArray (attr :format)
-                        contract/expect-object |vertex-array $ calcit.js/aget bundles idx
+                      alloc-buffer-array! (attr :format) (calcit.js/aget bundles idx)
                       , lagopus.alias/NumberBuffer
                 create-object! options
                   map attrs-list $ fn (attr) (attr :source)
                   , @*counter buffers
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
-          :schema $ quote $ Fn (Map Tag Dynamic)
+          :schema $ quote $ Fn (Map Tag OptionValue)
             Fn
               Fn (List Vertex) (-> Unit)
               -> Unit
@@ -415,6 +524,10 @@
             -> JsObject
             :generics Vertex
             :features :io :js-ffi
+        'opt $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn opt (value) value
+          :examples $ []
+          :schema $ quote $ Fn OptionValue (-> OptionValue)
         'pack-vertex-attribute! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn pack-vertex-attribute! (attribute write!)
             match attribute
@@ -645,18 +758,15 @@
         'comp-button $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-button (props on-click)
             let
-                position $ v3-js $ lagopus.math/require-v3
-                  .unwrap $ get props :position
+                position $ match
+                  lagopus.math/require-v3 $ .unwrap $ get props :position
+                  (:v3 x y z) ([] x y z)
                 host-props $ contract/expect-object |button-props $ calcit.js/to-js-data (assoc props :position position)
-                create! $ unsafe-coerce compButton $ Fn JsObject
-                  Fn JsObject
-                    Fn Op $ -> Unit
-                    -> Unit
-                  -> JsObject
-              create! host-props on-click
+                create! $ js-cast compButton $ Fn JsObject JsValue (-> JsObject)
+              create! host-props $ js-value:from on-click
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
-          :schema $ quote $ Fn (Map Tag Dynamic)
+          :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue)
             Fn JsObject
               Fn Op $ -> Unit
               -> Unit
@@ -668,11 +778,7 @@
             let
                 color $ get props :color
                 position $ get props :position
-                create! $ unsafe-coerce compDragPoint $ Fn JsObject
-                  Fn lagopus.comp.button/Motion
-                    Fn Op $ -> Unit
-                    -> Unit
-                  -> JsObject
+                create! $ js-cast compDragPoint $ Fn JsObject JsValue (-> JsObject)
                 host-props $ js-object
                   :color $ match color
                     (:some value) (calcit.js/to-js-data value)
@@ -681,11 +787,11 @@
                     (:none)
                       do (eprintln "|unknown position" nil) (calcit.js/js-array 10 0 0)
                     (:some position)
-                      if (enum? position)
-                        v3-js $ lagopus.math/require-v3 position
-                        if (list? position) (calcit.js/to-js-data position)
-                          do (eprintln "|unknown position" position) (calcit.js/js-array 10 0 0)
-              create! host-props $ fn (move d!)
+                      match position
+                        (quaternion.vector/V3 v) (v3-js v)
+                        (List xs) (calcit.js/to-js-data xs)
+                        _ $ do (eprintln "|unknown position" position) (calcit.js/js-array 10 0 0)
+              create! host-props $ js-value:from $ fn (move d!)
                 hint-fn $ Fn Motion
                   Fn Op $ -> Unit
                   -> Unit
@@ -698,7 +804,7 @@
                   , d!
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
-          :schema $ quote $ Fn (Map Tag Dynamic)
+          :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue)
             Fn quaternion.vector/V3
               Fn Op $ -> Unit
               -> Unit
@@ -709,18 +815,15 @@
         'comp-flat-button $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-flat-button (props on-click)
             let
-                position $ v3-js $ lagopus.math/require-v3
-                  .unwrap $ get props :position
+                position $ match
+                  lagopus.math/require-v3 $ .unwrap $ get props :position
+                  (:v3 x y z) ([] x y z)
                 host-props $ contract/expect-object |flat-button-props $ calcit.js/to-js-data (assoc props :position position)
-                create! $ unsafe-coerce compFlatButton $ Fn JsObject
-                  Fn JsObject
-                    Fn Op $ -> Unit
-                    -> Unit
-                  -> JsObject
-              create! host-props on-click
+                create! $ js-cast compFlatButton $ Fn JsObject JsValue (-> JsObject)
+              create! host-props $ js-value:from on-click
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
-          :schema $ quote $ Fn (Map Tag Dynamic)
+          :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue)
             Fn JsObject
               Fn Op $ -> Unit
               -> Unit
@@ -730,14 +833,10 @@
         'comp-slider $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-slider (props on-slide)
             let
-                create! $ unsafe-coerce compSlider $ Fn JsObject
-                  Fn lagopus.comp.button/Motion
-                    Fn Op $ -> Unit
-                    -> Unit
-                  -> JsObject
+                create! $ js-cast compSlider $ Fn JsObject JsValue (-> JsObject)
               create!
                 contract/expect-object |slider-props $ calcit.js/to-js-data props
-                fn (move d!)
+                js-value:from $ fn (move d!)
                   hint-fn $ Fn Motion
                     Fn Op $ -> Unit
                     -> Unit
@@ -749,7 +848,7 @@
                     , d!
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
-          :schema $ quote $ Fn (Map Tag Dynamic)
+          :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue)
             Fn quaternion.complex/Complex
               Fn Op $ -> Unit
               -> Unit
@@ -787,7 +886,7 @@
             let
                 area 2000
               comp-bubbles $ {} $ :bubbles
-                -> (range 600)
+                lagopus.alias/opt $ -> (range 600)
                   map $ fn (idx)
                     [] (rand-shift 0 area) (rand-shift 0 area) (rand-shift 0 area)
                       + 6 $ rand 120
@@ -795,10 +894,11 @@
           :schema $ quote $ Fn (-> JsObject) (:features :io)
         'comp-city $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-city ()
-            object $ {} (:shader city-wgsl)
-              :topology $ do :line-strip :triangle-list
-              :attrs-list $ [] (:: :float32x2 :position) (:: :float32 :normal-idx) (:: :float32 :idx)
-              :data $ let
+            object $ {}
+              :shader $ lagopus.alias/opt city-wgsl
+              :topology $ lagopus.alias/opt $ do :line-strip :triangle-list
+              :attrs-list $ lagopus.alias/opt $ [] (lagopus.alias/AttrShorthand :float32x2 :position) (lagopus.alias/AttrShorthand :float32 :normal-idx) (lagopus.alias/AttrShorthand :float32 :idx)
+              :data $ lagopus.alias/opt $ let
                   size 40
                   d 160
                 ->
@@ -816,50 +916,63 @@
                             y0 $ &* d y
                             p0 $ [] x0 y0
                           []
-                            [] (:: :vertex p0 0 0) (:: :vertex p0 0 1) (:: :vertex p0 0 2)
-                            [] (:: :vertex p0 0 0) (:: :vertex p0 0 2) (:: :vertex p0 0 3)
-                            [] (:: :vertex p0 1 0) (:: :vertex p0 1 1) (:: :vertex p0 1 5)
-                            [] (:: :vertex p0 1 0) (:: :vertex p0 1 5) (:: :vertex p0 1 4)
-                            [] (:: :vertex p0 2 1) (:: :vertex p0 2 2) (:: :vertex p0 2 6)
-                            [] (:: :vertex p0 2 1) (:: :vertex p0 2 6) (:: :vertex p0 2 5)
-                            [] (:: :vertex p0 3 2) (:: :vertex p0 3 3) (:: :vertex p0 3 6)
-                            [] (:: :vertex p0 3 3) (:: :vertex p0 3 7) (:: :vertex p0 3 6)
-                            [] (:: :vertex p0 4 0) (:: :vertex p0 4 3) (:: :vertex p0 4 4)
-                            [] (:: :vertex p0 4 3) (:: :vertex p0 4 4) (:: :vertex p0 4 7)
-                            [] (:: :vertex p0 5 4) (:: :vertex p0 5 5) (:: :vertex p0 5 6)
-                            [] (:: :vertex p0 5 4) (:: :vertex p0 5 6) (:: :vertex p0 5 7)
+                            [] (lagopus.alias/VertexRow :v3 p0 0 0) (lagopus.alias/VertexRow :v3 p0 0 1) (lagopus.alias/VertexRow :v3 p0 0 2)
+                            [] (lagopus.alias/VertexRow :v3 p0 0 0) (lagopus.alias/VertexRow :v3 p0 0 2) (lagopus.alias/VertexRow :v3 p0 0 3)
+                            [] (lagopus.alias/VertexRow :v3 p0 1 0) (lagopus.alias/VertexRow :v3 p0 1 1) (lagopus.alias/VertexRow :v3 p0 1 5)
+                            [] (lagopus.alias/VertexRow :v3 p0 1 0) (lagopus.alias/VertexRow :v3 p0 1 5) (lagopus.alias/VertexRow :v3 p0 1 4)
+                            [] (lagopus.alias/VertexRow :v3 p0 2 1) (lagopus.alias/VertexRow :v3 p0 2 2) (lagopus.alias/VertexRow :v3 p0 2 6)
+                            [] (lagopus.alias/VertexRow :v3 p0 2 1) (lagopus.alias/VertexRow :v3 p0 2 6) (lagopus.alias/VertexRow :v3 p0 2 5)
+                            [] (lagopus.alias/VertexRow :v3 p0 3 2) (lagopus.alias/VertexRow :v3 p0 3 3) (lagopus.alias/VertexRow :v3 p0 3 6)
+                            [] (lagopus.alias/VertexRow :v3 p0 3 3) (lagopus.alias/VertexRow :v3 p0 3 7) (lagopus.alias/VertexRow :v3 p0 3 6)
+                            [] (lagopus.alias/VertexRow :v3 p0 4 0) (lagopus.alias/VertexRow :v3 p0 4 3) (lagopus.alias/VertexRow :v3 p0 4 4)
+                            [] (lagopus.alias/VertexRow :v3 p0 4 3) (lagopus.alias/VertexRow :v3 p0 4 4) (lagopus.alias/VertexRow :v3 p0 4 7)
+                            [] (lagopus.alias/VertexRow :v3 p0 5 4) (lagopus.alias/VertexRow :v3 p0 5 5) (lagopus.alias/VertexRow :v3 p0 5 6)
+                            [] (lagopus.alias/VertexRow :v3 p0 5 4) (lagopus.alias/VertexRow :v3 p0 5 6) (lagopus.alias/VertexRow :v3 p0 5 7)
           :examples $ []
-          :schema $ quote $ Fn (-> JsObject) (:features :io)
+          :schema $ quote $ Fn (-> JsObject) (:features :io) (:open :decode)
         'comp-container $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-container (store textures-dict)
             let
                 cursor $ []
-                states $ decode-map-as
-                  .unwrap $ get store :states
-                  Map Tag Dynamic
+                empty-states $ assert-type ({}) (Map Tag lagopus.cursor/StateValue)
+                states $ match (get store :states)
+                  (:some value)
+                    match value
+                      (Map m) m
+                      _ empty-states
+                  (:none) empty-states
+                tab $ match (get store :tab)
+                  (:some value)
+                    match value
+                      (Tag t) t
+                      _ :lagopus/no-tab
+                  (:none) :lagopus/no-tab
               group ({}) (lagopus.alias/memo-object comp-tabs)
-                match
-                  .unwrap-or (get store :tab) :lagopus/no-tab
+                match tab
                   :axis $ comp-axis $ Some
-                    {} (:n 20) (:unit 20)
+                    {}
+                      :n $ lagopus.alias/opt 20
+                      :unit $ lagopus.alias/opt 20
                   :mountains $ lagopus.alias/memo-object comp-mountains
                   :city $ lagopus.alias/memo-object comp-city
                   :bends $ group $ {}
                   :cube $ comp-cube $ {}
-                    :position $ v3 40 0 0
-                    :radius 40
+                    :position $ lagopus.alias/opt $ v3 40 0 0
+                    :radius $ lagopus.alias/opt 40
                   :ribbon $ comp-ribbon
                   :necklace $ comp-necklace
-                  :sphere $ comp-sphere $ {} (; :topology :line-strip) (:iteration 4) (:radius 160)
-                    :color $ [] 0.6 0.9 0.7
-                  :plate $ comp-plate $ {} (; :topology :line-strip) (:iteration 20) (:radius 160)
-                    :color $ [] 0.04 0.8 0.6
-                    :transformer $ fn (i)
+                  :sphere $ comp-sphere $ {}
+                    :iteration $ lagopus.alias/opt 4
+                    :radius $ lagopus.alias/opt 160
+                    :color $ lagopus.alias/opt $ [] 0.6 0.9 0.7
+                  :plate $ comp-plate $ {}
+                    :iteration $ lagopus.comp.plate/plate-opt 20
+                    :radius $ lagopus.comp.plate/plate-opt 160
+                    :color $ lagopus.comp.plate/plate-opt $ [] 0.04 0.8 0.6
+                    :transformer $ lagopus.comp.plate/plate-opt $ fn (i)
                       hint-fn $ Fn quaternion.vector/V3 $ -> quaternion.vector/V3
                       v+ i $ v3 0 0 -10
-                    ; :x-direction $ v3 1 0 0
-                    ; :y-direction $ v3 0 1 0
-                    :chromatism 0.14
+                    :chromatism $ lagopus.comp.plate/plate-opt 0.14
                   :control $ comp-control-demo $ >> states :control
                   :stitch $ comp-stitch-demo
                   :bubbles $ comp-bubbles-demo
@@ -868,7 +981,7 @@
                   :kaleidoscope $ comp-kaleidoscope textures-dict
                   _ $ group $ {}
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (Map Tag lagopus.gpu/Texture) (-> JsObject) (:features :io :state)
+          :schema $ quote $ Fn (Map Tag lagopus.cursor/StateValue) (Map Tag lagopus.gpu/Texture) (-> JsObject) (:features :io :state) (:open :decode)
         'comp-control-demo $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-control-demo (states)
             let
@@ -884,19 +997,24 @@
                   Map Tag lagopus.main/DemoPosition
               group ({})
                 comp-slider
-                  {} $ :position $ [] 0 0 0
+                  {} $ :position $ lagopus.alias/opt ([] 0 0 0)
                   fn (change _dispatch!)
                     hint-fn $ Fn quaternion.complex/Complex
                       Fn lagopus.main/DemoOp $ -> Unit
                       -> Unit
                     println |Slide change
                 comp-drag-point
-                  .merge
-                    {} $ :color $ [] 0.6 0.6 1.0 1.0
+                  let
+                      base-props $ {} $ :color
+                        lagopus.alias/opt $ [] 0.6 0.6 1.0 1.0
                     match (get state :pos)
                       (:some value)
-                        {} $ :position value
-                      (:none) ({})
+                        match value
+                          (quaternion.vector/V3 v)
+                            assoc base-props :position $ lagopus.alias/opt v
+                          (List xs)
+                            assoc base-props :position $ lagopus.alias/opt xs
+                      (:none) base-props
                   fn (move d!)
                     hint-fn $ Fn quaternion.vector/V3
                       Fn lagopus.main/DemoOp $ -> Unit
@@ -904,22 +1022,26 @@
                     d! $ lagopus.main/DemoOp :state cursor $ assoc state :pos move
                 comp-flat-button
                   {}
-                    :position $ v3 100 20 0
-                    :color $ [] 0.9 0.4 0.5 1
-                    :size 40
+                    :position $ lagopus.alias/opt $ v3 100 20 0
+                    :color $ lagopus.alias/opt $ [] 0.9 0.4 0.5 1
+                    :size $ lagopus.alias/opt 40
                   fn (_event _dispatch!)
                     hint-fn $ Fn JsObject
                       Fn lagopus.main/DemoOp $ -> Unit
                       -> Unit
                     println |CLICKED
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io)
+          :schema $ quote $ Fn (Map Tag lagopus.cursor/StateValue) (-> JsObject) (:features :io) (:open :decode)
         'comp-mountains $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-mountains ()
-            object $ {} (:shader mountains-wgsl)
-              :topology $ do :line-strip :triangle-list
-              :attrs-list $ [] $ {} (:field :position) (:format |float32x2)
-              :data $ let
+            object $ {}
+              :shader $ lagopus.alias/opt mountains-wgsl
+              :topology $ lagopus.alias/opt $ do :line-strip :triangle-list
+              :attrs-list $ lagopus.alias/opt $ []
+                {}
+                  :field $ lagopus.alias/opt :position
+                  :format $ lagopus.alias/opt |float32x2
+              :data $ lagopus.alias/opt $ let
                   size 80
                   d 32
                 ->
@@ -939,19 +1061,22 @@
                             y1 $ &+ y0 d
                           []
                             []
-                              :: :vertex $ [] x0 y0
-                              :: :vertex $ [] x1 y0
-                              :: :vertex $ [] x1 y1
+                              lagopus.alias/VertexRow :v1 $ [] x0 y0
+                              lagopus.alias/VertexRow :v1 $ [] x1 y0
+                              lagopus.alias/VertexRow :v1 $ [] x1 y1
                             []
-                              :: :vertex $ [] x0 y0
-                              :: :vertex $ [] x1 y1
-                              :: :vertex $ [] x0 y1
+                              lagopus.alias/VertexRow :v1 $ [] x0 y0
+                              lagopus.alias/VertexRow :v1 $ [] x1 y1
+                              lagopus.alias/VertexRow :v1 $ [] x0 y1
           :examples $ []
-          :schema $ quote $ Fn (-> JsObject) (:features :io)
+          :schema $ quote $ Fn (-> JsObject) (:features :io) (:open :decode)
         'comp-necklace $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-necklace ()
-            comp-spots $ {} (; :topology :line-strip) (:radius 6) (:vertex-count 8) (:shift 12)
-              :points $ -> (range 80)
+            comp-spots $ {}
+              :radius $ lagopus.alias/opt 6
+              :vertex-count $ lagopus.alias/opt 8
+              :shift $ lagopus.alias/opt 12
+              :points $ lagopus.alias/opt $ -> (range 80)
                 map $ fn (idx)
                   let
                       r $ * idx 4
@@ -962,169 +1087,45 @@
           :schema $ quote $ Fn (-> JsObject) (:features :io)
         'comp-ribbon $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-ribbon ()
-            comp-curves $ {} (; :topology :line-strip)
-              :curves $ [] $ -> (range 400)
+            comp-curves $ {} $ :curves
+              lagopus.alias/opt $ [] $ -> (range 400)
                 map $ fn (idx)
+                  hint-fn $ Fn Number $ -> (Map Tag lagopus.alias/OptionValue)
                   let
                       angle $ * 0.1 idx
                       r 40
                     {}
-                      :position $ v3
+                      :position $ lagopus.alias/opt $ v3
                         * r $ cos angle
                         * 0.6 idx
                         * r $ sin angle
-                      :width 2
+                      :width $ lagopus.alias/opt 2
           :examples $ []
           :schema $ quote $ Fn (-> JsObject) (:features :io)
         'comp-stitch-demo $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-stitch-demo ()
             group ({})
-              comp-stitch $ {} $ :chars ([] 0xf2dfea34 0xc3c4a59d 0x88737645)
+              comp-stitch $ {} $ :chars
+                lagopus.alias/opt $ [] 0xf2dfea34 0xc3c4a59d 0x88737645
           :examples $ []
           :schema $ quote $ Fn (-> JsObject) (:features :io)
         'comp-tabs $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-tabs ()
             group ({})
-              comp-button
-                {}
-                  :position $ v3 0 260 0
-                  :color $ [] 0.5 0.5 0.9 1
-                  :size 20
-                fn (e d!)
-                  hint-fn $ Fn JsObject
-                    Fn lagopus.main/DemoOp $ -> Unit
-                    -> Unit
-                  d! $ : tab :axis
-              comp-button
-                {}
-                  :position $ v3 40 260 0
-                  :color $ [] 0.9 0.4 0.5 1
-                  :size 20
-                fn (e d!)
-                  hint-fn $ Fn JsObject
-                    Fn lagopus.main/DemoOp $ -> Unit
-                    -> Unit
-                  d! $ : tab :mountains
-              comp-button
-                {}
-                  :position $ v3 80 260 0
-                  :color $ [] 0.8 0.9 0.2 1
-                  :size 20
-                fn (e d!)
-                  hint-fn $ Fn JsObject
-                    Fn lagopus.main/DemoOp $ -> Unit
-                    -> Unit
-                  d! $ : tab :city
-              comp-button
-                {}
-                  :position $ v3 120 260 0
-                  :color $ [] 0.3 0.9 0.2 1
-                  :size 20
-                fn (e d!)
-                  hint-fn $ Fn JsObject
-                    Fn lagopus.main/DemoOp $ -> Unit
-                    -> Unit
-                  d! $ : tab :cube
-              comp-button
-                {}
-                  :position $ v3 160 260 0
-                  :color $ [] 0.8 0.0 0.9 1
-                  :size 20
-                fn (e d!)
-                  hint-fn $ Fn JsObject
-                    Fn lagopus.main/DemoOp $ -> Unit
-                    -> Unit
-                  d! $ : tab :ribbon
-              comp-button
-                {}
-                  :position $ v3 200 260 0
-                  :color $ [] 0.2 0.9 0.6 1
-                  :size 20
-                fn (e d!)
-                  hint-fn $ Fn JsObject
-                    Fn lagopus.main/DemoOp $ -> Unit
-                    -> Unit
-                  d! $ : tab :necklace
-              comp-button
-                {}
-                  :position $ v3 240 260 0
-                  :color $ [] 0.2 0.9 0.6 1
-                  :size 20
-                fn (e d!)
-                  hint-fn $ Fn JsObject
-                    Fn lagopus.main/DemoOp $ -> Unit
-                    -> Unit
-                  d! $ : tab :sphere
-              comp-button
-                {}
-                  :position $ v3 280 260 0
-                  :color $ [] 0.9 0.4 0.6 1
-                  :size 20
-                fn (e d!)
-                  hint-fn $ Fn JsObject
-                    Fn lagopus.main/DemoOp $ -> Unit
-                    -> Unit
-                  d! $ : tab :plate
-              comp-button
-                {}
-                  :position $ v3 20 220 0
-                  :color $ [] 0.7 0.8 0.9 1
-                  :size 20
-                fn (e d!)
-                  hint-fn $ Fn JsObject
-                    Fn lagopus.main/DemoOp $ -> Unit
-                    -> Unit
-                  d! $ : tab :control
-              comp-button
-                {}
-                  :position $ v3 60 220 0
-                  :color $ [] 0.9 0.7 0.6 1
-                  :size 20
-                fn (e d!)
-                  hint-fn $ Fn JsObject
-                    Fn lagopus.main/DemoOp $ -> Unit
-                    -> Unit
-                  d! $ : tab :stitch
-              comp-button
-                {}
-                  :position $ v3 100 220 0
-                  :color $ [] 0.9 0.3 0.8 1
-                  :size 20
-                fn (e d!)
-                  hint-fn $ Fn JsObject
-                    Fn lagopus.main/DemoOp $ -> Unit
-                    -> Unit
-                  d! $ : tab :bubbles
-              comp-button
-                {}
-                  :position $ v3 140 220 0
-                  :color $ [] 0.1 0.6 0.8 1
-                  :size 20
-                fn (e d!)
-                  hint-fn $ Fn JsObject
-                    Fn lagopus.main/DemoOp $ -> Unit
-                    -> Unit
-                  d! $ : tab :triangles
-              comp-button
-                {}
-                  :position $ v3 180 220 0
-                  :color $ [] 0.9 0.2 0.99 1
-                  :size 20
-                fn (e d!)
-                  hint-fn $ Fn JsObject
-                    Fn lagopus.main/DemoOp $ -> Unit
-                    -> Unit
-                  d! $ : tab :image
-              comp-button
-                {}
-                  :position $ v3 220 220 0
-                  :color $ [] 0.9 0.8 0.99 1
-                  :size 20
-                fn (e d!)
-                  hint-fn $ Fn JsObject
-                    Fn lagopus.main/DemoOp $ -> Unit
-                    -> Unit
-                  d! $ : tab :kaleidoscope
+              tab-button (v3 0 260 0) ([] 0.5 0.5 0.9 1) :axis
+              tab-button (v3 40 260 0) ([] 0.9 0.4 0.5 1) :mountains
+              tab-button (v3 80 260 0) ([] 0.8 0.9 0.2 1) :city
+              tab-button (v3 120 260 0) ([] 0.3 0.9 0.2 1) :cube
+              tab-button (v3 160 260 0) ([] 0.8 0.0 0.9 1) :ribbon
+              tab-button (v3 200 260 0) ([] 0.2 0.9 0.6 1) :necklace
+              tab-button (v3 240 260 0) ([] 0.2 0.9 0.6 1) :sphere
+              tab-button (v3 280 260 0) ([] 0.9 0.4 0.6 1) :plate
+              tab-button (v3 20 220 0) ([] 0.7 0.8 0.9 1) :control
+              tab-button (v3 60 220 0) ([] 0.9 0.7 0.6 1) :stitch
+              tab-button (v3 100 220 0) ([] 0.9 0.3 0.8 1) :bubbles
+              tab-button (v3 140 220 0) ([] 0.1 0.6 0.8 1) :triangles
+              tab-button (v3 180 220 0) ([] 0.9 0.2 0.99 1) :image
+              tab-button (v3 220 220 0) ([] 0.9 0.8 0.99 1) :kaleidoscope
           :examples $ []
           :schema $ quote $ Fn (-> JsObject) (:features :io)
         'comp-triangles-demo $ %{} 'CodeEntry (:doc |)
@@ -1132,39 +1133,41 @@
             let
                 width 2
               group ({})
-                ; comp-polylines $ {} (; :topology :line-strip)
-                  :writer $ fn (write!)
-                    write! $ []
-                      : vertex (v3 0 0 0) width
-                      : vertex (v3 100 100 0) width
-                      , break-mark
-                        : vertex (v3 0 0 10) width
-                        : vertex (v3 200 0 10) width
-                        : vertex (v3 200 20 0) width
-                        : vertex (v3 100 40 0) width
-                        : vertex (v3 100 20 200) width
-                        , break-mark
-                comp-polylines-marked $ {} (; :topology :line-strip)
-                  :writer $ fn (write!)
+                comp-polylines-marked $ {} $ :writer
+                  lagopus.comp.curves/marked-polyline-opt $ fn (write!)
                     hint-fn $ Fn
-                      Fn Dynamic $ -> Unit
+                      Fn lagopus.comp.curves/MarkedPolylineChunk $ -> Unit
                       -> Unit
                     write! $ []
-                      : vertex (v3 0 0 0) width 0
-                      : vertex (v3 100 100 0) width 0
-                      , break-mark
-                        : vertex (v3 0 0 10) width 2
-                        : vertex (v3 200 0 10) width 2
-                        : vertex (v3 200 20 0) width 2
-                        : vertex (v3 100 40 0) width 2
-                        : vertex (v3 100 20 200) width 2
-                        , break-mark
+                      lagopus.comp.curves/marked-chunk $ lagopus.comp.curves/AxisStrokePoint :vertex (v3 0 0 0) width 0
+                      lagopus.comp.curves/marked-chunk $ lagopus.comp.curves/AxisStrokePoint :vertex (v3 100 100 0) width 0
+                      lagopus.comp.curves/marked-chunk break-mark
+                      lagopus.comp.curves/marked-chunk $ lagopus.comp.curves/AxisStrokePoint :vertex (v3 0 0 10) width 2
+                      lagopus.comp.curves/marked-chunk $ lagopus.comp.curves/AxisStrokePoint :vertex (v3 200 0 10) width 2
+                      lagopus.comp.curves/marked-chunk $ lagopus.comp.curves/AxisStrokePoint :vertex (v3 200 20 0) width 2
+                      lagopus.comp.curves/marked-chunk $ lagopus.comp.curves/AxisStrokePoint :vertex (v3 100 40 0) width 2
+                      lagopus.comp.curves/marked-chunk $ lagopus.comp.curves/AxisStrokePoint :vertex (v3 100 20 200) width 2
+                      lagopus.comp.curves/marked-chunk break-mark
           :examples $ []
           :schema $ quote $ Fn (-> JsObject) (:features :io :state)
         'mountains-wgsl $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def mountains-wgsl (inline-shader |mountains)
           :examples $ []
           :schema $ quote String
+        'tab-button $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn tab-button (position color tab)
+            comp-button
+              {}
+                :position $ lagopus.alias/opt position
+                :color $ lagopus.alias/opt color
+                :size $ lagopus.alias/opt 20
+              fn (_e d!)
+                hint-fn $ Fn JsObject
+                  Fn lagopus.main/DemoOp $ -> Unit
+                  -> Unit
+                d! $ lagopus.main/DemoOp :tab tab
+          :examples $ []
+          :schema $ quote $ Fn quaternion.vector/V3 (List Number) Tag (-> JsObject) (:features :js-ffi)
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns lagopus.comp.container
           :require
@@ -1196,37 +1199,38 @@
                     (:some value) value
                     (:none) 80
                   , 'Number
-              object $ {} (:shader wgsl-cube)
-                :topology $ do :line-strip :triangle-list
-                :attrs-list $ [] (:: :float32x3 :position) (:: :float32x3 :metrics)
-                :data $ []
-                  :: :vertex
+              object $ {}
+                :shader $ lagopus.alias/opt wgsl-cube
+                :topology $ lagopus.alias/opt $ do :line-strip :triangle-list
+                :attrs-list $ lagopus.alias/opt $ [] (lagopus.alias/AttrShorthand :float32x3 :position) (lagopus.alias/AttrShorthand :float32x3 :metrics)
+                :data $ lagopus.alias/opt $ []
+                  lagopus.alias/VertexRow :v2
                     &v+ base $ v-scale (v3 -1 -1 -1) radius
                     v3 -1 -1 -1
-                  :: :vertex
+                  lagopus.alias/VertexRow :v2
                     &v+ base $ v-scale (v3 -1 1 -1) radius
                     v3 -1 1 -1
-                  :: :vertex
+                  lagopus.alias/VertexRow :v2
                     &v+ base $ v-scale (v3 -1 1 1) radius
                     v3 -1 1 1
-                  :: :vertex
+                  lagopus.alias/VertexRow :v2
                     &v+ base $ v-scale (v3 -1 -1 1) radius
                     v3 -1 -1 1
-                  :: :vertex
+                  lagopus.alias/VertexRow :v2
                     &v+ base $ v-scale (v3 1 -1 -1) radius
                     v3 1 -1 -1
-                  :: :vertex
+                  lagopus.alias/VertexRow :v2
                     &v+ base $ v-scale (v3 1 1 -1) radius
                     v3 1 1 -1
-                  :: :vertex
+                  lagopus.alias/VertexRow :v2
                     &v+ base $ v-scale (v3 1 1 1) radius
                     v3 1 1 1
-                  :: :vertex
+                  lagopus.alias/VertexRow :v2
                     &v+ base $ v-scale (v3 1 -1 1) radius
                     v3 1 -1 1
-                :indices $ [] ([] 0 1 2 0 2 3) ([] 0 1 5 0 4 5) ([] 1 2 6 1 6 5) ([] 2 3 6 3 6 7) ([] 0 3 4 3 4 7) ([] 4 5 6 4 6 7)
+                :indices $ lagopus.alias/opt $ [] ([] 0 1 2 0 2 3) ([] 0 1 5 0 4 5) ([] 1 2 6 1 6 5) ([] 2 3 6 3 6 7) ([] 0 3 4 3 4 7) ([] 4 5 6 4 6 7)
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io)
+          :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue) (-> JsObject) (:features :io) (:open :decode)
         'wgsl-cube $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-cube (inline-shader |cube)
           :examples $ []
@@ -1255,10 +1259,21 @@
           :code $ quote $ defenum CurveVertex (:vertex quaternion.vector/V3 Number quaternion.vector/V3 Number Number Number)
           :examples $ []
           :schema $ quote EnumDef
+        'MarkedPolylineChunk $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defunion MarkedPolylineChunk AxisStrokePoint PolylineBreak (List MarkedPolylineChunk)
+          :examples $ []
         'MarkedPolylineInput $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defunion MarkedPolylineInput PolylineBreak (Tuple quaternion.vector/V3 Number Number)
           :examples $ []
           :schema $ quote UnionDef
+        'MarkedPolylineOptionValue $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defunion MarkedPolylineOptionValue Bool Number String Tag JsValue
+            Fn
+              Fn MarkedPolylineChunk $ -> Unit
+              -> Unit
+            List MarkedPolylineOptionValue
+            Map Tag MarkedPolylineOptionValue
+          :examples $ []
         'MarkedPolylinePrevious $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defstruct MarkedPolylinePrevious (:position quaternion.vector/V3)
             :older $ Option quaternion.vector/V3
@@ -1278,10 +1293,25 @@
           :code $ quote $ defenum PolylineBreak (:break)
           :examples $ []
           :schema $ quote EnumDef
+        'PolylineChunk $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defunion PolylineChunk PolylinePoint PolylineBreak (List PolylineChunk)
+          :examples $ []
         'PolylineInput $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defunion PolylineInput PolylineBreak (Tuple quaternion.vector/V3 Number)
           :examples $ []
           :schema $ quote UnionDef
+        'PolylineOptionValue $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defunion PolylineOptionValue Bool Number String Tag JsValue
+            Fn
+              Fn PolylineChunk $ -> Unit
+              -> Unit
+            List PolylineOptionValue
+            Map Tag PolylineOptionValue
+          :examples $ []
+        'PolylinePoint $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defenum PolylinePoint (:vertex quaternion.vector/V3 Number)
+          :examples $ []
+          :schema $ quote EnumDef
         'PolylinePrevious $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defstruct PolylinePrevious (:position quaternion.vector/V3)
             :older $ Option quaternion.vector/V3
@@ -1476,22 +1506,22 @@
         'comp-axis $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-axis (options)
             let
-                settings $ .unwrap-or options $ {}
+                settings $ .unwrap-or options $ lagopus.alias/empty-options
                 n $ decode-map-as
-                  .unwrap-or (get settings :n) 20
+                  .unwrap-or (get settings :n) (lagopus.alias/opt 20)
                   , 'Number
                 unit $ decode-map-as
-                  .unwrap-or (get settings :unit) 20
+                  .unwrap-or (get settings :unit) (lagopus.alias/opt 20)
                   , 'Number
                 w $ decode-map-as
-                  .unwrap-or (get settings :width) 1
+                  .unwrap-or (get settings :width) (lagopus.alias/opt 1)
                   , 'Number
               group ({})
                 comp-polylines-marked $ {}
-                  :shader $ inline-shader |axis
-                  :writer $ fn (write!)
+                  :shader $ marked-polyline-opt $ inline-shader |axis
+                  :writer $ marked-polyline-opt $ fn (write!)
                     hint-fn $ Fn
-                      Fn AxisStrokeInput $ -> Unit
+                      Fn MarkedPolylineChunk $ -> Unit
                       -> Unit
                     &doseq
                       idx $ range
@@ -1519,55 +1549,88 @@
                     write! break-mark
           :examples $ []
           :schema $ quote $ Fn
-            Option $ Map Tag Dynamic
+            Option $ Map Tag lagopus.alias/OptionValue
             -> JsObject
             :features :io :state
+            :open :decode
         'comp-curves $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-curves (options)
             let
-                curves $ map
-                  decode-map-as
-                    match
-                      present-option $ get options :curves
-                      (:some value) value
-                      (:none) ([])
-                    List $ List Dynamic
-                  , normalize-curve
+                raw-curves $ match
+                  present-option $ get options :curves
+                  (:some value)
+                    match value
+                      (List xs)
+                        map xs $ fn (c)
+                          hint-fn $ Fn lagopus.alias/OptionValue $ -> (List lagopus.alias/OptionValue)
+                          match c
+                            (List ys) ys
+                            _ $ raise "|Expected curve list"
+                      _ $ raise "|Expected :curves list"
+                  (:none) ([])
+                curves $ map raw-curves normalize-curve
               object $ {}
                 :shader $ match
                   present-option $ get options :shader
                   (:some value) value
-                  (:none) wgsl-curves
+                  (:none) (lagopus.alias/opt wgsl-curves)
                 :topology $ match
                   present-option $ get options :topology
                   (:some value) value
-                  (:none) :triangle-list
-                :attrs-list $ [] (:: :float32x3 :position) (:: :uint32 :brush) (:: :float32x3 :direction) (:: :float32 :curve_ratio) (:: :uint32 :color_index) (:: :float32 :width)
-                :data $ let
+                  (:none) (lagopus.alias/opt :triangle-list)
+                :attrs-list $ lagopus.alias/opt $ [] (lagopus.alias/AttrShorthand :float32x3 :position) (lagopus.alias/AttrShorthand :uint32 :brush) (lagopus.alias/AttrShorthand :float32x3 :direction) (lagopus.alias/AttrShorthand :float32 :curve_ratio) (lagopus.alias/AttrShorthand :uint32 :color_index) (lagopus.alias/AttrShorthand :float32 :width)
+                :data $ lagopus.alias/opt $ let
                     size $ .len curves
                   map-indexed curves $ fn (idx c)
                     hint-fn $ Fn Number (List CurvePoint)
-                      -> $ List $ List CurveVertex
-                    build-curve-vertices c $ / idx size
+                      -> $ List $ List lagopus.alias/VertexRow
+                    map
+                      build-curve-vertices c $ / idx size
+                      fn (tri)
+                        hint-fn $ Fn (List CurveVertex)
+                          -> $ List lagopus.alias/VertexRow
+                        map tri $ fn (v)
+                          hint-fn $ Fn CurveVertex $ -> lagopus.alias/VertexRow
+                          match v $
+                            :vertex p b d r ci w
+                            lagopus.alias/VertexRow :v6 p b d r ci w
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io)
+          :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue) (-> JsObject) (:features :io) (:open :decode)
         'comp-polylines $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-polylines (options)
             let
                 chunk-writer! $ get options :writer
-              object-writer-with
-                .merge
-                  {}
-                    :shader $ match
-                      present-option $ get options :shader
-                      (:some value) value
-                      (:none) wgsl-polylines
-                    :topology $ match
-                      present-option $ get options :topology
-                      (:some value) value
-                      (:none) :triangle-list
-                    :attrs-list $ [] (:: :float32x3 :position) (:: :uint32 :brush) (:: :float32x3 :direction) (:: :float32 :width)
-                  select-keys options $ [] :get-params :compute-options
+                shader-val $ decode-map-as
+                  match
+                    present-option $ get options :shader
+                    (:some value) value
+                    (:none) (polyline-opt wgsl-polylines)
+                  , 'String
+                topology-val $ decode-map-as
+                  match
+                    present-option $ get options :topology
+                    (:some value) value
+                    (:none) (polyline-opt :triangle-list)
+                  , 'Tag
+                base-opts $ {}
+                  :shader $ lagopus.alias/opt shader-val
+                  :topology $ lagopus.alias/opt topology-val
+                  :attrs-list $ lagopus.alias/opt $ [] (lagopus.alias/AttrShorthand :float32x3 :position) (lagopus.alias/AttrShorthand :uint32 :brush) (lagopus.alias/AttrShorthand :float32x3 :direction) (lagopus.alias/AttrShorthand :float32 :width)
+                opts-with-params $ match (get options :get-params)
+                  (:some v)
+                    match v
+                      (JsValue jv)
+                        assoc base-opts :get-params $ lagopus.alias/opt jv
+                      _ base-opts
+                  (:none) base-opts
+                final-opts $ match (get options :compute-options)
+                  (:some v)
+                    match v
+                      (JsValue jv)
+                        assoc opts-with-params :compute-options $ lagopus.alias/opt jv
+                      _ opts-with-params
+                  (:none) opts-with-params
+              object-writer-with final-opts
                 fn (write!)
                   hint-fn $ Fn
                     Fn (List PolylineVertex) (-> Unit)
@@ -1575,37 +1638,58 @@
                   let
                       *prev $ ref $ assert-type None (Option PolylinePrevious)
                       collect! $ fn (p)
-                        hint-fn $ Fn Dynamic $ -> Unit
-                        if (list? p)
-                          &doseq (x p)
-                            emit-polyline-points *prev (decode-polyline-input x) write!
-                          emit-polyline-points *prev (decode-polyline-input p) write!
+                        hint-fn $ Fn PolylineChunk $ -> Unit
+                        match p
+                          (List xs)
+                            &doseq (x xs)
+                              emit-polyline-points *prev (decode-polyline-input x) write!
+                          _ $ emit-polyline-points *prev (decode-polyline-input p) write!
                         , &unit
                     match (present-option chunk-writer!)
                       (:none) (eprintln "|expected polylines writer")
                       (:some writer)
-                        if (fn? writer) (writer collect!) (raise "|Expected polylines writer function")
+                        match writer
+                          (Fn f) (f collect!)
+                          _ $ raise "|Expected polylines writer function"
                   , &unit
                 , polylines-attribute
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io :state) (:open :decode)
+          :schema $ quote $ Fn (Map Tag PolylineOptionValue) (-> JsObject) (:features :io :state) (:open :decode)
         'comp-polylines-marked $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-polylines-marked (options)
             let
                 chunk-writer! $ get options :writer
-              object-writer-with
-                .merge
-                  {}
-                    :shader $ match
-                      present-option $ get options :shader
-                      (:some value) value
-                      (:none) wgsl-polylines-marked
-                    :topology $ match
-                      present-option $ get options :topology
-                      (:some value) value
-                      (:none) :triangle-list
-                    :attrs-list $ [] (:: :float32x3 :position) (:: :uint32 :brush) (:: :float32x3 :direction) (:: :float32 :width) (:: :float32 :mark)
-                  select-keys options $ [] :get-params :compute-options
+                shader-val $ decode-map-as
+                  match
+                    present-option $ get options :shader
+                    (:some value) value
+                    (:none) (marked-polyline-opt wgsl-polylines-marked)
+                  , 'String
+                topology-val $ decode-map-as
+                  match
+                    present-option $ get options :topology
+                    (:some value) value
+                    (:none) (marked-polyline-opt :triangle-list)
+                  , 'Tag
+                base-opts $ {}
+                  :shader $ lagopus.alias/opt shader-val
+                  :topology $ lagopus.alias/opt topology-val
+                  :attrs-list $ lagopus.alias/opt $ [] (lagopus.alias/AttrShorthand :float32x3 :position) (lagopus.alias/AttrShorthand :uint32 :brush) (lagopus.alias/AttrShorthand :float32x3 :direction) (lagopus.alias/AttrShorthand :float32 :width) (lagopus.alias/AttrShorthand :float32 :mark)
+                opts-with-params $ match (get options :get-params)
+                  (:some v)
+                    match v
+                      (JsValue jv)
+                        assoc base-opts :get-params $ lagopus.alias/opt jv
+                      _ base-opts
+                  (:none) base-opts
+                final-opts $ match (get options :compute-options)
+                  (:some v)
+                    match v
+                      (JsValue jv)
+                        assoc opts-with-params :compute-options $ lagopus.alias/opt jv
+                      _ opts-with-params
+                  (:none) opts-with-params
+              object-writer-with final-opts
                 fn (write!)
                   hint-fn $ Fn
                     Fn (List MarkedPolylineVertex) (-> Unit)
@@ -1613,20 +1697,23 @@
                   let
                       *prev $ ref $ assert-type None (Option MarkedPolylinePrevious)
                       collect! $ fn (p)
-                        hint-fn $ Fn Dynamic $ -> Unit
-                        if (list? p)
-                          &doseq (x p)
-                            emit-polyline-points-marked *prev (decode-marked-polyline-input x) write!
-                          emit-polyline-points-marked *prev (decode-marked-polyline-input p) write!
+                        hint-fn $ Fn MarkedPolylineChunk $ -> Unit
+                        match p
+                          (List xs)
+                            &doseq (x xs)
+                              emit-polyline-points-marked *prev (decode-marked-polyline-input x) write!
+                          _ $ emit-polyline-points-marked *prev (decode-marked-polyline-input p) write!
                         , &unit
                     match (present-option chunk-writer!)
                       (:none) (eprintln "|expected polylines writer")
                       (:some writer)
-                        if (fn? writer) (writer collect!) (raise "|Expected polylines writer function")
+                        match writer
+                          (Fn f) (f collect!)
+                          _ $ raise "|Expected polylines writer function"
                   , &unit
                 , polylines-marked-attribute
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io :state) (:open :decode)
+          :schema $ quote $ Fn (Map Tag MarkedPolylineOptionValue) (-> JsObject) (:features :io :state) (:open :decode)
         'count-hex $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn count-hex (xs)
             -> xs
@@ -1638,24 +1725,43 @@
           :schema $ quote $ Fn (List Bool) (-> Number)
         'curve-position $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn curve-position (point)
-            point-v3 $ .unwrap $ if (enum? point) (nth point 1)
-              get
-                decode-map-as point $ Map Tag Dynamic
+            if (enum? point)
+              if
+                &= 7 $ &enum:count point
+                match point
+                  (:vertex pos _w _d _r _ci _w2) (point-v3 pos)
+                  _ $ raise "|Expected :vertex curve point"
+                match point
+                  (:vertex pos _w) (point-v3 pos)
+                  _ $ raise "|Expected :vertex curve point"
+              point-v3 $ .unwrap $ get
+                decode-map-as point $ Map Tag lagopus.alias/VertexAttribute
                 , :position
           :examples $ []
           :schema $ quote $ Fn T (-> quaternion.vector/V3) (:generics T) (:open :decode)
         'curve-width $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn curve-width (point)
-            match
-              if (enum? point) (nth point 2)
+            if (enum? point)
+              if
+                &= 7 $ &enum:count point
+                match point
+                  (:vertex _pos w _d _r _ci _w2) (decode-map-as w Number)
+                  _ 1
+                match point
+                  (:vertex _pos w)
+                    decode-map-as
+                      if (nil? w) 1 w
+                      , Number
+                  _ 1
+              match
                 get
-                  decode-map-as point $ Map Tag Dynamic
+                  decode-map-as point $ Map Tag lagopus.alias/VertexAttribute
                   , :width
-              (:none) 1
-              (:some width)
-                decode-map-as
-                  if (nil? width) 1 width
-                  , Number
+                (:none) 1
+                (:some width)
+                  match width
+                    (Number n) n
+                    _ 1
           :examples $ []
           :schema $ quote $ Fn T (-> Number) (:generics T) (:open :decode)
         'decode-marked-polyline-input $ %{} 'CodeEntry (:doc |)
@@ -1740,6 +1846,14 @@
               Fn (List MarkedPolylineVertex) (-> Unit)
               -> Unit
               :features :state
+        'marked-chunk $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn marked-chunk (v) v
+          :examples $ []
+          :schema $ quote $ Fn MarkedPolylineChunk (-> MarkedPolylineChunk)
+        'marked-polyline-opt $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn marked-polyline-opt (v) v
+          :examples $ []
+          :schema $ quote $ Fn MarkedPolylineOptionValue (-> MarkedPolylineOptionValue)
         'normalize-curve $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn normalize-curve (points)
             if
@@ -1769,6 +1883,10 @@
                   , :accepted
                 fn (_) :rejected
             :tags $ #{} :unit
+        'polyline-opt $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn polyline-opt (v) v
+          :examples $ []
+          :schema $ quote $ Fn PolylineOptionValue (-> PolylineOptionValue)
         'polylines-attribute $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn polylines-attribute (vertex idx)
             match vertex $
@@ -1836,42 +1954,56 @@
       :defs $ {}
         'comp-image-demo $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-image-demo (textures-dict)
-            object $ {} (:label :image) (:shader wgsl-image)
-              :topology $ do :line-strip :triangle-list
-              :attrs-list $ []
-                {} (:field :position) (:format |float32x3)
-                {} (:field :uv) (:format |float32x2)
-              :data $ []
+            object $ {}
+              :label $ lagopus.alias/opt :image
+              :shader $ lagopus.alias/opt wgsl-image
+              :topology $ lagopus.alias/opt $ do :line-strip :triangle-list
+              :attrs-list $ lagopus.alias/opt $ []
+                {}
+                  :field $ lagopus.alias/opt :position
+                  :format $ lagopus.alias/opt |float32x3
+                {}
+                  :field $ lagopus.alias/opt :uv
+                  :format $ lagopus.alias/opt |float32x2
+              :data $ lagopus.alias/opt $ []
                 []
-                  :: :vertex ([] 0 0 0) ([] 0 0)
-                  :: :vertex ([] 100 0 0) ([] 1 0)
-                  :: :vertex ([] 100 100 0) ([] 1 1)
+                  lagopus.alias/VertexRow :v2 ([] 0 0 0) ([] 0 0)
+                  lagopus.alias/VertexRow :v2 ([] 100 0 0) ([] 1 0)
+                  lagopus.alias/VertexRow :v2 ([] 100 100 0) ([] 1 1)
                 []
-                  :: :vertex ([] 100 100 0) ([] 1 1)
-                  :: :vertex ([] 0 100 0) ([] 0 1)
-                  :: :vertex ([] 0 0 0) ([] 0 0)
-              :textures $ [] $ .unwrap (get textures-dict :tiye)
+                  lagopus.alias/VertexRow :v2 ([] 100 100 0) ([] 1 1)
+                  lagopus.alias/VertexRow :v2 ([] 0 100 0) ([] 0 1)
+                  lagopus.alias/VertexRow :v2 ([] 0 0 0) ([] 0 0)
+              :textures $ lagopus.alias/opt $ []
+                .unwrap $ get textures-dict :tiye
           :examples $ []
-          :schema $ quote $ Fn (Map Tag lagopus.gpu/Texture) (-> JsObject) (:features :io)
+          :schema $ quote $ Fn (Map Tag lagopus.gpu/Texture) (-> JsObject) (:features :io) (:open :decode)
         'comp-kaleidoscope $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-kaleidoscope (textures-dict)
-            object $ {} (:label :image) (:shader wgsl-kaleidoscope)
-              :topology $ do :line-strip :triangle-list
-              :attrs-list $ []
-                {} (:field :position) (:format |float32x3)
-                {} (:field :uv) (:format |float32x2)
-              :data $ []
+            object $ {}
+              :label $ lagopus.alias/opt :image
+              :shader $ lagopus.alias/opt wgsl-kaleidoscope
+              :topology $ lagopus.alias/opt $ do :line-strip :triangle-list
+              :attrs-list $ lagopus.alias/opt $ []
+                {}
+                  :field $ lagopus.alias/opt :position
+                  :format $ lagopus.alias/opt |float32x3
+                {}
+                  :field $ lagopus.alias/opt :uv
+                  :format $ lagopus.alias/opt |float32x2
+              :data $ lagopus.alias/opt $ []
                 []
-                  :: :vertex ([] 0 0 0) ([] 0 0)
-                  :: :vertex ([] 100 0 0) ([] 1 0)
-                  :: :vertex ([] 100 100 0) ([] 1 1)
+                  lagopus.alias/VertexRow :v2 ([] 0 0 0) ([] 0 0)
+                  lagopus.alias/VertexRow :v2 ([] 100 0 0) ([] 1 0)
+                  lagopus.alias/VertexRow :v2 ([] 100 100 0) ([] 1 1)
                 []
-                  :: :vertex ([] 100 100 0) ([] 1 1)
-                  :: :vertex ([] 0 100 0) ([] 0 1)
-                  :: :vertex ([] 0 0 0) ([] 0 0)
-              :textures $ [] $ .unwrap (get textures-dict :tiye)
+                  lagopus.alias/VertexRow :v2 ([] 100 100 0) ([] 1 1)
+                  lagopus.alias/VertexRow :v2 ([] 0 100 0) ([] 0 1)
+                  lagopus.alias/VertexRow :v2 ([] 0 0 0) ([] 0 0)
+              :textures $ lagopus.alias/opt $ []
+                .unwrap $ get textures-dict :tiye
           :examples $ []
-          :schema $ quote $ Fn (Map Tag lagopus.gpu/Texture) (-> JsObject) (:features :io)
+          :schema $ quote $ Fn (Map Tag lagopus.gpu/Texture) (-> JsObject) (:features :io) (:open :decode)
         'wgsl-image $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-image (inline-shader |image)
           :examples $ []
@@ -1891,6 +2023,12 @@
             lagopus.config :refer $ inline-shader
     'lagopus.comp.plate $ %{} 'FileEntry
       :defs $ {}
+        'PlateOptionValue $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defunion PlateOptionValue Bool Number String Tag quaternion.vector/V3
+            Fn quaternion.vector/V3 $ -> quaternion.vector/V3
+            List PlateOptionValue
+            Map Tag PlateOptionValue
+          :examples $ []
         'calc-ratio $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn calc-ratio (p)
             let
@@ -1909,56 +2047,72 @@
                 base $ lagopus.math/require-v3 $ match
                   present-option $ get options :position
                   (:some value) value
-                  (:none) (v3 0 0 0)
+                  (:none)
+                    plate-opt $ v3 0 0 0
                 x-direction $ lagopus.math/require-v3 $ match
                   present-option $ get options :x-direction
                   (:some value) value
-                  (:none) (v3 1 0 0)
+                  (:none)
+                    plate-opt $ v3 1 0 0
                 y-direction $ lagopus.math/require-v3 $ match
                   present-option $ get options :y-direction
                   (:some value) value
-                  (:none) (v3 0 1 0)
+                  (:none)
+                    plate-opt $ v3 0 1 0
                 radius $ decode-map-as
                   match
                     present-option $ get options :radius
                     (:some value) value
-                    (:none) 80
+                    (:none) (plate-opt 80)
                   , 'Number
                 iteration $ decode-map-as
                   match
                     present-option $ get options :iteration
                     (:some value) value
-                    (:none) 4
+                    (:none) (plate-opt 4)
                   , 'Number
                 color $ decode-map-as
                   match
                     present-option $ get options :color
                     (:some value) value
-                    (:none) ([] 0.6 0.8 0.76)
+                    (:none)
+                      plate-opt $ [] 0.6 0.8 0.76
                   List Number
                 *counter $ ref 0
                 r-unit $ / radius iteration
                 transformer $ match
                   present-option $ get options :transformer
-                  (:some value) value
-                  (:none) identity
+                  (:some value)
+                    match value
+                      (Fn f) f
+                      _ $ raise |Expected-plate-transformer-function
+                  (:none)
+                    fn (v)
+                      hint-fn $ Fn quaternion.vector/V3 $ -> quaternion.vector/V3
+                      , v
                 chromatism $ decode-map-as
                   match
                     present-option $ get options :chromatism
                     (:some value) value
-                    (:none) 0.1
+                    (:none) (plate-opt 0.1)
                   , 'Number
+                shader-val $ decode-map-as
+                  match
+                    present-option $ get options :shader
+                    (:some value) value
+                    (:none) (plate-opt wgsl-plate)
+                  , 'String
+                topology-val $ decode-map-as
+                  match
+                    present-option $ get options :topology
+                    (:some value) value
+                    (:none) (plate-opt :triangle-list)
+                  , 'Tag
               object $ {}
-                :shader $ match
-                  present-option $ get options :shader
-                  (:some value) value
-                  (:none) wgsl-plate
-                :topology $ match
-                  present-option $ get options :topology
-                  (:some value) value
-                  (:none) :triangle-list
-                :attrs-list $ [] (:: :float32x3 :position) (:: :uint32 :idx)
-                :data $ map (range 6)
+                :shader $ lagopus.alias/opt shader-val
+                :topology $ lagopus.alias/opt topology-val
+                :attrs-list $ lagopus.alias/opt $ [] (lagopus.alias/AttrShorthand :float32x3 :position) (lagopus.alias/AttrShorthand :uint32 :idx)
+                :data $ lagopus.alias/opt $ map (range 6)
                   fn (section-idx)
                     hint-fn $ Fn Number $ ->
                       List $ List $ List lagopus.alias/IndexedMesh
@@ -1979,11 +2133,9 @@
                           hint-fn $ Fn (List Number) (-> quaternion.vector/V3)
                           let
                               ratio $ calc-ratio p
-                            &v+ base $ if (fn? transformer)
-                              lagopus.math/require-v3 $ transformer $ &v+
-                                v-scale unit-x $ * ratio $ .unwrap (nth p 0)
-                                v-scale unit-y $ * ratio $ .unwrap (nth p 1)
-                              raise |Expected-plate-transformer-function
+                            &v+ base $ transformer $ &v+
+                              v-scale unit-x $ * ratio $ .unwrap (nth p 0)
+                              v-scale unit-y $ * ratio $ .unwrap (nth p 1)
                       map (range iteration)
                         fn (idx)
                           hint-fn $ Fn Number $ ->
@@ -2005,11 +2157,15 @@
                                     < (+ idx j) (dec iteration)
                                     [] (lagopus.alias/IndexedVertex :vertex ps3 c1) (lagopus.alias/IndexedVertex :vertex ps1 c1) (lagopus.alias/IndexedVertex :vertex ps2 c1)
                                     []
-                :get-params $ fn ()
-                  hint-fn $ Fn (-> JsObject) (:features :js-ffi)
-                  calcit.js/js-array & $ .append color chromatism
+                :get-params $ lagopus.alias/opt $ fn ()
+                  hint-fn $ Fn (-> JsValue) (:features :js-ffi)
+                  js-value:from $ calcit.js/to-js-data $ .append color chromatism
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io :js-ffi) (:open :decode)
+          :schema $ quote $ Fn (Map Tag PlateOptionValue) (-> JsObject) (:features :io :js-ffi) (:open :decode)
+        'plate-opt $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn plate-opt (v) v
+          :examples $ []
+          :schema $ quote $ Fn PlateOptionValue (-> PlateOptionValue)
         'sqrt-3 $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def sqrt-3 (sqrt 3)
           :examples $ []
@@ -2094,7 +2250,7 @@
                   match
                     present-option $ get options :radius
                     (:some value) value
-                    (:none) 40
+                    (:none) 80
                   , 'Number
                 iteration $ decode-map-as
                   match
@@ -2113,24 +2269,25 @@
                 :shader $ match
                   present-option $ get options :shader
                   (:some value) value
-                  (:none) wgsl-sphere
+                  (:none) (lagopus.alias/opt wgsl-sphere)
                 :topology $ match
                   present-option $ get options :topology
                   (:some value) value
-                  (:none) :triangle-list
-                :attrs-list $ [] (:: :float32x3 :position) (:: :uint32 :idx)
-                :data $ map unit-triangles $ fn (xs)
-                  hint-fn $ Fn (List quaternion.vector/V3)
-                    -> $ List lagopus.alias/IndexedMesh
-                  build-sphere-triangles base radius iteration *counter
-                    .unwrap $ nth xs 0
-                    .unwrap $ nth xs 1
-                    .unwrap $ nth xs 2
-                :get-params $ fn ()
-                  hint-fn $ Fn (-> JsObject) (:features :js-ffi)
-                  calcit.js/js-array & $ .append color 1
+                  (:none) (lagopus.alias/opt :triangle-list)
+                :attrs-list $ lagopus.alias/opt $ [] (lagopus.alias/AttrShorthand :float32x3 :position) (lagopus.alias/AttrShorthand :uint32 :idx)
+                :data $ lagopus.alias/opt $ map unit-triangles
+                  fn (xs)
+                    hint-fn $ Fn (List quaternion.vector/V3)
+                      -> $ List lagopus.alias/IndexedMesh
+                    build-sphere-triangles base radius iteration *counter
+                      .unwrap $ nth xs 0
+                      .unwrap $ nth xs 1
+                      .unwrap $ nth xs 2
+                :get-params $ lagopus.alias/opt $ fn ()
+                  hint-fn $ Fn (-> JsValue) (:features :js-ffi)
+                  js-value:from $ calcit.js/to-js-data $ .append color 1
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io :js-ffi :state)
+          :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue) (-> JsObject) (:features :io :js-ffi :state)
         'pick-radian-middle $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn pick-radian-middle (p0 p1)
             let
@@ -2237,11 +2394,13 @@
                     present-option $ get options :bubbles
                     (:some value) value
                     (:none)
-                      [] $ [] 0 0 0 100
+                      lagopus.alias/opt $ [] $ [] 0 0 0 100
                   List $ List Number
               lagopus.alias/object-writer-with
-                {} (:shader wgsl-bubbles) (:topology :line-list)
-                  :attrs-list $ [] (:: :float32x3 :position) (:: :float32x2 :arm) (:: :float32 :radian)
+                {}
+                  :shader $ lagopus.alias/opt wgsl-bubbles
+                  :topology $ lagopus.alias/opt :line-list
+                  :attrs-list $ lagopus.alias/opt $ [] (lagopus.alias/AttrShorthand :float32x3 :position) (lagopus.alias/AttrShorthand :float32x2 :arm) (lagopus.alias/AttrShorthand :float32 :radian)
                 fn (write!)
                   hint-fn $ Fn
                     Fn (List BubbleVertex) (-> Unit)
@@ -2261,63 +2420,65 @@
                   , &unit
                 , bubble-attribute
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io)
+          :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue) (-> JsObject) (:features :io) (:open :decode)
         'comp-spots $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-spots (options)
             let
-                points $ map
-                  decode-map-as
-                    match
-                      present-option $ get options :points
-                      (:some value) value
-                      (:none) ([])
-                    List Dynamic
-                  , lagopus.alias/decode-vertex-attribute
+                raw-points $ match
+                  present-option $ get options :points
+                  (:some value)
+                    match value
+                      (List xs) xs
+                      _ $ raise "|Expected List in :points"
+                  (:none) ([])
+                points $ map raw-points lagopus.alias/decode-vertex-attribute
                 color $ lagopus.alias/decode-vertex-attribute $ match
                   present-option $ get options :color
                   (:some value) value
-                  (:none) ([] 0.8 0.8 1)
+                  (:none)
+                    lagopus.alias/opt $ [] 0.8 0.8 1
                 radius $ decode-map-as
                   match
                     present-option $ get options :radius
                     (:some value) value
-                    (:none) 12
+                    (:none) (lagopus.alias/opt 12)
                   , 'Number
                 shift $ decode-map-as
                   match
                     present-option $ get options :shift
                     (:some value) value
-                    (:none) 40
+                    (:none) (lagopus.alias/opt 40)
                   , 'Number
                 vertex-count $ &max 3 $ decode-map-as
                   match
                     present-option $ get options :vertex-count
                     (:some value) value
-                    (:none) 8
+                    (:none) (lagopus.alias/opt 8)
                   , 'Number
               object $ {}
                 :shader $ match
                   present-option $ get options :shader
                   (:some value) value
-                  (:none) wgsl-spots
+                  (:none) (lagopus.alias/opt wgsl-spots)
                 :topology $ match
                   present-option $ get options :topology
                   (:some value) value
-                  (:none) :triangle-list
-                :attrs-list $ [] (:: :float32x3 :base) (:: :float32x3 :color) (:: :float32 :radius) (:: :uint32 :vertex-count) (:: :uint32 :angle-idx) (:: :float32 :shift) (:: :uint32 :spot-idx)
-                :data $ map-indexed points $ fn (spot-idx base)
-                  hint-fn $ Fn Number lagopus.alias/VertexAttribute $ ->
-                    List $ List SpotVertex
-                  map
-                    range $ - vertex-count 2
-                    fn (angle-idx)
-                      hint-fn $ Fn Number $ -> (List SpotVertex)
-                      []
-                        lagopus.comp.spots/SpotVertex :vertex base color radius vertex-count 0 shift spot-idx
-                        lagopus.comp.spots/SpotVertex :vertex base color radius vertex-count (+ 1 angle-idx) shift spot-idx
-                        lagopus.comp.spots/SpotVertex :vertex base color radius vertex-count (+ 2 angle-idx) shift spot-idx
+                  (:none) (lagopus.alias/opt :triangle-list)
+                :attrs-list $ lagopus.alias/opt $ [] (lagopus.alias/AttrShorthand :float32x3 :base) (lagopus.alias/AttrShorthand :float32x3 :color) (lagopus.alias/AttrShorthand :float32 :radius) (lagopus.alias/AttrShorthand :uint32 :vertex-count) (lagopus.alias/AttrShorthand :uint32 :angle-idx) (lagopus.alias/AttrShorthand :float32 :shift) (lagopus.alias/AttrShorthand :uint32 :spot-idx)
+                :data $ lagopus.alias/opt $ map-indexed points
+                  fn (spot-idx base)
+                    hint-fn $ Fn Number lagopus.alias/VertexAttribute $ ->
+                      List $ List lagopus.alias/VertexRow
+                    map
+                      range $ - vertex-count 2
+                      fn (angle-idx)
+                        hint-fn $ Fn Number $ -> (List lagopus.alias/VertexRow)
+                        []
+                          lagopus.alias/VertexRow :v7 base color radius vertex-count 0 shift spot-idx
+                          lagopus.alias/VertexRow :v7 base color radius vertex-count (+ 1 angle-idx) shift spot-idx
+                          lagopus.alias/VertexRow :v7 base color radius vertex-count (+ 2 angle-idx) shift spot-idx
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io)
+          :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue) (-> JsObject) (:features :io) (:open :decode)
         'wgsl-bubbles $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-bubbles (inline-shader |bubbles)
           :examples $ []
@@ -2346,72 +2507,83 @@
                   match
                     present-option $ get props :chars
                     (:some value) value
-                    (:none) ([] 0x1111)
+                    (:none)
+                      lagopus.alias/opt $ [] 0x1111
                   List Number
                 position $ lagopus.math/require-v3 $ match
                   present-option $ get props :position
                   (:some value) value
-                  (:none) (v3 0 0 0)
+                  (:none)
+                    lagopus.alias/opt $ v3 0 0 0
                 size $ decode-map-as
                   match
                     present-option $ get props :size
                     (:some value) value
-                    (:none) 24
+                    (:none) (lagopus.alias/opt 24)
                   , 'Number
                 gap 4
                 s0 $ * 0.1 size
               group ({})
                 object $ .merge
-                  {} (:topology :triangle-list)
-                    :shader $ inline-shader |stitch-bg
-                    :attrs-list $ [] (:: :float32x3 :base) (:: :float32x3 :position)
-                    :data $ map-indexed chars $ fn (idx c)
-                      hint-fn $ Fn Number Number $ ->
-                        List $ Map Tag quaternion.vector/V3
-                      ->
-                        [] (v3 0 0 0) (v3 1 0 0) (v3 1 -1 0) (v3 0 0 0) (v3 1 -1 0) (v3 0 -1 0)
-                        map $ fn (x)
-                          hint-fn $ Fn quaternion.vector/V3 $ -> (Map Tag quaternion.vector/V3)
-                          {} (:base position)
-                            :position $ &v+ (v-scale x size)
-                              v-scale
-                                v3 (+ size gap) 0 0
-                                , idx
+                  {}
+                    :topology $ lagopus.alias/opt :triangle-list
+                    :shader $ lagopus.alias/opt $ inline-shader |stitch-bg
+                    :attrs-list $ lagopus.alias/opt $ [] (lagopus.alias/AttrShorthand :float32x3 :base) (lagopus.alias/AttrShorthand :float32x3 :position)
+                    :data $ lagopus.alias/opt $ map-indexed chars
+                      fn (idx c)
+                        hint-fn $ Fn Number Number $ ->
+                          List $ Map Tag quaternion.vector/V3
+                        ->
+                          [] (v3 0 0 0) (v3 1 0 0) (v3 1 -1 0) (v3 0 0 0) (v3 1 -1 0) (v3 0 -1 0)
+                          map $ fn (x)
+                            hint-fn $ Fn quaternion.vector/V3 $ -> (Map Tag quaternion.vector/V3)
+                            {} (:base position)
+                              :position $ &v+ (v-scale x size)
+                                v-scale
+                                  v3 (+ size gap) 0 0
+                                  , idx
                   select-keys props $ [] :hit-region
-                object $ {} (:topology :triangle-list)
-                  :shader $ inline-shader |stitch-line
-                  :attrs-list $ [] (:: :float32x3 :base) (:: :float32x3 :position) (:: :uint32 :value)
-                  :data $ map-indexed chars $ fn (idx c)
-                    hint-fn $ Fn Number Number $ ->
-                      List $ Map Tag StitchField
-                    let
-                        pattern $ stitch-pattern c
-                      map stitch-strokes $ fn (info)
-                        hint-fn $ Fn (Map Tag StitchField)
-                          -> $ Map Tag StitchField
-                        let
-                            x $ lagopus.math/require-v3 $ .unwrap (get info :position)
-                            data-idx $ decode-map-as
-                              .unwrap $ get info :data
-                              , 'Number
-                          {} (:base position)
-                            :position $ &v+ (v-scale x s0)
-                              v-scale
-                                v3 (+ size gap) 0 0
-                                , idx
-                            :value $ if
-                              = |1 $ .unwrap $ get pattern data-idx
-                              , 1 0
+                object $ {}
+                  :topology $ lagopus.alias/opt :triangle-list
+                  :shader $ lagopus.alias/opt $ inline-shader |stitch-line
+                  :attrs-list $ lagopus.alias/opt $ [] (lagopus.alias/AttrShorthand :float32x3 :base) (lagopus.alias/AttrShorthand :float32x3 :position) (lagopus.alias/AttrShorthand :uint32 :value)
+                  :data $ lagopus.alias/opt $ map-indexed chars
+                    fn (idx c)
+                      hint-fn $ Fn Number Number $ ->
+                        List $ Map Tag StitchField
+                      let
+                          pattern $ stitch-pattern c
+                        map stitch-strokes $ fn (info)
+                          hint-fn $ Fn (Map Tag StitchField)
+                            -> $ Map Tag StitchField
+                          let
+                              x $ lagopus.math/require-v3 $ .unwrap (get info :position)
+                              data-idx $ decode-map-as
+                                .unwrap $ get info :data
+                                , 'Number
+                            {}
+                              :base $ stitch-val position
+                              :position $ stitch-val $ &v+ (v-scale x s0)
+                                v-scale
+                                  v3 (+ size gap) 0 0
+                                  , idx
+                              :value $ stitch-val $ if
+                                = |1 $ .unwrap $ get pattern data-idx
+                                , 1 0
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io)
+          :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue) (-> JsObject) (:features :io) (:open :decode)
         'stitch-strokes $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def stitch-strokes
             let
                 shift 0.2
               -> (range 4)
                 mapcat $ fn (i)
+                  hint-fn $ Fn Number $ ->
+                    List $ Map Tag StitchField
                   -> (range 4)
                     mapcat $ fn (j)
+                      hint-fn $ Fn Number $ ->
+                        List $ Map Tag StitchField
                       let
                           base $ v3
                             + 1 $ * j 2
@@ -2423,81 +2595,93 @@
                           base-idx $ * 2 $ + (* i 4) j
                           base-idx-next $ inc base-idx
                         []
-                          {}
-                            :position $ &v+ base $ v3 -0.2 0.2 0
-                            :data base-idx
-                          {}
-                            :position $ &v+ base $ v3 0.2 0.2 0
-                            :data base-idx
-                          {}
-                            :position $ &v+ base $ v3 -0.2 -0.2 0
-                            :data base-idx
-                          {}
-                            :position $ &v+ base $ v3 0.2 0.2 0
-                            :data base-idx
-                          {}
-                            :position $ &v+ base $ v3 -0.2 -0.2 0
-                            :data base-idx
-                          {}
-                            :position $ &v+ base-bottom-right $ v3 0.2 0.2 0
-                            :data base-idx
-                          {}
-                            :position $ &v+ base $ v3 -0.2 -0.2 0
-                            :data base-idx
-                          {}
-                            :position $ &v+ base-bottom-right $ v3 0.2 0.2 0
-                            :data base-idx
-                          {}
-                            :position $ &v+ base-bottom-right $ v3 -0.2 -0.2 0
-                            :data base-idx
-                          {}
-                            :position $ &v+ base-bottom-right $ v3 0.2 0.2 0
-                            :data base-idx
-                          {}
-                            :position $ &v+ base-bottom-right $ v3 -0.2 -0.2 0
-                            :data base-idx
-                          {}
-                            :position $ &v+ base-bottom-right $ v3 0.2 -0.2 0
-                            :data base-idx
+                          stroke-point
+                            &v+ base $ v3 -0.2 0.2 0
+                            , base-idx
+                          stroke-point
+                            &v+ base $ v3 0.2 0.2 0
+                            , base-idx
+                          stroke-point
+                            &v+ base $ v3 -0.2 -0.2 0
+                            , base-idx
+                          stroke-point
+                            &v+ base $ v3 0.2 0.2 0
+                            , base-idx
+                          stroke-point
+                            &v+ base $ v3 -0.2 -0.2 0
+                            , base-idx
+                          stroke-point
+                            &v+ base-bottom-right $ v3 0.2 0.2 0
+                            , base-idx
+                          stroke-point
+                            &v+ base $ v3 -0.2 -0.2 0
+                            , base-idx
+                          stroke-point
+                            &v+ base-bottom-right $ v3 0.2 0.2 0
+                            , base-idx
+                          stroke-point
+                            &v+ base-bottom-right $ v3 -0.2 -0.2 0
+                            , base-idx
+                          stroke-point
+                            &v+ base-bottom-right $ v3 0.2 0.2 0
+                            , base-idx
+                          stroke-point
+                            &v+ base-bottom-right $ v3 -0.2 -0.2 0
+                            , base-idx
+                          stroke-point
+                            &v+ base-bottom-right $ v3 0.2 -0.2 0
+                            , base-idx
                           ; "|next stroke"
-                          {}
-                            :position $ &v+ base-top-right $ v3 -0.2 0.2 0
-                            :data base-idx-next
-                          {}
-                            :position $ &v+ base-top-right $ v3 0.2 -0.2 0
-                            :data base-idx-next
-                          {}
-                            :position $ &v+ base-top-right $ v3 0.2 0.2 0
-                            :data base-idx-next
-                          {}
-                            :position $ &v+ base-top-right $ v3 -0.2 0.2 0
-                            :data base-idx-next
-                          {}
-                            :position $ &v+ base-top-right $ v3 0.2 -0.2 0
-                            :data base-idx-next
-                          {}
-                            :position $ &v+ base-bottom-left $ v3 -0.2 0.2 0
-                            :data base-idx-next
-                          {}
-                            :position $ &v+ base-top-right $ v3 0.2 -0.2 0
-                            :data base-idx-next
-                          {}
-                            :position $ &v+ base-bottom-left $ v3 0.2 -0.2 0
-                            :data base-idx-next
-                          {}
-                            :position $ &v+ base-bottom-left $ v3 -0.2 0.2 0
-                            :data base-idx-next
-                          {}
-                            :position $ &v+ base-bottom-left $ v3 0.2 -0.2 0
-                            :data base-idx-next
-                          {}
-                            :position $ &v+ base-bottom-left $ v3 -0.2 0.2 0
-                            :data base-idx-next
-                          {}
-                            :position $ &v+ base-bottom-left $ v3 -0.2 -0.2 0
-                            :data base-idx-next
+                          stroke-point
+                            &v+ base-top-right $ v3 -0.2 0.2 0
+                            , base-idx-next
+                          stroke-point
+                            &v+ base-top-right $ v3 0.2 -0.2 0
+                            , base-idx-next
+                          stroke-point
+                            &v+ base-top-right $ v3 0.2 0.2 0
+                            , base-idx-next
+                          stroke-point
+                            &v+ base-top-right $ v3 -0.2 0.2 0
+                            , base-idx-next
+                          stroke-point
+                            &v+ base-top-right $ v3 0.2 -0.2 0
+                            , base-idx-next
+                          stroke-point
+                            &v+ base-bottom-left $ v3 -0.2 0.2 0
+                            , base-idx-next
+                          stroke-point
+                            &v+ base-top-right $ v3 0.2 -0.2 0
+                            , base-idx-next
+                          stroke-point
+                            &v+ base-bottom-left $ v3 -0.2 -0.2 0
+                            , base-idx-next
+                          stroke-point
+                            &v+ base-bottom-left $ v3 -0.2 0.2 0
+                            , base-idx-next
+                          stroke-point
+                            &v+ base-bottom-left $ v3 0.2 -0.2 0
+                            , base-idx-next
+                          stroke-point
+                            &v+ base-bottom-left $ v3 -0.2 0.2 0
+                            , base-idx-next
+                          stroke-point
+                            &v+ base-bottom-left $ v3 -0.2 -0.2 0
+                            , base-idx-next
           :examples $ []
           :schema $ quote $ List (Map Tag StitchField)
+        'stitch-val $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn stitch-val (v) v
+          :examples $ []
+          :schema $ quote $ Fn StitchField (-> StitchField)
+        'stroke-point $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn stroke-point (position data)
+            {}
+              :position $ stitch-val position
+              :data $ stitch-val data
+          :examples $ []
+          :schema $ quote $ Fn quaternion.vector/V3 Number
+            -> $ Map Tag StitchField
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns lagopus.comp.stitch
           :require
@@ -2583,21 +2767,49 @@
                   (:none) ([])
                 branch $ match (get states k)
                   (:some value)
-                    decode-map-as value $ Map Tag Dynamic
+                    match value
+                      (Map m) m
+                      _ $ {}
                   (:none) ({})
               assoc branch :cursor $ conj parent-cursor k
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) Tag
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag StateValue) Tag
+            -> $ Map Tag StateValue
+        'StateValue $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defunion StateValue Bool Number String Tag quaternion.vector/V3 quaternion.complex/Complex (List StateValue) (Map Tag StateValue)
+          :examples $ []
+        'assoc-state-path $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn assoc-state-path (states path new-state)
+            match (destruct-list path)
+              (:none) states
+              (:some k rest)
+                if (empty? rest) (assoc states k new-state)
+                  let
+                      empty-map $ assert-type ({}) (Map Tag StateValue)
+                      child $ match (get states k)
+                        (:some value)
+                          match value
+                            (Map m) m
+                            _ empty-map
+                        (:none) empty-map
+                    assoc states k $ assoc-state-path child rest new-state
+          :examples $ []
+          :schema $ quote $ Fn (Map Tag StateValue) (List Tag) StateValue
+            -> $ Map Tag StateValue
         'update-states $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn update-states (store cursor new-state)
-            assoc store :states $ assoc-in
-              .unwrap-or (get store :states) ({})
-              cursor.append :data
-              , new-state
+            let
+                empty-states $ assert-type ({}) (Map Tag StateValue)
+                current-states $ match (get store :states)
+                  (:some value)
+                    match value
+                      (Map m) m
+                      _ empty-states
+                  (:none) empty-states
+              assoc store :states $ assoc-state-path current-states (cursor.append :data) new-state
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (List Tag) Dynamic
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag StateValue) (List Tag) StateValue
+            -> $ Map Tag StateValue
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns lagopus.cursor
     'lagopus.gpu $ %{} 'FileEntry
@@ -2688,7 +2900,7 @@
               :states $ {}
               :tab :axis
           :examples $ []
-          :schema $ quote $ Ref (Map Tag Dynamic)
+          :schema $ quote $ Ref (Map Tag lagopus.cursor/StateValue)
         'DemoOp $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defenum DemoOp
             :state (List Tag) (Map Tag DemoPosition)
@@ -2800,7 +3012,7 @@
         'store-changed! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn store-changed! (_next _previous) (render-app!)
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (Map Tag Dynamic) (-> Unit) (:features :io :state)
+          :schema $ quote $ Fn (Map Tag lagopus.cursor/StateValue) (Map Tag lagopus.cursor/StateValue) (-> Unit) (:features :io :state)
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns lagopus.main
           :require
@@ -2934,10 +3146,8 @@
         'render-tree! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn render-tree! (tree dispatch!)
             let
-                render! $ unsafe-coerce renderLagopusTree $ Fn JsObject
-                  Fn Op (-> Unit) (:features :io :state)
-                  -> Unit
-              render! tree dispatch!
+                render! $ js-cast renderLagopusTree $ Fn JsObject JsValue (-> Unit)
+              render! tree $ js-value:from dispatch!
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsObject
