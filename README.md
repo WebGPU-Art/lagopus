@@ -7,7 +7,11 @@
 
 ![Dandelions, made previously with Triadica](https://pbs.twimg.com/media/FlUvndXaYAEK0iu?format=jpg)
 
-### 0.5.27 候选 / Calcit 0.61.0
+### 0.5.28 候选 / Calcit 0.62.0-alpha.5
+
+候选模块使用 Calcit / `@calcit/procs` 0.62.0-alpha.5、正式 Quaternion 0.2.40 和 JS-FFI 0.2.44；重新安装依赖并生成 JS。渲染接口和 HUD 保持，正式版本以 Git tag 为准。
+
+### 0.5.27 / Calcit 0.61.0
 
 候选模块使用 Calcit / `@calcit/procs` 0.61.0、正式 Quaternion 0.2.36 和 JS-FFI 0.2.37；重新安装依赖并生成 JS。渲染接口和 HUD 保持，正式版本以 Git tag 为准。
 
@@ -82,7 +86,7 @@ CLI/runtime 仍配对正式 0.32.1，原正式依赖图保持。新 tag 验收�
 
 ### 开发与部署
 
-使用 Node.js 24、Yarn 4.18.0、Caps 0.1.2 和正式 Calcit 0.61.0：
+使用 Node.js 24、Yarn 4.18.0、Caps 0.1.2 和 Calcit 0.62.0-alpha.5：
 
 ```sh
 caps --strict --ci

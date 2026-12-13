@@ -17,9 +17,13 @@
             Map
               Fn (-> Dynamic) (:features :io)
               , Dynamic
+            :open :cache
+        'AttrSourceValue $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defunion AttrSourceValue String Tag Number Bool
+          :examples $ []
         'AttributeLayout $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defstruct AttributeLayout (:format String)
-            :source $ Map Tag Dynamic
+            :source $ Map Tag AttrSourceValue
           :examples $ []
           :schema $ quote StructDef
         'IndexChunk $ %{} 'CodeEntry (:doc |)
@@ -74,12 +78,14 @@
           :schema $ quote $ Fn Input (-> String) (:generics Input) (:features :io)
         'checked-cached-object $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn checked-cached-object (value)
-            if
-              = :js-object $ type-of value
-              contract/expect-object "|cached renderer host object" value
-              raise "|Expected a cached renderer host object"
+            try
+              match
+                js-value:as-object $ js-value:from value
+                (:some obj) (contract/expect-object "|cached renderer host object" obj)
+                (:none) (raise "|Expected a cached renderer host object")
+              fn (_err) (raise "|Expected a cached renderer host object")
           :examples $ []
-          :schema $ quote $ Fn Input (-> JsObject) (:generics Input) (:features :js-ffi) (:open :decode)
+          :schema $ quote $ Fn Input (-> JsObject) (:generics Input) (:features :js-ffi)
         'clear-object-cache! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn clear-object-cache! ()
             reset! *object-cache $ {}
@@ -203,7 +209,7 @@
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (Map Tag Dynamic)
-            List $ Map Tag Dynamic
+            List $ Map Tag AttrSourceValue
             , Number (List NumberBuffer) (-> JsObject) (:features :js-ffi)
         'decode-index-chunk $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-index-chunk (value)
@@ -238,12 +244,16 @@
           :code $ quote $ defn expand-attr (x)
             if (enum? x)
               {}
-                :field $ .unwrap $ nth x 1
-                :format $ .unwrap $ nth x 0
-              decode-map-as x $ Map Tag Dynamic
+                :field $ decode-map-as
+                  .unwrap $ nth x 1
+                  , 'Tag
+                :format $ decode-map-as
+                  .unwrap $ nth x 0
+                  , lagopus.alias/VertexFormat
+              decode-map-as x $ Map Tag AttrSourceValue
           :examples $ []
           :schema $ quote $ Fn Input
-            -> $ Map Tag Dynamic
+            -> $ Map Tag AttrSourceValue
             :generics Input
             :open :decode
         'group $ %{} 'CodeEntry (:doc |)
@@ -829,7 +839,7 @@
                             [] (:: :vertex p0 5 4) (:: :vertex p0 5 5) (:: :vertex p0 5 6)
                             [] (:: :vertex p0 5 4) (:: :vertex p0 5 6) (:: :vertex p0 5 7)
           :examples $ []
-          :schema $ quote $ Fn (-> JsObject) (:features :io)
+          :schema $ quote $ Fn (-> JsObject) (:features :io) (:open :decode)
         'comp-container $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-container (store textures-dict)
             let
@@ -868,7 +878,7 @@
                   :kaleidoscope $ comp-kaleidoscope textures-dict
                   _ $ group $ {}
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (Map Tag lagopus.gpu/Texture) (-> JsObject) (:features :io :state)
+          :schema $ quote $ Fn (Map Tag Dynamic) (Map Tag lagopus.gpu/Texture) (-> JsObject) (:features :io :state) (:open :decode)
         'comp-control-demo $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-control-demo (states)
             let
@@ -913,7 +923,7 @@
                       -> Unit
                     println |CLICKED
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io)
+          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io) (:open :decode)
         'comp-mountains $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-mountains ()
             object $ {} (:shader mountains-wgsl)
@@ -947,7 +957,7 @@
                               :: :vertex $ [] x1 y1
                               :: :vertex $ [] x0 y1
           :examples $ []
-          :schema $ quote $ Fn (-> JsObject) (:features :io)
+          :schema $ quote $ Fn (-> JsObject) (:features :io) (:open :decode)
         'comp-necklace $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-necklace ()
             comp-spots $ {} (; :topology :line-strip) (:radius 6) (:vertex-count 8) (:shift 12)
@@ -1149,6 +1159,7 @@
                     hint-fn $ Fn
                       Fn Dynamic $ -> Unit
                       -> Unit
+                      :open :decode
                     write! $ []
                       : vertex (v3 0 0 0) width 0
                       : vertex (v3 100 100 0) width 0
@@ -1226,7 +1237,7 @@
                     v3 1 -1 1
                 :indices $ [] ([] 0 1 2 0 2 3) ([] 0 1 5 0 4 5) ([] 1 2 6 1 6 5) ([] 2 3 6 3 6 7) ([] 0 3 4 3 4 7) ([] 4 5 6 4 6 7)
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io)
+          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io) (:open :decode)
         'wgsl-cube $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-cube (inline-shader |cube)
           :examples $ []
@@ -1522,6 +1533,7 @@
             Option $ Map Tag Dynamic
             -> JsObject
             :features :io :state
+            :open :decode
         'comp-curves $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-curves (options)
             let
@@ -1550,7 +1562,7 @@
                       -> $ List $ List CurveVertex
                     build-curve-vertices c $ / idx size
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io)
+          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io) (:open :decode)
         'comp-polylines $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-polylines (options)
             let
@@ -1852,7 +1864,7 @@
                   :: :vertex ([] 0 0 0) ([] 0 0)
               :textures $ [] $ .unwrap (get textures-dict :tiye)
           :examples $ []
-          :schema $ quote $ Fn (Map Tag lagopus.gpu/Texture) (-> JsObject) (:features :io)
+          :schema $ quote $ Fn (Map Tag lagopus.gpu/Texture) (-> JsObject) (:features :io) (:open :decode)
         'comp-kaleidoscope $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-kaleidoscope (textures-dict)
             object $ {} (:label :image) (:shader wgsl-kaleidoscope)
@@ -1871,7 +1883,7 @@
                   :: :vertex ([] 0 0 0) ([] 0 0)
               :textures $ [] $ .unwrap (get textures-dict :tiye)
           :examples $ []
-          :schema $ quote $ Fn (Map Tag lagopus.gpu/Texture) (-> JsObject) (:features :io)
+          :schema $ quote $ Fn (Map Tag lagopus.gpu/Texture) (-> JsObject) (:features :io) (:open :decode)
         'wgsl-image $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-image (inline-shader |image)
           :examples $ []
@@ -2261,7 +2273,7 @@
                   , &unit
                 , bubble-attribute
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io)
+          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io) (:open :decode)
         'comp-spots $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-spots (options)
             let
@@ -2317,7 +2329,7 @@
                         lagopus.comp.spots/SpotVertex :vertex base color radius vertex-count (+ 1 angle-idx) shift spot-idx
                         lagopus.comp.spots/SpotVertex :vertex base color radius vertex-count (+ 2 angle-idx) shift spot-idx
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io)
+          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io) (:open :decode)
         'wgsl-bubbles $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-bubbles (inline-shader |bubbles)
           :examples $ []
@@ -2403,7 +2415,7 @@
                               = |1 $ .unwrap $ get pattern data-idx
                               , 1 0
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io)
+          :schema $ quote $ Fn (Map Tag Dynamic) (-> JsObject) (:features :io) (:open :decode)
         'stitch-strokes $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def stitch-strokes
             let
@@ -2589,6 +2601,7 @@
           :examples $ []
           :schema $ quote $ Fn (Map Tag Dynamic) Tag
             -> $ Map Tag Dynamic
+            :open :decode
         'update-states $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn update-states (store cursor new-state)
             assoc store :states $ assoc-in
@@ -2598,6 +2611,7 @@
           :examples $ []
           :schema $ quote $ Fn (Map Tag Dynamic) (List Tag) Dynamic
             -> $ Map Tag Dynamic
+            :open :decode
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns lagopus.cursor
     'lagopus.gpu $ %{} 'FileEntry
@@ -2688,7 +2702,7 @@
               :states $ {}
               :tab :axis
           :examples $ []
-          :schema $ quote $ Ref (Map Tag Dynamic)
+          :schema $ quote $ Ref (Map Tag Dynamic) (:open :cache)
         'DemoOp $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defenum DemoOp
             :state (List Tag) (Map Tag DemoPosition)
@@ -2736,7 +2750,7 @@
               if (not= next-store store) (reset! *store next-store)
               , &unit
           :examples $ []
-          :schema $ quote $ Fn DemoOp (-> Unit) (:features :io :state)
+          :schema $ quote $ Fn DemoOp (-> Unit) (:features :io :state) (:open :decode)
         'load-images! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn load-images! (gpu-device *textures)
             let
@@ -2800,7 +2814,7 @@
         'store-changed! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn store-changed! (_next _previous) (render-app!)
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (Map Tag Dynamic) (-> Unit) (:features :io :state)
+          :schema $ quote $ Fn (Map Tag Dynamic) (Map Tag Dynamic) (-> Unit) (:features :io :state) (:open :decode)
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns lagopus.main
           :require
