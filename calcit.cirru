@@ -2945,7 +2945,8 @@
                 next-store $ match op
                   (:state cursor data) (update-states store cursor data)
                   (:tab tab) (assoc store :tab tab)
-              if (not= next-store store) (reset! *store next-store)
+              if (not= next-store store)
+                do (reset! *store next-store) (render-app!)
               , &unit
           :examples $ []
           :schema $ quote $ Fn DemoOp (-> Unit) (:features :io :state)
@@ -2978,7 +2979,6 @@
             runtime/register-shader-result! handle-compilation
             browser/set-resize-handler! resize!
             runtime/reset-canvas! canvas
-            add-watch! *store :change store-changed!
             runtime/setup-mouse! canvas
             runtime/load-gamepad!
             runtime/paint!
@@ -2992,7 +2992,7 @@
             let
                 show! $ unsafe-coerce hud! $ Fn String String (-> Unit)
               if (js-nullish? build-errors)
-                do (lagopus.alias/clear-object-cache!) (render-app!) (remove-watch! *store :change) (add-watch! *store :change store-changed!) (println |Reloaded.) (show! |ok~ |OK)
+                do (lagopus.alias/clear-object-cache!) (render-app!) (println |Reloaded.) (show! |ok~ |OK)
                 show! |error $ str build-errors
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
@@ -3009,10 +3009,6 @@
           :code $ quote $ defn resize! (_event) (runtime/reset-canvas! canvas) (runtime/initialize-textures!) (runtime/paint!)
           :examples $ []
           :schema $ quote $ Fn JsObject (-> Unit)
-        'store-changed! $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn store-changed! (_next _previous) (render-app!)
-          :examples $ []
-          :schema $ quote $ Fn (Map Tag lagopus.cursor/StateValue) (Map Tag lagopus.cursor/StateValue) (-> Unit) (:features :io :state)
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns lagopus.main
           :require
