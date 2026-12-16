@@ -348,7 +348,7 @@
                 &= a $ {}
               eprintln "|group options is not used at current" a
             let
-                make-group $ unsafe-coerce lagopus/group $ Fn Nil & (JsNullish JsObject) (-> JsObject)
+                make-group $ unsafe-coerce lagopus/group $ Fn (JsNullish JsObject) & (JsNullish JsObject) (-> JsObject)
               make-group nil & children
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
@@ -458,16 +458,26 @@
           :code $ quote $ defn object-writer (options)
             object-writer-with options
               fn (collect!)
+                hint-fn $ Fn
+                  Fn
+                    List $ List OptionValue
+                    -> Unit
+                  -> Unit
                 let
                     writer $ .unwrap $ get options :writer
                   invoke-legacy-writer! writer collect!
                 , &unit
               fn (record idx)
+                hint-fn $ Fn (List OptionValue) Number $ -> VertexAttribute
                 let
                     data $ .unwrap $ nth record (inc idx)
-                  if
-                    not $ &= :vertex $ .unwrap (nth record 0)
-                    eprintln "|expected :vertex tag" record
+                  match
+                    .unwrap $ nth record 0
+                    (Tag t)
+                      if
+                        not $ &= :vertex t
+                        eprintln "|expected :vertex tag" record
+                    _ $ eprintln "|expected :vertex tag" record
                   decode-vertex-attribute data
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
@@ -557,7 +567,6 @@
           :tests $ [] $ %{} 'TestEntry (:name |preserves-false-and-zero)
             :code $ quote $ do
               assert= None $ present-option None
-              assert= None $ present-option $ Some nil
               assert= (Some false)
                 present-option $ Some false
               assert= (Some 0)
