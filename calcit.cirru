@@ -93,14 +93,15 @@
           :schema $ quote $ Fn Input (-> String) (:generics Input) (:features :io)
         'checked-cached-object $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn checked-cached-object (value)
-            try
-              match
-                js-value:as-object $ js-value:from value
-                (:some obj) (contract/expect-object "|cached renderer host object" obj)
-                (:none) (raise "|Expected a cached renderer host object")
-              fn (_err) (raise "|Expected a cached renderer host object")
+            match
+              js-value:as-object $ js-value:from value
+              (:some obj) (Result :ok obj)
+              (:none) (Result :err "|Expected a cached renderer host object")
           :examples $ []
-          :schema $ quote $ Fn Input (-> JsObject) (:generics Input) (:features :js-ffi)
+          :schema $ quote $ Fn Input
+            -> $ Result JsObject String
+            :generics Input
+            :features :js-ffi
         'clear-object-cache! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn clear-object-cache! ()
             reset! *object-cache $ {}
@@ -341,7 +342,16 @@
             :generics Input
             :open :decode
         'group $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn group (a & children)
+          :code $ quote $ defmacro group (a & children)
+            quasiquote $ group-list ~a $ [] ~@children
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Macro (Expr Options)
+            & $ Expr $ JsNullish JsObject
+            -> $ Expr JsObject
+            :generics Options
+        'group-list $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn group-list (a children)
             if
               not $ or
                 .none? $ present-option $ Some a
@@ -351,9 +361,8 @@
                 make-group $ unsafe-coerce lagopus/group $ Fn (JsNullish JsObject) & (JsNullish JsObject) (-> JsObject)
               make-group nil & children
           :examples $ []
-          :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn Options
-            & $ JsNullish JsObject
+            List $ JsNullish JsObject
             -> JsObject
             :generics Options
             :features :io :js-ffi
@@ -385,38 +394,38 @@
         'memo-object $ %{} 'CodeEntry
           :doc "|Memoize a zero-argument callback using its original function identity, then check that the cached value is a renderer host object."
           :code $ quote $ defn memo-object (f)
-            let
-                key $ &hash f
-                cached $ &map:get @*object-cache key
-                outcome $ match cached
-                  (:some res) res
-                  (:none)
-                    let
-                        res $ try
-                          Result :ok $ checked-cached-object $ f
-                          fn (err)
-                            hint-fn $ Fn String $ -> (Result JsObject String)
-                            Result :err err
-                      reset! *object-cache $ assoc @*object-cache key res
-                      , res
-              match outcome
-                (:ok obj) obj
-                (:err msg) (raise msg)
+            match (memo-object-result f)
+              (:ok obj) obj
+              (:err msg) (raise msg)
           :examples $ []
           :schema $ quote $ Fn
             Fn (-> R) (:features :io)
             -> JsObject
             :generics R
             :features :io :js-ffi :state
-          :tests $ [] $ %{} 'TestEntry (:name |reject-cached-calcit-values)
+          :tests $ [] $ %{} 'TestEntry (:expect-trap |js-value:from) (:name |reject-cached-calcit-values)
             :code $ quote $ let
                 calls $ ref 0
                 make! $ fn () (swap! calls inc) 42
-                reject! $ fn () $ try (memo-object make!)
-                  fn (message) message
-              assert= "|Expected a cached renderer host object" $ reject!
-              assert= "|Expected a cached renderer host object" $ reject!
-              assert= 1 @calls
+              memo-object make!
+        'memo-object-result $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn memo-object-result (f)
+            let
+                key $ &hash f
+                cached $ &map:get @*object-cache key
+              match cached
+                (:some res) res
+                (:none)
+                  let
+                      res $ checked-cached-object $ f
+                    reset! *object-cache $ assoc @*object-cache key res
+                    , res
+          :examples $ []
+          :schema $ quote $ Fn
+            Fn (-> R) (:features :io)
+            -> $ Result JsObject String
+            :generics R
+            :features :io :js-ffi :state
         'object $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn object (options)
             let
@@ -2732,11 +2741,10 @@
                   let
                       dir $ if (.ends-with? calcit-dirname |/) calcit-dirname $ str calcit-dirname |/
                     str dir |shaders/ name |.wgsl
-              read-file shader
+              quasiquote $ include-text ~shader
           :examples $ []
           :schema $ quote $ Macro (Expr String)
             -> $ Expr String
-            :capabilities :fs-read
         'mobile-info $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def mobile-info (browser/read-mobile-info!)
           :examples $ []
