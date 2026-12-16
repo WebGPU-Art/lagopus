@@ -24,3 +24,15 @@ test('memo-object reuses the same JS object for the same callback', () => {
   assert.strictEqual(memo_object(make), memo_object(make));
   assert.equal(calls, 1);
 });
+
+test('memo-object rejects non-object values and caches the failure', () => {
+  let calls = 0;
+  const make = () => {
+    calls += 1;
+    return 42;
+  };
+
+  assert.throws(() => memo_object(make), /Expected a cached renderer host object/);
+  assert.throws(() => memo_object(make), /Expected a cached renderer host object/);
+  assert.equal(calls, 1);
+});
