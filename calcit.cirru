@@ -357,9 +357,8 @@
                 .none? $ present-option $ Some a
                 &= a $ {}
               eprintln "|group options is not used at current" a
-            let
-                make-group $ unsafe-coerce lagopus/group $ Fn (JsNullish JsObject) & (JsNullish JsObject) (-> JsObject)
-              make-group nil & children
+            js-object (:type |group)
+              :children $ calcit.js/js-array & children
           :examples $ []
           :schema $ quote $ Fn Options
             List $ JsNullish JsObject
@@ -477,7 +476,6 @@
                   invoke-legacy-writer! writer collect!
                 , &unit
               fn (record idx)
-                fn-type $ Fn (List OptionValue) Number $ -> VertexAttribute
                 let
                     data $ .unwrap $ nth record (inc idx)
                   match
@@ -503,9 +501,7 @@
                 attribute-indices $ range attribute-count
                 bundles $ make-empty-js-arrays attribute-count
                 lengths $ calcit.js/js-array & $ map attribute-indices
-                  fn (_idx)
-                    fn-type $ Fn Number $ -> Number
-                    , 0
+                  fn (_idx) 0
                 *counter $ ref 0
                 collect! $ fn (chunk)
                   fn-type $ Fn (List Vertex) (-> Unit) (:features :js-ffi)
@@ -727,11 +723,8 @@
         'read-mobile-info! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn read-mobile-info! ()
             let
-                detect $ unsafe-coerce ismobile $ :: 'Fn
-                  {}
-                    :args $ [] 'JsObject
-                    :return MobileInfo
-              detect $ unsafe-coerce js/window.navigator JsObject
+                detect $ js-cast ismobile $ Fn JsObject (-> MobileInfo)
+              detect $ contract/expect-object |navigator js/window.navigator
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> MobileInfo) (:features :js-ffi)
@@ -1108,7 +1101,6 @@
             comp-curves $ {} $ :curves
               lagopus.alias/opt $ [] $ -> (range 400)
                 map $ fn (idx)
-                  fn-type $ Fn Number $ -> (Map Tag lagopus.alias/OptionValue)
                   let
                       angle $ * 0.1 idx
                       r 40
@@ -1580,7 +1572,6 @@
                     match value
                       (List xs)
                         map xs $ fn (c)
-                          fn-type $ Fn lagopus.alias/OptionValue $ -> (List lagopus.alias/OptionValue)
                           match c
                             (List ys) ys
                             _ $ raise "|Expected curve list"
@@ -1600,13 +1591,9 @@
                 :data $ lagopus.alias/opt $ let
                     size $ .len curves
                   map-indexed curves $ fn (idx c)
-                    fn-type $ Fn Number (List CurvePoint)
-                      -> $ List $ List lagopus.alias/VertexRow
                     map
                       build-curve-vertices c $ / idx size
                       fn (tri)
-                        fn-type $ Fn (List CurveVertex)
-                          -> $ List lagopus.alias/VertexRow
                         map tri $ fn (v)
                           fn-type $ Fn CurveVertex $ -> lagopus.alias/VertexRow
                           match v $
@@ -1656,7 +1643,6 @@
                   let
                       *prev $ ref $ assert-type None (Option PolylinePrevious)
                       collect! $ fn (p)
-                        fn-type $ Fn PolylineChunk $ -> Unit
                         match p
                           (List xs)
                             &doseq (x xs)
@@ -1715,7 +1701,6 @@
                   let
                       *prev $ ref $ assert-type None (Option MarkedPolylinePrevious)
                       collect! $ fn (p)
-                        fn-type $ Fn MarkedPolylineChunk $ -> Unit
                         match p
                           (List xs)
                             &doseq (x xs)
@@ -1736,7 +1721,6 @@
           :code $ quote $ defn count-hex (xs)
             -> xs
               map-indexed $ fn (idx v)
-                fn-type $ Fn Number Bool $ -> Number
                 * (if v 1 0) (pow 2 idx)
               reduce 0 &+
           :examples $ []
@@ -2132,8 +2116,6 @@
                 :attrs-list $ lagopus.alias/opt $ [] (lagopus.alias/AttrShorthand :float32x3 :position) (lagopus.alias/AttrShorthand :uint32 :idx)
                 :data $ lagopus.alias/opt $ map (range 6)
                   fn (section-idx)
-                    fn-type $ Fn Number $ ->
-                      List $ List $ List lagopus.alias/IndexedMesh
                     let
                         angle $ * section-idx $ / &PI 3
                         angle-next $ * (inc section-idx) (/ &PI 3)
@@ -2156,8 +2138,6 @@
                               v-scale unit-y $ * ratio $ .unwrap (nth p 1)
                       map (range iteration)
                         fn (idx)
-                          fn-type $ Fn Number $ ->
-                            List $ List lagopus.alias/IndexedMesh
                           map
                             range $ - iteration idx
                             fn (j)
@@ -2295,8 +2275,6 @@
                 :attrs-list $ lagopus.alias/opt $ [] (lagopus.alias/AttrShorthand :float32x3 :position) (lagopus.alias/AttrShorthand :uint32 :idx)
                 :data $ lagopus.alias/opt $ map unit-triangles
                   fn (xs)
-                    fn-type $ Fn (List quaternion.vector/V3)
-                      -> $ List lagopus.alias/IndexedMesh
                     build-sphere-triangles base radius iteration *counter
                       .unwrap $ nth xs 0
                       .unwrap $ nth xs 1
@@ -2485,8 +2463,6 @@
                 :attrs-list $ lagopus.alias/opt $ [] (lagopus.alias/AttrShorthand :float32x3 :base) (lagopus.alias/AttrShorthand :float32x3 :color) (lagopus.alias/AttrShorthand :float32 :radius) (lagopus.alias/AttrShorthand :uint32 :vertex-count) (lagopus.alias/AttrShorthand :uint32 :angle-idx) (lagopus.alias/AttrShorthand :float32 :shift) (lagopus.alias/AttrShorthand :uint32 :spot-idx)
                 :data $ lagopus.alias/opt $ map-indexed points
                   fn (spot-idx base)
-                    fn-type $ Fn Number lagopus.alias/VertexAttribute $ ->
-                      List $ List lagopus.alias/VertexRow
                     map
                       range $ - vertex-count 2
                       fn (angle-idx)
@@ -2549,12 +2525,9 @@
                     :attrs-list $ lagopus.alias/opt $ [] (lagopus.alias/AttrShorthand :float32x3 :base) (lagopus.alias/AttrShorthand :float32x3 :position)
                     :data $ lagopus.alias/opt $ map-indexed chars
                       fn (idx c)
-                        fn-type $ Fn Number Number $ ->
-                          List $ Map Tag quaternion.vector/V3
                         ->
                           [] (v3 0 0 0) (v3 1 0 0) (v3 1 -1 0) (v3 0 0 0) (v3 1 -1 0) (v3 0 -1 0)
                           map $ fn (x)
-                            fn-type $ Fn quaternion.vector/V3 $ -> (Map Tag quaternion.vector/V3)
                             {} (:base position)
                               :position $ &v+ (v-scale x size)
                                 v-scale
@@ -2567,13 +2540,9 @@
                   :attrs-list $ lagopus.alias/opt $ [] (lagopus.alias/AttrShorthand :float32x3 :base) (lagopus.alias/AttrShorthand :float32x3 :position) (lagopus.alias/AttrShorthand :uint32 :value)
                   :data $ lagopus.alias/opt $ map-indexed chars
                     fn (idx c)
-                      fn-type $ Fn Number Number $ ->
-                        List $ Map Tag StitchField
                       let
                           pattern $ stitch-pattern c
                         map stitch-strokes $ fn (info)
-                          fn-type $ Fn (Map Tag StitchField)
-                            -> $ Map Tag StitchField
                           let
                               x $ lagopus.math/require-v3 $ .unwrap (get info :position)
                               data-idx $ decode-map-as
@@ -2865,11 +2834,9 @@
         'initialize-device! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn initialize-device! ()
             let
-                initialize! $ unsafe-coerce initializeContext $ :: 'Fn
-                  {}
-                    :args $ []
-                    :return $ :: 'JsNullish Context
-                    :async true
+                initialize! $ js-cast initializeContext $ Fn
+                  -> $ JsNullish Context
+                  :async
                 context $ calcit.js/js-await $ initialize!
               if (js-nullish? context) (raise "|WebGPU context initialization failed") (.-device context)
           :examples $ []
@@ -2878,20 +2845,9 @@
         'load-texture! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn load-texture! (device url)
             let
-                fetch! $ unsafe-coerce js/fetch $ :: 'Fn
-                  {}
-                    :args $ [] 'String
-                    :return Response
-                    :async true
-                decode! $ unsafe-coerce js/createImageBitmap $ :: 'Fn
-                  {}
-                    :args $ [] Blob
-                    :return Bitmap
-                    :async true
-                upload! $ unsafe-coerce createTextureFromSource $ :: 'Fn
-                  {}
-                    :args $ [] Device 'JsObject
-                    :return Texture
+                fetch! $ js-cast js/fetch $ Fn String (-> Response) (:async)
+                decode! $ js-cast js/createImageBitmap $ Fn Blob (-> Bitmap) (:async)
+                upload! $ js-cast createTextureFromSource $ Fn Device JsObject (-> Texture)
                 response $ calcit.js/js-await $ fetch! url
                 blob $ calcit.js/js-await $ response .blob
                 bitmap $ calcit.js/js-await $ decode! blob
@@ -3007,7 +2963,7 @@
         'reload! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn reload! ()
             let
-                show! $ unsafe-coerce hud! $ Fn String String (-> Unit)
+                show! $ js-cast hud! $ Fn String String (-> Unit)
               if (js-nullish? build-errors)
                 do (lagopus.alias/clear-object-cache!) (render-app!) (println |Reloaded.) (show! |ok~ |OK)
                 show! |error $ str build-errors
@@ -3093,7 +3049,6 @@
                 cos-d $ cos angle
                 sin-d $ sin angle
               defn rotate-3d-apply (p)
-                fn-type $ Fn quaternion.vector/V3 $ -> quaternion.vector/V3
                 let
                     p-v $ &v- p origin
                     h $ v-dot axis-0 p-v
@@ -3114,7 +3069,7 @@
         'enable-bloom! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn enable-bloom! ()
             let
-                invoke! $ unsafe-coerce enableBloom $ Fn (-> Unit)
+                invoke! $ js-cast enableBloom $ Fn (-> Unit)
               invoke!
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
@@ -3122,7 +3077,7 @@
         'initialize-textures! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn initialize-textures! ()
             let
-                invoke! $ unsafe-coerce initializeCanvasTextures $ Fn (-> Unit)
+                invoke! $ js-cast initializeCanvasTextures $ Fn (-> Unit)
               invoke!
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
@@ -3130,7 +3085,7 @@
         'load-gamepad! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn load-gamepad! ()
             let
-                invoke! $ unsafe-coerce loadGamepadControl $ Fn (-> Unit)
+                invoke! $ js-cast loadGamepadControl $ Fn (-> Unit)
               invoke!
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
@@ -3138,7 +3093,7 @@
         'paint! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn paint! ()
             let
-                invoke! $ unsafe-coerce paintLagopusTree $ Fn (-> Unit)
+                invoke! $ js-cast paintLagopusTree $ Fn (-> Unit)
               invoke!
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
@@ -3146,7 +3101,7 @@
         'register-shader-result! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn register-shader-result! (handler)
             let
-                register! $ unsafe-coerce registerShaderResult $ Fn
+                register! $ js-cast registerShaderResult $ Fn
                   Fn lagopus.util/CompilationInfo String $ -> Unit
                   -> Unit
               register! handler
@@ -3171,7 +3126,7 @@
         'reset-canvas! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn reset-canvas! (canvas)
             let
-                invoke! $ unsafe-coerce resetCanvasSize $ Fn lagopus.browser/Canvas (-> Unit)
+                invoke! $ js-cast resetCanvasSize $ Fn lagopus.browser/Canvas (-> Unit)
               invoke! canvas
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
@@ -3179,7 +3134,7 @@
         'setup-mouse! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn setup-mouse! (canvas)
             let
-                invoke! $ unsafe-coerce setupMouseEvents $ Fn lagopus.browser/Canvas (-> Unit)
+                invoke! $ js-cast setupMouseEvents $ Fn lagopus.browser/Canvas (-> Unit)
               invoke! canvas
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
@@ -3187,7 +3142,7 @@
         'setup-remote! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn setup-remote! ()
             let
-                invoke! $ unsafe-coerce setupRemoteControl $ Fn (-> Unit)
+                invoke! $ js-cast setupRemoteControl $ Fn (-> Unit)
               invoke!
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
@@ -3195,9 +3150,9 @@
         'start-controls! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn start-controls! ()
             let
-                render! $ unsafe-coerce renderControl $ Fn (-> Unit)
-                control! $ unsafe-coerce onControlEvent $ Fn Number JsObject JsObject (-> Unit)
-                start! $ unsafe-coerce startControlLoop $ Fn Number
+                render! $ js-cast renderControl $ Fn (-> Unit)
+                control! $ js-cast onControlEvent $ Fn Number JsObject JsObject (-> Unit)
+                start! $ js-cast startControlLoop $ Fn Number
                   Fn Number JsObject JsObject $ -> Unit
                   -> Unit
               render!
@@ -3258,8 +3213,8 @@
                             , line-pos
                           , |
                         , "|^ " $ .-message error
-                    log! $ unsafe-coerce js/console.error $ Fn String (-> Unit)
-                    show! $ unsafe-coerce hud! $ Fn String String (-> Unit)
+                    log! $ js-cast js/console.error $ Fn String (-> Unit)
+                    show! $ js-cast hud! $ Fn String String (-> Unit)
                   log! $ str "|WGSL Error:" &newline message
                   show! |error $ str "|WGSL Errors:" &newline message
               , &unit
@@ -3279,7 +3234,7 @@
                         :b $ decode-map-as b 'Number
                         :a $ decode-map-as a 'Number
                     _ $ raise $ str "|unknown color: " color
-                  unsafe-coerce (calcit.js/to-js-data color) JsObject
+                  contract/expect-object |clear-color $ calcit.js/to-js-data color
               color-atom .reset host-color
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
@@ -3288,3 +3243,4 @@
         :code $ quote $ ns lagopus.util
           :require (|bottom-tip :default hud!)
             |@triadica/lagopus/lib/global :refer $ atomClearColor
+            js-ffi.contract :as contract
