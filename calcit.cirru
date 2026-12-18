@@ -125,7 +125,7 @@
                   , 3
                 output $ ref $ assert-type ([]) (List Number)
                 collect! $ fn (index)
-                  hint-fn $ Fn Number $ -> Unit
+                  fn-type $ Fn Number $ -> Unit
                   swap! output append index
                   , &unit
               collect-array! input collect!
@@ -223,7 +223,7 @@
                     match value
                       (List xs)
                         map xs $ fn (item)
-                          hint-fn $ Fn OptionValue $ -> Texture
+                          fn-type $ Fn OptionValue $ -> Texture
                           match item
                             (Texture t) t
                             _ $ raise "|Expected lagopus.gpu/Texture in :textures"
@@ -249,7 +249,7 @@
                         arr $ calcit.js/js-array
                         *len $ ref 0
                         collect! $ fn (x)
-                          hint-fn $ Fn Number (-> Unit) (:features :js-ffi)
+                          fn-type $ Fn Number (-> Unit) (:features :js-ffi)
                           calcit.js/aset arr @*len x
                           swap! *len inc
                           , &unit
@@ -284,7 +284,7 @@
                   decode-index-chunk $ [] 0 $ [] 1 ([] |invalid-index)
                   , false
                 fn (message)
-                  hint-fn $ Fn String $ -> Bool
+                  fn-type $ Fn String $ -> Bool
                   , true
             :tags $ #{} :unit
         'decode-vertex-attribute $ %{} 'CodeEntry (:doc |)
@@ -386,7 +386,7 @@
           :code $ quote $ defn make-empty-js-arrays (n)
             calcit.js/js-array & $ map (range n)
               fn (_idx)
-                hint-fn $ Fn Number (-> JsObject) (:features :js-ffi)
+                fn-type $ Fn Number (-> JsObject) (:features :js-ffi)
                 calcit.js/js-array
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
@@ -438,7 +438,7 @@
                 vertices-size $ count-recursive data
                 alloc-buffer! $ js-cast newBufferFormatLength $ Fn String Number (-> JsObject)
                 buffers $ map-indexed attrs-list $ fn (idx attr)
-                  hint-fn $ Fn Number AttributeLayout (-> NumberBuffer) (:features :js-ffi)
+                  fn-type $ Fn Number AttributeLayout (-> NumberBuffer) (:features :js-ffi)
                   let
                       buffer $ js-cast
                         alloc-buffer! (attr :format) vertices-size
@@ -448,7 +448,7 @@
                         .unwrap $ get (attr :source) :field
                         , 'Tag
                       write! $ fn (x)
-                        hint-fn $ Fn Number (-> Unit) (:features :js-ffi)
+                        fn-type $ Fn Number (-> Unit) (:features :js-ffi)
                         calcit.js/aset buffer @*offset x
                         swap! *offset inc
                         , &unit
@@ -467,7 +467,7 @@
           :code $ quote $ defn object-writer (options)
             object-writer-with options
               fn (collect!)
-                hint-fn $ Fn
+                fn-type $ Fn
                   Fn
                     List $ List OptionValue
                     -> Unit
@@ -477,7 +477,7 @@
                   invoke-legacy-writer! writer collect!
                 , &unit
               fn (record idx)
-                hint-fn $ Fn (List OptionValue) Number $ -> VertexAttribute
+                fn-type $ Fn (List OptionValue) Number $ -> VertexAttribute
                 let
                     data $ .unwrap $ nth record (inc idx)
                   match
@@ -504,18 +504,18 @@
                 bundles $ make-empty-js-arrays attribute-count
                 lengths $ calcit.js/js-array & $ map attribute-indices
                   fn (_idx)
-                    hint-fn $ Fn Number $ -> Number
+                    fn-type $ Fn Number $ -> Number
                     , 0
                 *counter $ ref 0
                 collect! $ fn (chunk)
-                  hint-fn $ Fn (List Vertex) (-> Unit) (:features :js-ffi)
+                  fn-type $ Fn (List Vertex) (-> Unit) (:features :js-ffi)
                   &doseq (record chunk) (swap! *counter inc)
                     &doseq (idx attribute-indices)
                       let
                           arr $ calcit.js/aget bundles idx
                           *len $ ref $ decode-map-as (calcit.js/aget lengths idx) Number
                           write! $ fn (value)
-                            hint-fn $ Fn Number (-> Unit) (:features :js-ffi)
+                            fn-type $ Fn Number (-> Unit) (:features :js-ffi)
                             calcit.js/aset arr @*len value
                             swap! *len inc
                             , &unit
@@ -526,7 +526,7 @@
               let
                   alloc-buffer-array! $ js-cast newBufferFormatArray $ Fn String (JsNullish JsObject) (-> JsObject)
                   buffers $ map-indexed attrs-list $ fn (idx attr)
-                    hint-fn $ Fn Number AttributeLayout (-> NumberBuffer) (:features :js-ffi)
+                    fn-type $ Fn Number AttributeLayout (-> NumberBuffer) (:features :js-ffi)
                     js-cast
                       alloc-buffer-array! (attr :format) (calcit.js/aget bundles idx)
                       , lagopus.alias/NumberBuffer
@@ -637,7 +637,7 @@
             :code $ quote $ let
                 values $ ref $ assert-type ([]) (List Number)
                 write! $ fn (value)
-                  hint-fn $ Fn Number $ -> Unit
+                  fn-type $ Fn Number $ -> Unit
                   swap! values append value
                   , &unit
               write-attribute! 1 write!
@@ -810,7 +810,7 @@
                         (List xs) (calcit.js/to-js-data xs)
                         _ $ do (eprintln "|unknown position" position) (calcit.js/js-array 10 0 0)
               create! host-props $ js-value:from $ fn (move d!)
-                hint-fn $ Fn Motion
+                fn-type $ Fn Motion
                   Fn Op $ -> Unit
                   -> Unit
                   :features :js-ffi
@@ -855,7 +855,7 @@
               create!
                 contract/expect-object |slider-props $ calcit.js/to-js-data props
                 js-value:from $ fn (move d!)
-                  hint-fn $ Fn Motion
+                  fn-type $ Fn Motion
                     Fn Op $ -> Unit
                     -> Unit
                     :features :js-ffi
@@ -988,7 +988,7 @@
                     :radius $ lagopus.comp.plate/plate-opt 160
                     :color $ lagopus.comp.plate/plate-opt $ [] 0.04 0.8 0.6
                     :transformer $ lagopus.comp.plate/plate-opt $ fn (i)
-                      hint-fn $ Fn quaternion.vector/V3 $ -> quaternion.vector/V3
+                      fn-type $ Fn quaternion.vector/V3 $ -> quaternion.vector/V3
                       v+ i $ v3 0 0 -10
                     :chromatism $ lagopus.comp.plate/plate-opt 0.14
                   :control $ comp-control-demo $ >> states :control
@@ -1017,7 +1017,7 @@
                 comp-slider
                   {} $ :position $ lagopus.alias/opt ([] 0 0 0)
                   fn (change _dispatch!)
-                    hint-fn $ Fn quaternion.complex/Complex
+                    fn-type $ Fn quaternion.complex/Complex
                       Fn lagopus.main/DemoOp $ -> Unit
                       -> Unit
                     println |Slide change
@@ -1034,7 +1034,7 @@
                             assoc base-props :position $ lagopus.alias/opt xs
                       (:none) base-props
                   fn (move d!)
-                    hint-fn $ Fn quaternion.vector/V3
+                    fn-type $ Fn quaternion.vector/V3
                       Fn lagopus.main/DemoOp $ -> Unit
                       -> Unit
                     d! $ lagopus.main/DemoOp :state cursor $ assoc state :pos move
@@ -1044,7 +1044,7 @@
                     :color $ lagopus.alias/opt $ [] 0.9 0.4 0.5 1
                     :size $ lagopus.alias/opt 40
                   fn (_event _dispatch!)
-                    hint-fn $ Fn JsObject
+                    fn-type $ Fn JsObject
                       Fn lagopus.main/DemoOp $ -> Unit
                       -> Unit
                     println |CLICKED
@@ -1108,7 +1108,7 @@
             comp-curves $ {} $ :curves
               lagopus.alias/opt $ [] $ -> (range 400)
                 map $ fn (idx)
-                  hint-fn $ Fn Number $ -> (Map Tag lagopus.alias/OptionValue)
+                  fn-type $ Fn Number $ -> (Map Tag lagopus.alias/OptionValue)
                   let
                       angle $ * 0.1 idx
                       r 40
@@ -1153,7 +1153,7 @@
               group ({})
                 comp-polylines-marked $ {} $ :writer
                   lagopus.comp.curves/marked-polyline-opt $ fn (write!)
-                    hint-fn $ Fn
+                    fn-type $ Fn
                       Fn lagopus.comp.curves/MarkedPolylineChunk $ -> Unit
                       -> Unit
                     write! $ []
@@ -1180,7 +1180,7 @@
                 :color $ lagopus.alias/opt color
                 :size $ lagopus.alias/opt 20
               fn (_e d!)
-                hint-fn $ Fn JsObject
+                fn-type $ Fn JsObject
                   Fn lagopus.main/DemoOp $ -> Unit
                   -> Unit
                 d! $ lagopus.main/DemoOp :tab tab
@@ -1358,7 +1358,7 @@
                 <= (.len decoded) 1
                 , 0 $ dec (.len decoded)
               fn (idx)
-                hint-fn $ Fn Number $ -> (List CurveVertex)
+                fn-type $ Fn Number $ -> (List CurveVertex)
                 let
                     idx+1 $ inc idx
                     first-point $ .unwrap $ nth decoded idx
@@ -1420,7 +1420,7 @@
                 segments $ ref $ assert-type ([])
                   List $ List PolylineVertex
                 emit $ fn (chunk)
-                  hint-fn $ Fn (List PolylineVertex) (-> Unit)
+                  fn-type $ Fn (List PolylineVertex) (-> Unit)
                   swap! segments append chunk
                   identity &unit
                 p0 $ v3 0 0 0
@@ -1464,7 +1464,7 @@
                 segments $ ref $ assert-type ([])
                   List $ List MarkedPolylineVertex
                 emit $ fn (chunk)
-                  hint-fn $ Fn (List MarkedPolylineVertex) (-> Unit)
+                  fn-type $ Fn (List MarkedPolylineVertex) (-> Unit)
                   swap! segments append chunk
                   identity &unit
                 p0 $ v3 0 0 0
@@ -1538,7 +1538,7 @@
                 comp-polylines-marked $ {}
                   :shader $ marked-polyline-opt $ inline-shader |axis
                   :writer $ marked-polyline-opt $ fn (write!)
-                    hint-fn $ Fn
+                    fn-type $ Fn
                       Fn MarkedPolylineChunk $ -> Unit
                       -> Unit
                     &doseq
@@ -1580,7 +1580,7 @@
                     match value
                       (List xs)
                         map xs $ fn (c)
-                          hint-fn $ Fn lagopus.alias/OptionValue $ -> (List lagopus.alias/OptionValue)
+                          fn-type $ Fn lagopus.alias/OptionValue $ -> (List lagopus.alias/OptionValue)
                           match c
                             (List ys) ys
                             _ $ raise "|Expected curve list"
@@ -1600,15 +1600,15 @@
                 :data $ lagopus.alias/opt $ let
                     size $ .len curves
                   map-indexed curves $ fn (idx c)
-                    hint-fn $ Fn Number (List CurvePoint)
+                    fn-type $ Fn Number (List CurvePoint)
                       -> $ List $ List lagopus.alias/VertexRow
                     map
                       build-curve-vertices c $ / idx size
                       fn (tri)
-                        hint-fn $ Fn (List CurveVertex)
+                        fn-type $ Fn (List CurveVertex)
                           -> $ List lagopus.alias/VertexRow
                         map tri $ fn (v)
-                          hint-fn $ Fn CurveVertex $ -> lagopus.alias/VertexRow
+                          fn-type $ Fn CurveVertex $ -> lagopus.alias/VertexRow
                           match v $
                             :vertex p b d r ci w
                             lagopus.alias/VertexRow :v6 p b d r ci w
@@ -1650,13 +1650,13 @@
                   (:none) opts-with-params
               object-writer-with final-opts
                 fn (write!)
-                  hint-fn $ Fn
+                  fn-type $ Fn
                     Fn (List PolylineVertex) (-> Unit)
                     -> Unit
                   let
                       *prev $ ref $ assert-type None (Option PolylinePrevious)
                       collect! $ fn (p)
-                        hint-fn $ Fn PolylineChunk $ -> Unit
+                        fn-type $ Fn PolylineChunk $ -> Unit
                         match p
                           (List xs)
                             &doseq (x xs)
@@ -1709,13 +1709,13 @@
                   (:none) opts-with-params
               object-writer-with final-opts
                 fn (write!)
-                  hint-fn $ Fn
+                  fn-type $ Fn
                     Fn (List MarkedPolylineVertex) (-> Unit)
                     -> Unit
                   let
                       *prev $ ref $ assert-type None (Option MarkedPolylinePrevious)
                       collect! $ fn (p)
-                        hint-fn $ Fn MarkedPolylineChunk $ -> Unit
+                        fn-type $ Fn MarkedPolylineChunk $ -> Unit
                         match p
                           (List xs)
                             &doseq (x xs)
@@ -1736,7 +1736,7 @@
           :code $ quote $ defn count-hex (xs)
             -> xs
               map-indexed $ fn (idx v)
-                hint-fn $ Fn Number Bool $ -> Number
+                fn-type $ Fn Number Bool $ -> Number
                 * (if v 1 0) (pow 2 idx)
               reduce 0 &+
           :examples $ []
@@ -2106,7 +2106,7 @@
                       _ $ raise |Expected-plate-transformer-function
                   (:none)
                     fn (v)
-                      hint-fn $ Fn quaternion.vector/V3 $ -> quaternion.vector/V3
+                      fn-type $ Fn quaternion.vector/V3 $ -> quaternion.vector/V3
                       , v
                 chromatism $ decode-map-as
                   match
@@ -2132,7 +2132,7 @@
                 :attrs-list $ lagopus.alias/opt $ [] (lagopus.alias/AttrShorthand :float32x3 :position) (lagopus.alias/AttrShorthand :uint32 :idx)
                 :data $ lagopus.alias/opt $ map (range 6)
                   fn (section-idx)
-                    hint-fn $ Fn Number $ ->
+                    fn-type $ Fn Number $ ->
                       List $ List $ List lagopus.alias/IndexedMesh
                     let
                         angle $ * section-idx $ / &PI 3
@@ -2148,7 +2148,7 @@
                             v-scale y-direction $ sin angle-next
                           , r-unit
                         point $ fn (p)
-                          hint-fn $ Fn (List Number) (-> quaternion.vector/V3)
+                          fn-type $ Fn (List Number) (-> quaternion.vector/V3)
                           let
                               ratio $ calc-ratio p
                             &v+ base $ transformer $ &v+
@@ -2156,12 +2156,12 @@
                               v-scale unit-y $ * ratio $ .unwrap (nth p 1)
                       map (range iteration)
                         fn (idx)
-                          hint-fn $ Fn Number $ ->
+                          fn-type $ Fn Number $ ->
                             List $ List lagopus.alias/IndexedMesh
                           map
                             range $ - iteration idx
                             fn (j)
-                              hint-fn $ Fn Number $ -> (List lagopus.alias/IndexedMesh)
+                              fn-type $ Fn Number $ -> (List lagopus.alias/IndexedMesh)
                               let
                                   c @*counter
                                   c1 $ inc c
@@ -2176,7 +2176,7 @@
                                     [] (lagopus.alias/IndexedVertex :vertex ps3 c1) (lagopus.alias/IndexedVertex :vertex ps1 c1) (lagopus.alias/IndexedVertex :vertex ps2 c1)
                                     []
                 :get-params $ lagopus.alias/opt $ fn ()
-                  hint-fn $ Fn (-> JsValue) (:features :js-ffi)
+                  fn-type $ Fn (-> JsValue) (:features :js-ffi)
                   js-value:from $ calcit.js/to-js-data $ .append color chromatism
           :examples $ []
           :schema $ quote $ Fn (Map Tag PlateOptionValue) (-> JsObject) (:features :io :js-ffi) (:open :decode)
@@ -2243,11 +2243,11 @@
                 positions $ ref $ assert-type ([]) (List Number)
                 indices $ ref $ assert-type ([]) (List Number)
               lagopus.alias/collect-from-records! triangle :position 0 $ fn (n)
-                hint-fn $ Fn Number $ -> Unit
+                fn-type $ Fn Number $ -> Unit
                 swap! positions append n
                 , &unit
               lagopus.alias/collect-from-records! subdivided :idx 1 $ fn (n)
-                hint-fn $ Fn Number $ -> Unit
+                fn-type $ Fn Number $ -> Unit
                 swap! indices append n
                 , &unit
               assert=
@@ -2295,14 +2295,14 @@
                 :attrs-list $ lagopus.alias/opt $ [] (lagopus.alias/AttrShorthand :float32x3 :position) (lagopus.alias/AttrShorthand :uint32 :idx)
                 :data $ lagopus.alias/opt $ map unit-triangles
                   fn (xs)
-                    hint-fn $ Fn (List quaternion.vector/V3)
+                    fn-type $ Fn (List quaternion.vector/V3)
                       -> $ List lagopus.alias/IndexedMesh
                     build-sphere-triangles base radius iteration *counter
                       .unwrap $ nth xs 0
                       .unwrap $ nth xs 1
                       .unwrap $ nth xs 2
                 :get-params $ lagopus.alias/opt $ fn ()
-                  hint-fn $ Fn (-> JsValue) (:features :js-ffi)
+                  fn-type $ Fn (-> JsValue) (:features :js-ffi)
                   js-value:from $ calcit.js/to-js-data $ .append color 1
           :examples $ []
           :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue) (-> JsObject) (:features :io :js-ffi :state)
@@ -2420,7 +2420,7 @@
                   :topology $ lagopus.alias/opt :line-list
                   :attrs-list $ lagopus.alias/opt $ [] (lagopus.alias/AttrShorthand :float32x3 :position) (lagopus.alias/AttrShorthand :float32x2 :arm) (lagopus.alias/AttrShorthand :float32 :radian)
                 fn (write!)
-                  hint-fn $ Fn
+                  fn-type $ Fn
                     Fn (List BubbleVertex) (-> Unit)
                     -> Unit
                   &doseq (info bubbles)
@@ -2485,12 +2485,12 @@
                 :attrs-list $ lagopus.alias/opt $ [] (lagopus.alias/AttrShorthand :float32x3 :base) (lagopus.alias/AttrShorthand :float32x3 :color) (lagopus.alias/AttrShorthand :float32 :radius) (lagopus.alias/AttrShorthand :uint32 :vertex-count) (lagopus.alias/AttrShorthand :uint32 :angle-idx) (lagopus.alias/AttrShorthand :float32 :shift) (lagopus.alias/AttrShorthand :uint32 :spot-idx)
                 :data $ lagopus.alias/opt $ map-indexed points
                   fn (spot-idx base)
-                    hint-fn $ Fn Number lagopus.alias/VertexAttribute $ ->
+                    fn-type $ Fn Number lagopus.alias/VertexAttribute $ ->
                       List $ List lagopus.alias/VertexRow
                     map
                       range $ - vertex-count 2
                       fn (angle-idx)
-                        hint-fn $ Fn Number $ -> (List lagopus.alias/VertexRow)
+                        fn-type $ Fn Number $ -> (List lagopus.alias/VertexRow)
                         []
                           lagopus.alias/VertexRow :v7 base color radius vertex-count 0 shift spot-idx
                           lagopus.alias/VertexRow :v7 base color radius vertex-count (+ 1 angle-idx) shift spot-idx
@@ -2549,12 +2549,12 @@
                     :attrs-list $ lagopus.alias/opt $ [] (lagopus.alias/AttrShorthand :float32x3 :base) (lagopus.alias/AttrShorthand :float32x3 :position)
                     :data $ lagopus.alias/opt $ map-indexed chars
                       fn (idx c)
-                        hint-fn $ Fn Number Number $ ->
+                        fn-type $ Fn Number Number $ ->
                           List $ Map Tag quaternion.vector/V3
                         ->
                           [] (v3 0 0 0) (v3 1 0 0) (v3 1 -1 0) (v3 0 0 0) (v3 1 -1 0) (v3 0 -1 0)
                           map $ fn (x)
-                            hint-fn $ Fn quaternion.vector/V3 $ -> (Map Tag quaternion.vector/V3)
+                            fn-type $ Fn quaternion.vector/V3 $ -> (Map Tag quaternion.vector/V3)
                             {} (:base position)
                               :position $ &v+ (v-scale x size)
                                 v-scale
@@ -2567,12 +2567,12 @@
                   :attrs-list $ lagopus.alias/opt $ [] (lagopus.alias/AttrShorthand :float32x3 :base) (lagopus.alias/AttrShorthand :float32x3 :position) (lagopus.alias/AttrShorthand :uint32 :value)
                   :data $ lagopus.alias/opt $ map-indexed chars
                     fn (idx c)
-                      hint-fn $ Fn Number Number $ ->
+                      fn-type $ Fn Number Number $ ->
                         List $ Map Tag StitchField
                       let
                           pattern $ stitch-pattern c
                         map stitch-strokes $ fn (info)
-                          hint-fn $ Fn (Map Tag StitchField)
+                          fn-type $ Fn (Map Tag StitchField)
                             -> $ Map Tag StitchField
                           let
                               x $ lagopus.math/require-v3 $ .unwrap (get info :position)
@@ -2596,11 +2596,11 @@
                 shift 0.2
               -> (range 4)
                 mapcat $ fn (i)
-                  hint-fn $ Fn Number $ ->
+                  fn-type $ Fn Number $ ->
                     List $ Map Tag StitchField
                   -> (range 4)
                     mapcat $ fn (j)
-                      hint-fn $ Fn Number $ ->
+                      fn-type $ Fn Number $ ->
                         List $ Map Tag StitchField
                       let
                           base $ v3
@@ -3093,7 +3093,7 @@
                 cos-d $ cos angle
                 sin-d $ sin angle
               defn rotate-3d-apply (p)
-                hint-fn $ Fn quaternion.vector/V3 $ -> quaternion.vector/V3
+                fn-type $ Fn quaternion.vector/V3 $ -> quaternion.vector/V3
                 let
                     p-v $ &v- p origin
                     h $ v-dot axis-0 p-v
