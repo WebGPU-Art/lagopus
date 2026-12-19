@@ -241,7 +241,7 @@
                 :attrsList $ calcit.js/to-js-data attrs-list
                 :verticesLength vertices-size
                 :vertices $ calcit.js/js-array & buffers
-                :hitRegion nil
+                :hitRegion js/null
                 :indices $ match (present-option indices)
                   (:none) js/undefined
                   (:some indices)
@@ -453,7 +453,7 @@
                         , &unit
                     collect-from-records! data field idx write!
                     if
-                      not= @*offset $ .-length buffer
+                      not= @*offset $ buffer :length
                       eprintln "|buffer size guessed incorrectly"
                     , buffer
               create-object! options
@@ -702,8 +702,10 @@
           :code $ quote $ defn query-canvas! ()
             let
                 document-host $ js-cast js/document Document
-                canvas $ document-host .query-selector |canvas
-              if (js-nullish? canvas) (raise "|Missing canvas element") (js-cast canvas Canvas)
+              match
+                js-nullish->option $ document-host .query-selector |canvas
+                (:some canvas) canvas
+                (:none) (raise "|Missing canvas element")
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> Canvas) (:features :js-ffi)
@@ -796,7 +798,7 @@
                     (:none) js/null
                   :position $ match position
                     (:none)
-                      do (eprintln "|unknown position" nil) (calcit.js/js-array 10 0 0)
+                      do (eprintln "|unknown position" :none) (calcit.js/js-array 10 0 0)
                     (:some position)
                       match position
                         (quaternion.vector/V3 v) (v3-js v)
@@ -809,9 +811,15 @@
                   :features :js-ffi
                 on-drag
                   v3
-                    .unwrap $ js-nullish->option $ move .at 0
-                    .unwrap $ js-nullish->option $ move .at 1
-                    .unwrap $ js-nullish->option $ move .at 2
+                    .unwrap-or
+                      js-nullish->option $ move .at 0
+                      , 0
+                    .unwrap-or
+                      js-nullish->option $ move .at 1
+                      , 0
+                    .unwrap-or
+                      js-nullish->option $ move .at 2
+                      , 0
                   , d!
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
@@ -2838,7 +2846,9 @@
                   -> $ JsNullish Context
                   :async
                 context $ calcit.js/js-await $ initialize!
-              if (js-nullish? context) (raise "|WebGPU context initialization failed") (.-device context)
+              match (js-nullish->option context)
+                (:some ctx) (ctx :device)
+                (:none) (raise "|WebGPU context initialization failed")
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> Device) (:features :js-ffi) (:async)
@@ -2852,8 +2862,8 @@
                 blob $ calcit.js/js-await $ response .blob
                 bitmap $ calcit.js/js-await $ decode! blob
               upload! device $ js-object (:source bitmap)
-                :w $ .-width bitmap
-                :h $ .-height bitmap
+                :w $ bitmap :width
+                :h $ bitmap :height
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn Device String (-> Texture) (:features :js-ffi) (:async)
@@ -2939,7 +2949,7 @@
         'main! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn main! ()
             if
-              and bloom? $ not $ .-any mobile-info
+              and bloom? $ not $ mobile-info :any
               runtime/enable-bloom!
             if dev? $ calcit.js/load-console-formatter!
             calcit.js/js-await $ load-images!
@@ -3185,6 +3195,7 @@
           :code $ quote $ deftrait ShaderMessage (:line-num 'Number) (:line-pos 'Number) (:message 'String)
           :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+            :names $ {} (:line-num |lineNum) (:line-pos |linePos) (:message |message)
           :schema $ quote Trait
         'ShaderMessages $ %{} 'CodeEntry (:doc |)
           :code $ quote $ deftrait ShaderMessages
@@ -3195,29 +3206,30 @@
         'handle-compilation $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn handle-compilation (info code)
             let
-                messages $ .-messages info
-                error $ messages .at 0
-              if (js-present? error)
-                let
-                    line-num $ .-line-num error
-                    line-pos $ .-line-pos error
-                    lines $ .split-lines code
-                    message $ str line-num "| "
-                      .unwrap-or
-                        nth lines $ dec line-num
-                        , |
-                      , &newline
-                        .join-string
-                          repeat "| " $ +
-                            count $ str line-num
-                            , line-pos
+                messages $ info :messages
+              match
+                js-nullish->option $ messages .at 0
+                (:some error)
+                  let
+                      line-num $ error :line-num
+                      line-pos $ error :line-pos
+                      lines $ .split-lines code
+                      message $ str line-num "| "
+                        .unwrap-or
+                          nth lines $ dec line-num
                           , |
-                        , "|^ " $ .-message error
-                    log! $ js-cast js/console.error $ Fn String (-> Unit)
-                    show! $ js-cast hud! $ Fn String String (-> Unit)
-                  log! $ str "|WGSL Error:" &newline message
-                  show! |error $ str "|WGSL Errors:" &newline message
-              , &unit
+                        , &newline
+                          .join-string
+                            repeat "| " $ +
+                              count $ str line-num
+                              , line-pos
+                            , |
+                          , "|^ " $ error :message
+                      show! $ js-cast hud! $ Fn String String (-> Unit)
+                    js-shared/console-error! $ str "|WGSL Error:" &newline message
+                    show! |error $ str "|WGSL Errors:" &newline message
+                (:none) &unit
+            , &unit
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn CompilationInfo String (-> Unit) (:features :js-ffi)
@@ -3244,3 +3256,4 @@
           :require (|bottom-tip :default hud!)
             |@triadica/lagopus/lib/global :refer $ atomClearColor
             js-ffi.contract :as contract
+            js-ffi.shared :as js-shared
