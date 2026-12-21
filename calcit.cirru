@@ -2233,6 +2233,7 @@
               optical-demo :prism-chamber "|折反万象腔" wgsl-prism-chamber 40000 $ [] (param-spec :ior "|折射率" 1.54 1.08 2.2 0.02) (param-spec :dispersion "|色散" 1.35 0.0 2.8 0.05) (param-spec :speed "|流速" 1.0 0.0 2.5 0.05) (param-spec :bounces "|折反次数" 10.0 4.0 12.0 1.0)
               mesh-demo :crystal-sculpture "|晶雕色散" wgsl-crystal-sculpture 36000 140.0 $ [] (param-spec :ior "|折射率" 1.52 1.05 2.2 0.02) (param-spec :dispersion "|色散" 1.45 0.0 3.0 0.05) (param-spec :roughness "|磨砂度" 0.14 0.0 1.0 0.02) (param-spec :absorption "|厚度吸收" 1.0 0.0 3.0 0.05) (param-spec :speed "|流速" 1.0 0.0 2.5 0.05)
               mesh-demo :mesh-nebula "|雕塑星云流" wgsl-mesh-nebula 48000 140.0 $ [] (param-spec :disperse "|飘散度" 0.85 0.0 2.0 0.05) (param-spec :adhesion "|吸附力" 2.2 0.4 5.0 0.1) (param-spec :bloom "|星云辉光" 1.15 0.0 2.5 0.05) (param-spec :speed "|流速" 1.0 0.0 2.5 0.05)
+              dsl-demo :dsl-kaleido-prism "|算子万花筒" 40000 $ recipe :kaleido-fold :apollonian-attract :dual-refract :prism-fire
           :examples $ []
           :schema $ quote $ List OpticalDemoSpec
         'optical-tab? $ %{} 'CodeEntry (:doc |)
@@ -2271,6 +2272,7 @@
           :require
             lagopus.config :refer $ inline-shader
             lagopus.optics :refer $ ParamSpec OpticalDemoSpec HudTabItem param-spec optical-demo mesh-demo hud-tab find-demo create-optical-demo! dispose-all-scenes!
+            lagopus.dsl :refer $ recipe dsl-demo
     'lagopus.comp.plate $ %{} 'FileEntry
       :defs $ {}
         'PlateOptionValue $ %{} 'CodeEntry (:doc |)
@@ -3046,6 +3048,77 @@
             -> $ Map Tag StateValue
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns lagopus.cursor
+    'lagopus.dsl $ %{} 'FileEntry
+      :defs $ {}
+        'ShaderRecipe $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defstruct ShaderRecipe (:warp Tag) (:field Tag) (:optics Tag) (:palette Tag)
+          :examples $ []
+          :schema $ quote StructDef
+        'compose-optical-wgsl $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn compose-optical-wgsl (r)
+            let
+                preamble "|#import optics::frame\n#import optics::params\n#import optics::math\n#import optics::sdf\nstruct Particle { pos: vec4f, vel: vec4f };\n@group(1) @binding(0) var<storage, read> particles_in: array<Particle>;\n@group(1) @binding(1) var<storage, read_write> particles_out: array<Particle>;\n@group(2) @binding(0) var scene_sampler: sampler;\n@group(2) @binding(1) var scene_tex: texture_2d<f32>;\n"
+                compute-body "|@compute @workgroup_size(64) fn init_main(@builtin(global_invocation_id) gid: vec3u) {\n  let idx = gid.x; let n = arrayLength(&particles_out); if (idx >= n) { return; }\n  let fi = f32(idx); let phase = fi / f32(n);\n  let a = hash11(fi * 0.73) * TAU; let r = 110.0 + sqrt(hash11(fi * 1.37)) * 160.0;\n  let y = (hash11(fi * 2.11) - 0.5) * 190.0;\n  particles_out[idx] = Particle(vec4f(cos(a) * r, y, sin(a) * r, phase), vec4f(-sin(a) * 60.0, 0.0, cos(a) * 60.0, 1.8 + hash11(fi * 3.1) * 2.4));\n}\n@compute @workgroup_size(64) fn compute_main(@builtin(global_invocation_id) gid: vec3u) {\n  let idx = gid.x; let n = arrayLength(&particles_in); if (idx >= n) { return; }\n  let pt = particles_in[idx]; var pos = pt.pos.xyz; var vel = pt.vel.xyz;\n  let t = frame.time * p_speed(); let dt = clamp(frame.dt, 0.001, 0.033) * p_speed();\n  let f = dsl_force(pos, pt.pos.w, t);\n  vel = mix(vel, f, clamp(dt * 2.4, 0.0, 1.0)); pos += vel * dt;\n  let r = length(pos); if (r < 85.0 && r > 0.001) { pos = (pos / r) * 85.0; vel = reflect(vel, pos / r); }\n  if (r > 310.0) { pos = (pos / r) * 310.0; vel = reflect(vel, -(pos / r)); }\n  particles_out[idx] = Particle(vec4f(pos, pt.pos.w), vec4f(vel, pt.vel.w));\n}\n"
+                render-body "|struct ParticleVertOut { @builtin(position) position: vec4f, @location(0) local_uv: vec2f, @location(1) color: vec3f, @location(2) alpha: f32 };\n@vertex fn particle_vert(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> ParticleVertOut {\n  var out: ParticleVertOut;\n  let c = array<vec2f, 6>(vec2f(-1.,-1.),vec2f(1.,-1.),vec2f(-1.,1.),vec2f(-1.,1.),vec2f(1.,-1.),vec2f(1.,1.))[vid % 6u];\n  let pt = particles_in[iid]; let speed = length(pt.vel.xyz);\n  let vd = select(frame.upward, pt.vel.xyz / speed, speed > 0.5);\n  let side = normalize(cross(frame.forward, vd) + frame.rightward * 0.001);\n  let proj = project_point(pt.pos.xyz + side * (c.x * pt.vel.w) + vd * (c.y * pt.vel.w * (1.2 + clamp(speed * 0.02, 0.0, 3.2))));\n  if (!proj.visible) { out.position = vec4f(2.0); out.alpha = 0.0; return out; }\n  out.position = vec4f(proj.ndc, 1.0); out.local_uv = c;\n  out.color = dsl_particle_color(pt.pos.w, speed, frame.time * p_speed()); out.alpha = 0.16;\n  return out;\n}\n@fragment fn particle_frag(in: ParticleVertOut) -> @location(0) vec4f {\n  let d2 = dot(in.local_uv, in.local_uv); if (d2 > 1.0) { discard; }\n  let a = (exp(-d2 * 4.5) + exp(-d2 * 16.0) * 0.6) * in.alpha;\n  return vec4f(in.color * a, a);\n}\nstruct FullscreenOut { @builtin(position) position: vec4f, @location(0) ndc: vec2f, @location(1) uv: vec2f };\n@vertex fn optics_vert(@builtin(vertex_index) vid: u32) -> FullscreenOut {\n  let p = array<vec2f, 3>(vec2f(-1.,-1.), vec2f(3.,-1.), vec2f(-1.,3.))[vid];\n  return FullscreenOut(vec4f(p, 0.0, 1.0), p, vec2f(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5));\n}\n"
+              str preamble
+                warp-wgsl $ :warp r
+                field-wgsl $ :field r
+                palette-wgsl $ :palette r
+                , compute-body render-body $ optics-wgsl $ :optics r
+          :examples $ []
+          :schema $ quote $ Fn ShaderRecipe (-> String)
+          :tests $ [] $ %{} 'TestEntry (:name |composes-valid-wgsl-entries)
+            :code $ quote $ let
+                code $ compose-optical-wgsl $ recipe :kaleido-fold :apollonian-attract :dual-refract :prism-fire
+              assert= true $ .includes? code "|fn init_main("
+              assert= true $ .includes? code "|fn compute_main("
+              assert= true $ .includes? code "|fn dsl_warp("
+              assert= true $ .includes? code "|fn optics_frag("
+        'dsl-demo $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn dsl-demo (id title particle-count r)
+            demo-spec id title :dsl-optics (compose-optical-wgsl r) particle-count false 135.0 $ [] (param-spec :ior "|折射率" 1.52 1.06 2.2 0.02) (param-spec :dispersion "|色散" 1.40 0.0 2.8 0.05) (param-spec :twist "|空间扭曲" 1.0 0.0 3.0 0.05) (param-spec :speed "|流速" 1.0 0.0 2.5 0.05) (param-spec :bounces "|折反次数" 8.0 2.0 10.0 1.0)
+          :examples $ []
+          :schema $ quote $ Fn Tag String Number ShaderRecipe (-> OpticalDemoSpec)
+        'field-wgsl $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn field-wgsl (field)
+            match field
+              :apollonian-attract "|fn dsl_force(pos: vec3f, phase: f32, t: f32) -> vec3f {\n  let wp = dsl_warp(pos, t);\n  let ap = apollonian_aura(wp * 0.85, t);\n  let r = max(length(pos), 1.0);\n  let dir = pos / r;\n  let xz_len = max(length(pos.xz), 1.0);\n  let spin = vec3f(-pos.z / xz_len, 0.0, pos.x / xz_len);\n  let target_r = 125.0 + 95.0 * fract(phase * 5.0) + 25.0 * sin(ap.y * 8.0 + t);\n  return spin * 95.0 + (target_r - r) * dir * 1.4 + swirl_field(wp, t * 0.8) * 52.0;\n}\n"
+              :chladni-wave "|fn dsl_force(pos: vec3f, phase: f32, t: f32) -> vec3f {\n  let wp = dsl_warp(pos, t);\n  let k = 0.016;\n  let wv = cos(wp.x * k * 2.0 + t * 0.3) * cos(wp.z * k * 2.0) + sin(wp.y * k * 1.8 - t * 0.2);\n  let g = vec3f(-sin(wp.x * k * 2.0 + t * 0.3), cos(wp.y * k * 1.8 - t * 0.2), -sin(wp.z * k * 2.0));\n  return -wv * g * 58.0 + swirl_field(wp, t * 0.6) * 34.0;\n}\n"
+              _ "|fn dsl_force(pos: vec3f, phase: f32, t: f32) -> vec3f {\n  let wp = dsl_warp(pos, t);\n  let xz_len = max(length(pos.xz), 1.0);\n  let spin = vec3f(-pos.z / xz_len, 0.0, pos.x / xz_len);\n  return spin * 90.0 + swirl_field(wp, t * 0.75) * 48.0;\n}\n"
+          :examples $ []
+          :schema $ quote $ Fn Tag (-> String)
+        'optics-wgsl $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn optics-wgsl (optics)
+            match optics
+              :dual-refract "|fn dsl_trace_channel(ro_in: vec3f, rd_in: vec3f, ior_val: f32, max_b: u32, t: f32) -> vec3f {\n  var ro = ro_in;\n  var rd = rd_in;\n  var th = vec3f(1.0);\n  var acc = vec3f(0.0);\n  for (var b = 0u; b < max_b; b++) {\n    var best_t = 1e9;\n    var kind = 0;\n    var hit_n = vec3f(0.0, 1.0, 0.0);\n    let hs = intersect_sphere(ro, rd, vec3f(0.0), 82.0);\n    if (hs.hit) {\n      let ct = select(hs.t_far, hs.t_near, hs.t_near > 0.4);\n      if (ct > 0.4 && ct < best_t) { best_t = ct; kind = 1; hit_n = normalize((ro + rd * ct)); }\n    }\n    let cav = intersect_mirror_cavity(ro, rd, 340.0);\n    if (cav.hit && cav.t < best_t) { best_t = cav.t; kind = 2; hit_n = cav.inward_normal; }\n    if (kind == 0) { break; }\n    let hp = ro + rd * best_t;\n    if (kind == 1) {\n      let ds = step_dielectric(rd, hit_n, ior_val);\n      let uv = clamp(world_to_uv(hp + ds.dir * 180.0), vec2f(0.002), vec2f(0.998));\n      let p = textureSampleLevel(scene_tex, scene_sampler, uv, 0.0).rgb;\n      let rim = hsl_to_rgb(fract(0.08 + f32(b) * 0.14 + t * 0.05), 0.9, 0.62) * pow(1.0 - max(dot(ds.face_normal, -rd), 0.0), 2.8);\n      acc += th * (p / (vec3f(1.0) + p * 0.5) * 0.35 + rim * 0.45);\n      th *= vec3f(0.88, 0.92, 0.98);\n      ro = hp + ds.dir * 0.6;\n      rd = ds.dir;\n    } else {\n      let rdir = reflect(rd, hit_n);\n      let uv = clamp(world_to_uv(hp + rdir * 210.0), vec2f(0.002), vec2f(0.998));\n      let p = textureSampleLevel(scene_tex, scene_sampler, uv, 0.5).rgb;\n      let ap = apollonian_aura(dsl_warp(hp * 0.5, t), t);\n      let aura = hsl_to_rgb(fract(0.55 + f32(b) * 0.12 + ap.y * 0.4), 0.9, 0.6) * exp(-ap.x * 4.2) * 0.35;\n      acc += th * (p / (vec3f(1.0) + p * 0.55) * 0.38 + aura);\n      th *= vec3f(0.76, 0.80, 0.88);\n      ro = hp + hit_n * 0.6;\n      rd = rdir;\n    }\n    if (max(th.r, max(th.g, th.b)) < 0.04) { break; }\n  }\n  return acc;\n}\n@fragment fn optics_frag(in: FullscreenOut) -> @location(0) vec4f {\n  let t = frame.time * p_speed();\n  let ray = compute_camera_ray(in.ndc);\n  let raw_p = textureSampleLevel(scene_tex, scene_sampler, in.uv, 0.0).rgb;\n  let soft_p = raw_p / (vec3f(1.0) + raw_p * 0.45);\n  let max_b = u32(clamp(p_bounces(), 2.0, 10.0));\n  let ior = p_ior();\n  let disp = p_dispersion();\n  let cr = dsl_trace_channel(ray.origin, ray.dir, ior - disp * 0.08, max_b, t).r;\n  let cg = dsl_trace_channel(ray.origin, ray.dir, ior, max_b, t).g;\n  let cb = dsl_trace_channel(ray.origin, ray.dir, ior + disp * 0.10, max_b, t).b;\n  return vec4f(aces_tonemap(vec3f(cr, cg, cb) + soft_p * 0.45), 1.0);\n}\n"
+              _ "|@fragment fn optics_frag(in: FullscreenOut) -> @location(0) vec4f {\n  let raw_p = textureSampleLevel(scene_tex, scene_sampler, in.uv, 0.0).rgb;\n  return vec4f(aces_tonemap(raw_p / (vec3f(1.0) + raw_p * 0.4)), 1.0);\n}\n"
+          :examples $ []
+          :schema $ quote $ Fn Tag (-> String)
+        'palette-wgsl $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn palette-wgsl (palette)
+            match palette
+              :prism-fire "|fn dsl_particle_color(phase: f32, speed: f32, t: f32) -> vec3f {\n  let h = fract(0.04 + 0.16 * sin(phase * 19.0 + t * 0.4) + clamp(speed * 0.002, 0.0, 0.28));\n  return hsl_to_rgb(h, 0.94, 0.60) * 0.62;\n}\n"
+              :abyss "|fn dsl_particle_color(phase: f32, speed: f32, t: f32) -> vec3f {\n  let h = fract(0.48 + 0.18 * cos(phase * 13.0 - t * 0.3));\n  return hsl_to_rgb(h, 0.90, 0.58) * 0.62;\n}\n"
+              _ "|fn dsl_particle_color(phase: f32, speed: f32, t: f32) -> vec3f {\n  let h = fract(phase * 3.0 + t * 0.08 + speed * 0.001);\n  return hsl_to_rgb(h, 0.90, 0.60) * 0.60;\n}\n"
+          :examples $ []
+          :schema $ quote $ Fn Tag (-> String)
+        'recipe $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn recipe (warp field optics palette)
+            ShaderRecipe :warp warp :field field :optics optics :palette palette
+          :examples $ []
+          :schema $ quote $ Fn Tag Tag Tag Tag (-> ShaderRecipe)
+        'warp-wgsl $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn warp-wgsl (warp)
+            match warp
+              :helix-twist "|fn dsl_warp(p: vec3f, t: f32) -> vec3f {\n  let ang = p.y * 0.008 * p_twist() + t * 0.45;\n  let xz = rot2(p.xz, ang);\n  return vec3f(xz.x, p.y, xz.y);\n}\n"
+              :kaleido-fold "|fn dsl_warp(p: vec3f, t: f32) -> vec3f {\n  let a = atan2(p.z, p.x);\n  let r = length(p.xz);\n  let seg = TAU / 6.0;\n  let folded = abs(((a + t * 0.25) % seg) - seg * 0.5) * (1.0 + 0.35 * p_twist());\n  return vec3f(cos(folded) * r, p.y, sin(folded) * r);\n}\n"
+              :mobius-4d "|fn dsl_warp(p: vec3f, t: f32) -> vec3f {\n  let r2 = max(dot(p, p) * 0.00004, 0.25);\n  let inv = p / r2;\n  let xz = rot2(inv.xz, t * 0.3 * p_twist());\n  return mix(p, vec3f(xz.x, inv.y, xz.y), 0.35);\n}\n"
+              _ "|fn dsl_warp(p: vec3f, t: f32) -> vec3f { return p; }\n"
+          :examples $ []
+          :schema $ quote $ Fn Tag (-> String)
+      :ns $ %{} 'NsEntry (:doc |)
+        :code $ quote $ ns lagopus.dsl
+          :require $ lagopus.optics :refer $ OpticalDemoSpec ParamSpec param-spec demo-spec
     'lagopus.gpu $ %{} 'FileEntry
       :defs $ {}
         'Bitmap $ %{} 'CodeEntry (:doc |)
@@ -3380,6 +3453,7 @@
                 :shader shader
                 :mipShader wgsl-optics-mipmap
                 :meshGbufferShader gbuf-shader
+                :postFxShader wgsl-optics-postfx
                 :particleCount $ :particle-count spec
                 :hasMesh $ :has-mesh? spec
                 :meshScale $ :mesh-scale spec
@@ -3543,6 +3617,10 @@
           :schema $ quote String
         'wgsl-optics-mipmap $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-optics-mipmap (inline-shader |optics-mipmap)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-optics-postfx $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-optics-postfx (inline-shader |optics-postfx)
           :examples $ []
           :schema $ quote String
         'wgsl-optics-sdf $ %{} 'CodeEntry (:doc |)

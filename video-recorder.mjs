@@ -138,11 +138,38 @@ export function captureCanvasPng(prefix = "lagopus") {
 }
 
 // Expose global automation hook for headless scripts or console usage
+// Also supports deterministic fixed-dt stepping for zero-drop offline frame capture!
+export async function captureDeterministicFrames({
+  frameCount = 120,
+  fps = 60,
+  stepFn = null,
+  onProgress = null,
+  prefix = "lagopus-seq",
+} = {}) {
+  const canvas = document.querySelector("canvas");
+  if (!canvas) throw new Error("Canvas not found");
+  const dt = 1.0 / fps;
+  const blobs = [];
+  for (let i = 0; i < frameCount; i++) {
+    if (stepFn) stepFn(dt, i * dt);
+    else paintLagopusTree();
+    await new Promise((resolve) => {
+      canvas.toBlob((blob) => {
+        if (blob) blobs.push(blob);
+        resolve();
+      }, "image/png");
+    });
+    if (onProgress) onProgress(i + 1, frameCount);
+  }
+  return { prefix, fps, blobs };
+}
+
 if (typeof window !== "undefined") {
   window.__lagopusRecorder = {
     start: startCanvasRecording,
     stop: stopCanvasRecording,
     snapshot: captureCanvasPng,
+    captureDeterministicFrames,
     isRecording,
     getFormat: pickSupportedVideoFormat,
   };

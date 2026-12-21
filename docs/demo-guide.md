@@ -32,6 +32,7 @@ yarn build
 | `prism-chamber` | **折反万象腔** | 40,000 | **最高 10 次连续折射 + 全内反射（TIR）+ 镜面反弹**：外层 14 面镜面腔包裹内部 6 颗嵌套折射晶体与发光粒子轨，支持三波长独立色散追踪与深层反弹（`bounce >= 2`）解锁分形镜像世界 | [demo-prism-chamber.wgsl](../shaders/demo-prism-chamber.wgsl) |
 | `crystal-sculpture` | **晶雕色散** | 36,000 | **双面厚度 G-Buffer 水晶折射**：支持默认程序化 `TorusKnot` 与拖拽/导入任意 `.glb`/`.gltf`/`.obj`/`.stl`/`.ply` 雕塑，呈现双界面三波长色散、Beer-Lambert 厚度色吸收、内部全反射与 4 级 HDR Mipmap 连续磨砂度调控 | [demo-crystal-sculpture.wgsl](../shaders/demo-crystal-sculpture.wgsl) |
 | `mesh-nebula` | **雕塑星云流** | 48,000 | **GPU 表面面积 CDF 粒子撒点**：48,000 颗粒子通过 16 步二分查找均匀锚定在导入/程序化雕塑表面，沿切向旋度场流淌并周期性剥离成带 Mipmap 辉光的星云，支持拖拽模型实时重吸附 | [demo-mesh-nebula.wgsl](../shaders/demo-mesh-nebula.wgsl) |
+| `dsl-kaleido-prism` | **算子万花筒** | 40,000 | **纯 Calcit DSL 零手写 WGSL 组合生成**：由 `lagopus.dsl/dsl-demo` 组合 `:kaleido-fold` + `:apollonian-attract` + `:dual-refract` + `:prism-fire` 实时编译生成 | `lagopus.dsl` (动态生成) |
 
 ---
 

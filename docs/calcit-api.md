@@ -97,7 +97,29 @@ defn reload! ()
 
 ---
 
-## 4. WGSL 入口点与 `#import` 约定
+## 4. `lagopus.dsl` — 声明式 WGSL 算子组合器
+
+无需手写 200+ 行 `.wgsl` 样板，直接在 Calcit 中组合空间扭曲、粒子力场、光学介质与配色方案，自动生成完整的多入口 WGSL：
+
+```cirru
+ns my-art.dsl-demo $ :require
+  lagopus.dsl :refer $ recipe dsl-demo
+
+def my-kaleido-demo
+  dsl-demo :my-kaleido |算子万花筒 40000 $ recipe
+    , :kaleido-fold        ; 空间扭曲: :none | :helix-twist | :kaleido-fold | :mobius-4d
+    , :apollonian-attract  ; 粒子力场: :swirl-vortex | :chladni-wave | :apollonian-attract
+    , :dual-refract        ; 光学介质: :dual-refract | :passthrough
+    , :prism-fire          ; 粒子配色: :spectral | :abyss | :prism-fire
+```
+
+* **`(recipe warp field optics palette) -> ShaderRecipe`**
+* **`(compose-optical-wgsl recipe) -> String`**（纯函数，编译出完整的 `init_main` / `compute_main` / `particle_vert` / `particle_frag` / `optics_vert` / `optics_frag` WGSL）
+* **`(dsl-demo id title particle-count recipe) -> OpticalDemoSpec`**
+
+---
+
+## 5. WGSL 入口点与 `#import` 约定
 
 每个光学 Demo 的 `.wgsl` 源码只需包含以下 5 个入口函数：
 

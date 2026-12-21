@@ -1,4 +1,4 @@
-// Lagopus Optics v2 — 5-Stage Multi-Pass WebGPU Engine, Live Params HUD & Mesh Hot-Swap
+// Lagopus Optics v2.5 — 5-Stage Pass Graph + Temporal Feedback + Film Post-FX + Camera Rig + Presets HUD
 // Zero TypeScript; shares GPUDevice, GPUCanvasContext, DepthTexture & Gamepad/Touch Camera with @triadica/lagopus
 
 import {
@@ -26,9 +26,20 @@ import {
   isRecording,
   pickSupportedVideoFormat,
 } from "./video-recorder.mjs";
+import {
+  captureCameraBookmark,
+  clearCameraBookmarks,
+  getCameraBookmarkCount,
+  isAutopilotEnabled,
+  setAutopilotEnabled,
+  getCameraState,
+  applyCameraState,
+  tickCameraAutopilot,
+} from "./camera-rig.mjs";
 
 let animRafId = null;
 let animRunning = false;
+let fixedClockOverride = null; // { timeSec, dtSec } when doing deterministic offline capture
 const activeSceneHandles = new Set();
 
 export function startAnimationLoop() {
@@ -47,6 +58,15 @@ export function stopAnimationLoop() {
   if (animRafId !== null) {
     window.cancelAnimationFrame(animRafId);
     animRafId = null;
+  }
+}
+
+export function stepDeterministicFrame(dtSec = 1 / 60, timeSec = 0) {
+  fixedClockOverride = { dtSec, timeSec };
+  try {
+    paintLagopusTree();
+  } finally {
+    fixedClockOverride = null;
   }
 }
 
@@ -70,8 +90,20 @@ export function readUrlTab(fallback, validTabIds) {
   return fallback;
 }
 
+function readUrlFloatList(key) {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get(key);
+    if (!raw) return null;
+    const nums = raw.split(",").map((s) => parseFloat(s));
+    return nums.every((n) => Number.isFinite(n)) ? nums : null;
+  } catch (_e) {
+    return null;
+  }
+}
+
 // ============================================================================
-// Shared Built-in Mipmap & Mesh G-Buffer Pipelines (cached per GPUDevice)
+// Shared Built-in Mipmap, Mesh G-Buffer & Post-FX Pipelines (cached per GPUDevice)
 // ============================================================================
 let cachedSharedDevice = null;
 let sharedMipPipeline = null;
@@ -80,16 +112,19 @@ let sharedMipSampler = null;
 let sharedMeshFrontPipeline = null;
 let sharedMeshBackPipeline = null;
 let sharedMeshUniformLayout = null;
+let sharedFeedbackPipeline = null;
+let sharedPostFxPipeline = null;
+let sharedPostFxLayout = null;
 let sharedDummyTex = null;
 let sharedDummyTriBuf = null;
 
-function ensureSharedResources(device, mipShaderCode, meshGbufferShaderCode) {
-  if (cachedSharedDevice === device && sharedMipPipeline && sharedMeshFrontPipeline) {
+function ensureSharedResources(device, mipShaderCode, meshGbufferShaderCode, postFxShaderCode) {
+  if (cachedSharedDevice === device && sharedMipPipeline && sharedMeshFrontPipeline && sharedPostFxPipeline) {
     return;
   }
   cachedSharedDevice = device;
+  const presentationFormat = window.navigator.gpu.getPreferredCanvasFormat();
 
-  // 1x1 dummy zero texture & 64-byte dummy triangle buffer for non-mesh demos
   sharedDummyTex = device.createTexture({
     label: "optics@dummy-1x1",
     size: [1, 1],
@@ -171,11 +206,7 @@ function ensureSharedResources(device, mipShaderCode, meshGbufferShaderCode) {
       targets: [{ format: "rgba16float" }],
     },
     primitive: { topology: "triangle-list", cullMode: "front" },
-    depthStencil: {
-      format: "depth24plus",
-      depthWriteEnabled: true,
-      depthCompare: "greater",
-    },
+    depthStencil: { format: "depth24plus", depthWriteEnabled: true, depthCompare: "greater" },
   });
 
   sharedMeshFrontPipeline = device.createRenderPipeline({
@@ -188,16 +219,62 @@ function ensureSharedResources(device, mipShaderCode, meshGbufferShaderCode) {
       targets: [{ format: "rgba16float" }, { format: "rgba16float" }],
     },
     primitive: { topology: "triangle-list", cullMode: "back" },
+    depthStencil: { format: "depth24plus", depthWriteEnabled: true, depthCompare: "less" },
+  });
+
+  // Stage 5: Temporal Feedback + Film Post-FX Pipelines
+  sharedPostFxLayout = device.createBindGroupLayout({
+    label: "optics@postfx-layout",
+    entries: [
+      { binding: 0, visibility: GPUShaderStage.FRAGMENT, sampler: { type: "filtering" } },
+      { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } },
+      { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } },
+      { binding: 3, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } },
+    ],
+  });
+  const postMod = device.createShaderModule({
+    label: "optics@postfx-shader",
+    code: postFxShaderCode,
+  });
+  postMod.getCompilationInfo().then((info) => {
+    globalThis.__lagopusHandleCompilationInfo?.(info, postFxShaderCode);
+  });
+  const postPipeLayout = device.createPipelineLayout({
+    bindGroupLayouts: [sharedPostFxLayout],
+  });
+
+  sharedFeedbackPipeline = device.createRenderPipeline({
+    label: "optics@feedback-pipeline",
+    layout: postPipeLayout,
+    vertex: { module: postMod, entryPoint: "post_vert" },
+    fragment: {
+      module: postMod,
+      entryPoint: "feedback_frag",
+      targets: [{ format: "rgba16float" }],
+    },
+    primitive: { topology: "triangle-list" },
+  });
+
+  sharedPostFxPipeline = device.createRenderPipeline({
+    label: "optics@postfx-pipeline",
+    layout: postPipeLayout,
+    vertex: { module: postMod, entryPoint: "post_vert" },
+    fragment: {
+      module: postMod,
+      entryPoint: "post_frag",
+      targets: [{ format: presentationFormat }],
+    },
+    primitive: { topology: "triangle-list" },
     depthStencil: {
-      format: "depth24plus",
-      depthWriteEnabled: true,
-      depthCompare: "less",
+      depthWriteEnabled: false,
+      depthCompare: "always",
+      format: "depth24plus-stencil8",
     },
   });
 }
 
 // ============================================================================
-// 5-Stage Optical Scene Factory (Declarative Spec -> Lagopus Render Object)
+// 5-Stage Optical Scene Factory + Temporal Feedback & Post-FX
 // ============================================================================
 export function createOpticalSceneV2(options) {
   const {
@@ -205,6 +282,7 @@ export function createOpticalSceneV2(options) {
     shader,
     mipShader,
     meshGbufferShader,
+    postFxShader,
     particleCount = 32768,
     hasMesh = false,
     meshPreset = "torus-knot",
@@ -218,9 +296,8 @@ export function createOpticalSceneV2(options) {
     throw new Error("Lagopus WebGPU device/context not initialized");
   }
 
-  ensureSharedResources(device, mipShader, meshGbufferShader);
+  ensureSharedResources(device, mipShader, meshGbufferShader, postFxShader);
 
-  const presentationFormat = window.navigator.gpu.getPreferredCanvasFormat();
   const hdrFormat = "rgba16float";
   const mipLevels = 4;
 
@@ -242,8 +319,12 @@ export function createOpticalSceneV2(options) {
 
   // DemoParams (32 floats = 128 bytes = 8 x vec4f)
   const paramsArray = new Float32Array(32);
+  const urlParams = readUrlFloatList("p");
   for (let i = 0; i < Math.min(paramsSpec.length, 32); i++) {
-    paramsArray[i] = paramsSpec[i].default;
+    paramsArray[i] =
+      urlParams && urlParams[i] !== undefined
+        ? Math.min(paramsSpec[i].max, Math.max(paramsSpec[i].min, urlParams[i]))
+        : paramsSpec[i].default;
   }
   const paramsUniformBuffer = device.createBuffer({
     label: `${label}@params-uniform`,
@@ -252,7 +333,22 @@ export function createOpticalSceneV2(options) {
   });
   device.queue.writeBuffer(paramsUniformBuffer, 0, paramsArray);
 
-  // Ping-Pong Particle Storage Buffers (8 floats = 32 bytes per particle; initialized on GPU by init_main!)
+  // PostFxUniforms (8 floats = 32 bytes: feedback, grain, lens_ca, vignette, palette_mode, time, frame_index, pad)
+  const postFxArray = new Float32Array([0.0, 0.022, 0.30, 0.22, 0.0, 0.0, 0.0, 0.0]);
+  const urlFx = readUrlFloatList("fx");
+  if (urlFx) {
+    for (let i = 0; i < Math.min(urlFx.length, 5); i++) {
+      postFxArray[i] = urlFx[i];
+    }
+  }
+  const postFxUniformBuffer = device.createBuffer({
+    label: `${label}@postfx-uniform`,
+    size: postFxArray.byteLength,
+    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+  });
+  device.queue.writeBuffer(postFxUniformBuffer, 0, postFxArray);
+
+  // Ping-Pong Particle Storage Buffers
   const particleByteLength = Math.max(1, particleCount) * 32;
   const particleBuffers = [0, 1].map((idx) =>
     device.createBuffer({
@@ -262,7 +358,7 @@ export function createOpticalSceneV2(options) {
     })
   );
 
-  // Mesh GPU Buffers (hot-swappable via drag & drop!)
+  // Mesh GPU Buffers
   let meshVertexBuf = null;
   let meshIndexBuf = null;
   let meshIndexCount = 0;
@@ -270,7 +366,6 @@ export function createOpticalSceneV2(options) {
   let activeMeshName = hasMesh ? meshPreset : null;
   let meshTriBindGroup = null;
 
-  // BindGroup Layouts (strictly following v2 Blueprint 4-Group Contract)
   const uniformLayout = device.createBindGroupLayout({
     label: `${label}@g0`,
     entries: [
@@ -461,6 +556,7 @@ export function createOpticalSceneV2(options) {
     primitive: { topology: "triangle-list" },
   });
 
+  // Stage 4 Optics Pipeline now renders to HDR `opticsOutTex` so Stage 5 can apply Temporal Feedback + Film Post-FX!
   const opticsPipeline = device.createRenderPipeline({
     label: `${label}@optics-pipeline`,
     layout: device.createPipelineLayout({
@@ -470,20 +566,19 @@ export function createOpticalSceneV2(options) {
     fragment: {
       module: shaderModule,
       entryPoint: "optics_frag",
-      targets: [{ format: presentationFormat }],
+      targets: [{ format: hdrFormat }],
     },
     primitive: { topology: "triangle-list" },
-    depthStencil: {
-      depthWriteEnabled: false,
-      depthCompare: "always",
-      format: "depth24plus-stencil8",
-    },
   });
 
-  // Dynamic offscreen textures (auto-recreated on resize, destroyed cleanly on dispose!)
+  // Dynamic offscreen textures
   let sceneTex = null;
   let sceneMipViews = [];
   let mipBindGroups = [];
+  let opticsOutTex = null;
+  let feedbackTex = [null, null];
+  let feedbackBindGroups = [null, null];
+  let postFxBindGroups = [null, null];
   let meshFrontTex = null;
   let meshBackTex = null;
   let meshIdTex = null;
@@ -494,6 +589,9 @@ export function createOpticalSceneV2(options) {
 
   function destroyOffscreenTextures() {
     if (sceneTex) { sceneTex.destroy(); sceneTex = null; }
+    if (opticsOutTex) { opticsOutTex.destroy(); opticsOutTex = null; }
+    if (feedbackTex[0]) { feedbackTex[0].destroy(); feedbackTex[0] = null; }
+    if (feedbackTex[1]) { feedbackTex[1].destroy(); feedbackTex[1] = null; }
     if (meshFrontTex) { meshFrontTex.destroy(); meshFrontTex = null; }
     if (meshBackTex) { meshBackTex.destroy(); meshBackTex = null; }
     if (meshIdTex) { meshIdTex.destroy(); meshIdTex = null; }
@@ -529,6 +627,44 @@ export function createOpticalSceneV2(options) {
         })
       );
     }
+
+    opticsOutTex = device.createTexture({
+      label: `${label}@optics-hdr-out`,
+      size: [texW, texH],
+      format: hdrFormat,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+    });
+    feedbackTex = [0, 1].map((i) =>
+      device.createTexture({
+        label: `${label}@feedback-${i}`,
+        size: [texW, texH],
+        format: hdrFormat,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      })
+    );
+
+    feedbackBindGroups = [0, 1].map((i) =>
+      device.createBindGroup({
+        layout: sharedPostFxLayout,
+        entries: [
+          { binding: 0, resource: sharedMipSampler },
+          { binding: 1, resource: opticsOutTex.createView() },
+          { binding: 2, resource: feedbackTex[i].createView() },
+          { binding: 3, resource: { buffer: postFxUniformBuffer } },
+        ],
+      })
+    );
+    postFxBindGroups = [0, 1].map((i) =>
+      device.createBindGroup({
+        layout: sharedPostFxLayout,
+        entries: [
+          { binding: 0, resource: sharedMipSampler },
+          { binding: 1, resource: feedbackTex[(i + 1) % 2].createView() },
+          { binding: 2, resource: sharedDummyTex.createView() },
+          { binding: 3, resource: { buffer: postFxUniformBuffer } },
+        ],
+      })
+    );
 
     if (hasMesh) {
       meshFrontTex = device.createTexture({
@@ -579,11 +715,29 @@ export function createOpticalSceneV2(options) {
     hasMesh,
     paramsSpec,
     getParamValues: () => paramsArray,
+    getPostFxValues: () => postFxArray,
     getMeshName: () => activeMeshName,
     setParam: (slotIdx, val) => {
       if (disposed || slotIdx < 0 || slotIdx >= 32) return;
       paramsArray[slotIdx] = val;
       device.queue.writeBuffer(paramsUniformBuffer, slotIdx * 4, paramsArray.subarray(slotIdx, slotIdx + 1));
+    },
+    setPostFx: (slotIdx, val) => {
+      if (disposed || slotIdx < 0 || slotIdx >= 5) return;
+      postFxArray[slotIdx] = val;
+      device.queue.writeBuffer(postFxUniformBuffer, 0, postFxArray);
+    },
+    mutateParams: () => {
+      if (disposed) return;
+      for (let i = 0; i < Math.min(paramsSpec.length, 32); i++) {
+        const s = paramsSpec[i];
+        const span = s.max - s.min;
+        const delta = (Math.random() - 0.5) * span * 0.55;
+        let next = Math.min(s.max, Math.max(s.min, paramsArray[i] + delta));
+        if (s.step && s.step >= 1) next = Math.round(next / s.step) * s.step;
+        paramsArray[i] = next;
+      }
+      device.queue.writeBuffer(paramsUniformBuffer, 0, paramsArray);
     },
     resetParams: () => {
       if (disposed) return;
@@ -591,6 +745,36 @@ export function createOpticalSceneV2(options) {
         paramsArray[i] = paramsSpec[i].default;
       }
       device.queue.writeBuffer(paramsUniformBuffer, 0, paramsArray);
+    },
+    exportPresetJson: (tabId) => {
+      const vals = [];
+      for (let i = 0; i < paramsSpec.length; i++) vals.push(Number(paramsArray[i].toFixed(4)));
+      return JSON.stringify(
+        {
+          tab: tabId,
+          params: vals,
+          postFx: Array.from(postFxArray.subarray(0, 5)).map((v) => Number(v.toFixed(4))),
+          camera: getCameraState(),
+        },
+        null,
+        2
+      );
+    },
+    applyPresetObj: (preset) => {
+      if (!preset || disposed) return;
+      if (Array.isArray(preset.params)) {
+        for (let i = 0; i < Math.min(preset.params.length, paramsSpec.length); i++) {
+          paramsArray[i] = preset.params[i];
+        }
+        device.queue.writeBuffer(paramsUniformBuffer, 0, paramsArray);
+      }
+      if (Array.isArray(preset.postFx)) {
+        for (let i = 0; i < Math.min(preset.postFx.length, 5); i++) {
+          postFxArray[i] = preset.postFx[i];
+        }
+        device.queue.writeBuffer(postFxUniformBuffer, 0, postFxArray);
+      }
+      if (preset.camera) applyCameraState(preset.camera);
     },
     resetParticles: () => {
       needsParticleInit = true;
@@ -607,6 +791,7 @@ export function createOpticalSceneV2(options) {
       destroyOffscreenTextures();
       frameUniformBuffer.destroy();
       paramsUniformBuffer.destroy();
+      postFxUniformBuffer.destroy();
       particleBuffers.forEach((b) => b.destroy());
       if (meshVertexBuf) meshVertexBuf.destroy();
       if (meshIndexBuf) meshIndexBuf.destroy();
@@ -622,17 +807,25 @@ export function createOpticalSceneV2(options) {
     opticsHandle: sceneHandle,
     renderer: (_loopTimes, commandEncoder) => {
       if (disposed) return;
-      const now = performance.now();
-      const timeSec = (now - startMs) * 0.001;
-      const dtSec = Math.min(Math.max((now - lastMs) * 0.001, 0.001), 0.05);
-      lastMs = now;
+      let timeSec, dtSec;
+      if (fixedClockOverride) {
+        timeSec = fixedClockOverride.timeSec;
+        dtSec = fixedClockOverride.dtSec;
+      } else {
+        const now = performance.now();
+        timeSec = (now - startMs) * 0.001;
+        dtSec = Math.min(Math.max((now - lastMs) * 0.001, 0.001), 0.05);
+        lastMs = now;
+      }
+
+      // Advance Catmull-Rom camera spline when autopilot is active
+      tickCameraAutopilot(dtSec);
 
       const dpr = window.devicePixelRatio || 1;
       const canvasW = Math.max(16, Math.floor(window.innerWidth * dpr));
       const canvasH = Math.max(16, Math.floor(window.innerHeight * dpr));
       ensureOffscreenTextures(canvasW, canvasH);
 
-      // Update FrameUniforms from shared Lagopus / Gamepad camera
       const lookAt = newLookatPoint();
       const lookDistance = vLength(lookAt);
       const forward = vNormalize(lookAt);
@@ -669,9 +862,13 @@ export function createOpticalSceneV2(options) {
 
       device.queue.writeBuffer(frameUniformBuffer, 0, frameArray);
 
+      postFxArray[5] = timeSec;
+      postFxArray[6] = stepIndex;
+      device.queue.writeBuffer(postFxUniformBuffer, 0, postFxArray);
+
       const workgroups = Math.ceil(particleCount / 64);
 
-      // STAGE 0 (One-shot / Reset): GPU Particle Self-Initialization (init_main)
+      // STAGE 0: GPU Particle Init
       if (needsParticleInit) {
         const initPass = commandEncoder.beginComputePass({ label: `${label}@init` });
         initPass.setPipeline(initPipeline);
@@ -680,7 +877,6 @@ export function createOpticalSceneV2(options) {
         initPass.setBindGroup(2, emptyGroup2BindGroup);
         initPass.setBindGroup(3, meshTriBindGroup);
         initPass.dispatchWorkgroups(workgroups);
-        // Mirror initialized buffer into slot 0 as well so ping=0 reads valid particles
         initPass.setBindGroup(1, computeParticleBindGroups[1]);
         initPass.dispatchWorkgroups(workgroups);
         initPass.end();
@@ -689,7 +885,7 @@ export function createOpticalSceneV2(options) {
 
       const ping = stepIndex % 2;
 
-      // STAGE 1: Compute Particle Simulation
+      // STAGE 1: Compute Particle Sim
       const computePass = commandEncoder.beginComputePass({ label: `${label}@compute` });
       computePass.setPipeline(computePipeline);
       computePass.setBindGroup(0, uniformBindGroup);
@@ -699,18 +895,12 @@ export function createOpticalSceneV2(options) {
       computePass.dispatchWorkgroups(workgroups);
       computePass.end();
 
-      // STAGE 2 (Optional): Dual-Face Mesh G-Buffer (Back-Face + Front-Face)
+      // STAGE 2: Optional Dual-Face Mesh G-Buffer
       if (hasMesh && meshVertexBuf && meshIndexBuf && meshIndexCount > 0) {
-        // 2A: Back Faces (farthest depth -> thickness)
         const backPass = commandEncoder.beginRenderPass({
           label: `${label}@mesh-back`,
           colorAttachments: [
-            {
-              view: meshBackTex.createView(),
-              clearValue: { r: 0, g: 0, b: 0, a: 0 },
-              loadOp: "clear",
-              storeOp: "store",
-            },
+            { view: meshBackTex.createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: "clear", storeOp: "store" },
           ],
           depthStencilAttachment: {
             view: meshDepthTex.createView(),
@@ -726,22 +916,11 @@ export function createOpticalSceneV2(options) {
         backPass.drawIndexed(meshIndexCount);
         backPass.end();
 
-        // 2B: Front Faces (nearest depth + normal + material/roughness)
         const frontPass = commandEncoder.beginRenderPass({
           label: `${label}@mesh-front`,
           colorAttachments: [
-            {
-              view: meshFrontTex.createView(),
-              clearValue: { r: 0, g: 0, b: 0, a: 0 },
-              loadOp: "clear",
-              storeOp: "store",
-            },
-            {
-              view: meshIdTex.createView(),
-              clearValue: { r: 0, g: 0, b: 0, a: 0 },
-              loadOp: "clear",
-              storeOp: "store",
-            },
+            { view: meshFrontTex.createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: "clear", storeOp: "store" },
+            { view: meshIdTex.createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: "clear", storeOp: "store" },
           ],
           depthStencilAttachment: {
             view: meshDepthTex.createView(),
@@ -758,16 +937,11 @@ export function createOpticalSceneV2(options) {
         frontPass.end();
       }
 
-      // STAGE 3: Offscreen HDR Particle Rendering + 4-Level Mipchain Generation
+      // STAGE 3: HDR Particles + 4-Level Mipmap
       const particlePass = commandEncoder.beginRenderPass({
         label: `${label}@particles-hdr`,
         colorAttachments: [
-          {
-            view: sceneMipViews[0],
-            clearValue: { r: 0, g: 0, b: 0, a: 0 },
-            loadOp: "clear",
-            storeOp: "store",
-          },
+          { view: sceneMipViews[0], clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: "clear", storeOp: "store" },
         ],
       });
       particlePass.setPipeline(particlePipeline);
@@ -780,12 +954,7 @@ export function createOpticalSceneV2(options) {
         const mipPass = commandEncoder.beginRenderPass({
           label: `${label}@mip-${m + 1}`,
           colorAttachments: [
-            {
-              view: sceneMipViews[m + 1],
-              clearValue: { r: 0, g: 0, b: 0, a: 0 },
-              loadOp: "clear",
-              storeOp: "store",
-            },
+            { view: sceneMipViews[m + 1], clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: "clear", storeOp: "store" },
           ],
         });
         mipPass.setPipeline(sharedMipPipeline);
@@ -794,21 +963,43 @@ export function createOpticalSceneV2(options) {
         mipPass.end();
       }
 
-      // STAGE 4: Fullscreen Optics Composite -> Canvas
+      // STAGE 4: Fullscreen Optics Composite -> opticsOutTex (HDR)
+      const opticsPass = commandEncoder.beginRenderPass({
+        label: `${label}@optics-hdr`,
+        colorAttachments: [
+          { view: opticsOutTex.createView(), clearValue: { r: 0.01, g: 0.015, b: 0.03, a: 1.0 }, loadOp: "clear", storeOp: "store" },
+        ],
+      });
+      opticsPass.setPipeline(opticsPipeline);
+      opticsPass.setBindGroup(0, uniformBindGroup);
+      opticsPass.setBindGroup(1, readParticleBindGroups[ping]);
+      opticsPass.setBindGroup(2, sceneTexBindGroup);
+      opticsPass.setBindGroup(3, meshTriBindGroup);
+      opticsPass.draw(3, 1, 0, 0);
+      opticsPass.end();
+
+      // STAGE 5A: Temporal Feedback Blend -> feedbackTex[(ping+1)%2]
+      const fbPass = commandEncoder.beginRenderPass({
+        label: `${label}@feedback`,
+        colorAttachments: [
+          { view: feedbackTex[(ping + 1) % 2].createView(), clearValue: { r: 0, g: 0, b: 0, a: 1 }, loadOp: "clear", storeOp: "store" },
+        ],
+      });
+      fbPass.setPipeline(sharedFeedbackPipeline);
+      fbPass.setBindGroup(0, feedbackBindGroups[ping]);
+      fbPass.draw(3, 1, 0, 0);
+      fbPass.end();
+
+      // STAGE 5B: Film Post-FX (Lens CA, Cosine Palette, Vignette, Grain) -> Swapchain Canvas
       const targetView = atomBloomEnabled.deref()
         ? atomCanvasTexture.deref().createView()
         : context.getCurrentTexture().createView();
       const depthTexture = atomDepthTexture.deref();
 
-      const opticsPass = commandEncoder.beginRenderPass({
-        label: `${label}@optics-composite`,
+      const postPass = commandEncoder.beginRenderPass({
+        label: `${label}@postfx`,
         colorAttachments: [
-          {
-            view: targetView,
-            clearValue: { r: 0.01, g: 0.015, b: 0.03, a: 1.0 },
-            loadOp: "clear",
-            storeOp: "store",
-          },
+          { view: targetView, clearValue: { r: 0.01, g: 0.015, b: 0.03, a: 1.0 }, loadOp: "clear", storeOp: "store" },
         ],
         depthStencilAttachment: {
           view: depthTexture.createView(),
@@ -819,13 +1010,10 @@ export function createOpticalSceneV2(options) {
           stencilStoreOp: "store",
         },
       });
-      opticsPass.setPipeline(opticsPipeline);
-      opticsPass.setBindGroup(0, uniformBindGroup);
-      opticsPass.setBindGroup(1, readParticleBindGroups[ping]);
-      opticsPass.setBindGroup(2, sceneTexBindGroup);
-      opticsPass.setBindGroup(3, meshTriBindGroup);
-      opticsPass.draw(3, 1, 0, 0);
-      opticsPass.end();
+      postPass.setPipeline(sharedPostFxPipeline);
+      postPass.setBindGroup(0, postFxBindGroups[ping]);
+      postPass.draw(3, 1, 0, 0);
+      postPass.end();
 
       atomBufferNeedClear.reset(false);
       stepIndex += 1;
@@ -834,7 +1022,7 @@ export function createOpticalSceneV2(options) {
 }
 
 // ============================================================================
-// Auto-Derived Bottom Demo Switcher + Right-Side Live Params & Mesh Drop HUD
+// Auto-Derived HUD: Bottom Nav + Right-Side Params, Post-FX, Presets, Camera Rig & Recording
 // ============================================================================
 let activeDropHandle = null;
 let dropBound = false;
@@ -843,9 +1031,7 @@ function ensureGlobalMeshDropListener(onMeshUpdated) {
   if (dropBound) return;
   dropBound = true;
   window.addEventListener("dragover", (e) => {
-    if (activeDropHandle && activeDropHandle.hasMesh) {
-      e.preventDefault();
-    }
+    if (activeDropHandle && activeDropHandle.hasMesh) e.preventDefault();
   });
   window.addEventListener("drop", async (e) => {
     if (!activeDropHandle || !activeDropHandle.hasMesh) return;
@@ -862,6 +1048,10 @@ function ensureGlobalMeshDropListener(onMeshUpdated) {
   });
 }
 
+if (typeof window !== "undefined") {
+  window.__lagopusStepFrame = stepDeterministicFrame;
+}
+
 export function syncShowcaseHud(tabsList, activeTab, activeRenderObj, onSelect) {
   // 1) Bottom-Left Demo Switcher Bar
   let navRoot = document.getElementById("lagopus-optics-hud");
@@ -876,7 +1066,7 @@ export function syncShowcaseHud(tabsList, activeTab, activeRenderObj, onSelect) 
       display: "flex",
       flexWrap: "wrap",
       gap: "6px",
-      maxWidth: "min(820px, calc(100vw - 24px))",
+      maxWidth: "min(840px, calc(100vw - 24px))",
       padding: "8px 10px",
       borderRadius: "10px",
       background: "rgba(10, 14, 26, 0.74)",
@@ -896,34 +1086,41 @@ export function syncShowcaseHud(tabsList, activeTab, activeRenderObj, onSelect) 
     btn.textContent = item.label;
     const isActive = item.id === activeTab;
     const isMesh = item.group === "mesh-optics";
-    const isOptics = item.group === "optics" || isMesh;
+    const isDsl = item.group === "dsl-optics";
+    const isOptics = item.group === "optics" || isMesh || isDsl;
     Object.assign(btn.style, {
       cursor: "pointer",
       border: isActive
         ? "1px solid rgba(125, 211, 252, 0.95)"
-        : isMesh
-          ? "1px solid rgba(244, 114, 182, 0.55)"
-          : isOptics
-            ? "1px solid rgba(94, 234, 212, 0.45)"
-            : "1px solid rgba(255, 255, 255, 0.14)",
+        : isDsl
+          ? "1px solid rgba(251, 191, 36, 0.6)"
+          : isMesh
+            ? "1px solid rgba(244, 114, 182, 0.55)"
+            : isOptics
+              ? "1px solid rgba(94, 234, 212, 0.45)"
+              : "1px solid rgba(255, 255, 255, 0.14)",
       borderRadius: "6px",
       padding: "4px 9px",
       fontSize: "12px",
       fontWeight: isOptics ? "600" : "400",
-      color: isActive ? "#0b1120" : isMesh ? "#fbcfe8" : isOptics ? "#99f6e4" : "#cbd5e1",
+      color: isActive ? "#0b1120" : isDsl ? "#fde68a" : isMesh ? "#fbcfe8" : isOptics ? "#99f6e4" : "#cbd5e1",
       background: isActive
         ? "#7dd3fc"
-        : isMesh
-          ? "rgba(236, 72, 153, 0.18)"
-          : isOptics
-            ? "rgba(20, 184, 166, 0.16)"
-            : "rgba(255, 255, 255, 0.05)",
+        : isDsl
+          ? "rgba(245, 158, 11, 0.18)"
+          : isMesh
+            ? "rgba(236, 72, 153, 0.18)"
+            : isOptics
+              ? "rgba(20, 184, 166, 0.16)"
+              : "rgba(255, 255, 255, 0.05)",
       transition: "all 0.15s ease",
     });
     btn.onclick = () => {
       try {
         const url = new URL(window.location.href);
         url.searchParams.set("tab", item.id);
+        url.searchParams.delete("p");
+        url.searchParams.delete("fx");
         window.history.replaceState(null, "", url.toString());
       } catch (_e) {}
       onSelect(item.id);
@@ -931,7 +1128,7 @@ export function syncShowcaseHud(tabsList, activeTab, activeRenderObj, onSelect) 
     navRoot.appendChild(btn);
   }
 
-  // 2) Right-Side Live Parameter Sliders & Mesh Dropzone Panel
+  // 2) Right-Side Panel
   const handle = activeRenderObj && activeRenderObj.opticsHandle ? activeRenderObj.opticsHandle : null;
   activeDropHandle = handle;
 
@@ -949,10 +1146,12 @@ export function syncShowcaseHud(tabsList, activeTab, activeRenderObj, onSelect) 
       right: "14px",
       top: "14px",
       zIndex: "20",
-      width: "236px",
+      width: "252px",
+      maxHeight: "calc(100vh - 28px)",
+      overflowY: "auto",
       padding: "12px 14px",
       borderRadius: "12px",
-      background: "rgba(10, 14, 28, 0.76)",
+      background: "rgba(10, 14, 28, 0.78)",
       backdropFilter: "blur(10px)",
       border: "1px solid rgba(255, 255, 255, 0.15)",
       fontFamily: "system-ui, -apple-system, sans-serif",
@@ -965,77 +1164,13 @@ export function syncShowcaseHud(tabsList, activeTab, activeRenderObj, onSelect) 
   panel.style.display = "block";
   panel.innerHTML = "";
 
-  const header = document.createElement("div");
-  Object.assign(header.style, {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: "10px",
-    fontWeight: "600",
-    fontSize: "12px",
-    color: "#7dd3fc",
-  });
-  header.textContent = `参数调控 · ${handle.label}`;
-  panel.appendChild(header);
-
-  const values = handle.getParamValues();
-  const sliderRefs = [];
-
-  handle.paramsSpec.forEach((spec, idx) => {
-    const row = document.createElement("div");
-    row.style.marginBottom = "8px";
-
-    const labelRow = document.createElement("div");
-    Object.assign(labelRow.style, {
-      display: "flex",
-      justifyContent: "space-between",
-      marginBottom: "3px",
-      fontSize: "11px",
-      color: "#cbd5e1",
-    });
-    const nameEl = document.createElement("span");
-    nameEl.textContent = spec.label;
-    const valEl = document.createElement("span");
-    valEl.style.fontFamily = "ui-monospace, monospace";
-    valEl.style.color = "#99f6e4";
-    valEl.textContent = Number(values[idx]).toFixed(2);
-    labelRow.appendChild(nameEl);
-    labelRow.appendChild(valEl);
-
-    const input = document.createElement("input");
-    input.type = "range";
-    input.min = String(spec.min);
-    input.max = String(spec.max);
-    input.step = String(spec.step || 0.01);
-    input.value = String(values[idx]);
-    Object.assign(input.style, {
-      width: "100%",
-      accentColor: "#38bdf8",
-      cursor: "pointer",
-    });
-    input.oninput = () => {
-      const v = parseFloat(input.value);
-      valEl.textContent = v.toFixed(2);
-      handle.setParam(idx, v);
-    };
-
-    sliderRefs.push({ input, valEl, spec });
-    row.appendChild(labelRow);
-    row.appendChild(input);
-    panel.appendChild(row);
-  });
-
-  // Action buttons: Reset Params + Reset Particles
-  const btnRow = document.createElement("div");
-  Object.assign(btnRow.style, { display: "flex", gap: "6px", marginTop: "8px" });
-
   const makeSmallBtn = (txt, fn) => {
     const b = document.createElement("button");
     b.textContent = txt;
     Object.assign(b.style, {
       flex: "1",
       cursor: "pointer",
-      padding: "5px 6px",
+      padding: "4px 6px",
       borderRadius: "6px",
       border: "1px solid rgba(255,255,255,0.18)",
       background: "rgba(255,255,255,0.07)",
@@ -1046,37 +1181,226 @@ export function syncShowcaseHud(tabsList, activeTab, activeRenderObj, onSelect) 
     return b;
   };
 
-  btnRow.appendChild(
+  const makeSliderRow = (labelText, min, max, step, initVal, onChange) => {
+    const row = document.createElement("div");
+    row.style.marginBottom = "7px";
+    const labelRow = document.createElement("div");
+    Object.assign(labelRow.style, {
+      display: "flex",
+      justifyContent: "space-between",
+      marginBottom: "2px",
+      fontSize: "11px",
+      color: "#cbd5e1",
+    });
+    const nameEl = document.createElement("span");
+    nameEl.textContent = labelText;
+    const valEl = document.createElement("span");
+    valEl.style.fontFamily = "ui-monospace, monospace";
+    valEl.style.color = "#99f6e4";
+    valEl.textContent = Number(initVal).toFixed(2);
+    labelRow.appendChild(nameEl);
+    labelRow.appendChild(valEl);
+
+    const input = document.createElement("input");
+    input.type = "range";
+    input.min = String(min);
+    input.max = String(max);
+    input.step = String(step || 0.01);
+    input.value = String(initVal);
+    Object.assign(input.style, { width: "100%", accentColor: "#38bdf8", cursor: "pointer" });
+    input.oninput = () => {
+      const v = parseFloat(input.value);
+      valEl.textContent = v.toFixed(2);
+      onChange(v);
+    };
+    row.appendChild(labelRow);
+    row.appendChild(input);
+    return { row, input, valEl };
+  };
+
+  const header = document.createElement("div");
+  Object.assign(header.style, {
+    fontWeight: "600",
+    fontSize: "12px",
+    color: "#7dd3fc",
+    marginBottom: "8px",
+  });
+  header.textContent = `参数调控 · ${handle.label}`;
+  panel.appendChild(header);
+
+  const values = handle.getParamValues();
+  const sliderRefs = [];
+  handle.paramsSpec.forEach((spec, idx) => {
+    const ctrl = makeSliderRow(spec.label, spec.min, spec.max, spec.step, values[idx], (v) =>
+      handle.setParam(idx, v)
+    );
+    sliderRefs.push({ ...ctrl, spec, idx });
+    panel.appendChild(ctrl.row);
+  });
+
+  const syncSliders = () => {
+    const cur = handle.getParamValues();
+    sliderRefs.forEach(({ input, valEl, idx }) => {
+      input.value = String(cur[idx]);
+      valEl.textContent = Number(cur[idx]).toFixed(2);
+    });
+  };
+
+  // Presets & Mutate Toolbar
+  const actionRow1 = document.createElement("div");
+  Object.assign(actionRow1.style, { display: "flex", gap: "5px", marginTop: "6px" });
+  actionRow1.appendChild(
+    makeSmallBtn("随机变异", () => {
+      handle.mutateParams();
+      syncSliders();
+    })
+  );
+  actionRow1.appendChild(
     makeSmallBtn("重置参数", () => {
       handle.resetParams();
-      sliderRefs.forEach(({ input, valEl, spec }) => {
-        input.value = String(spec.default);
-        valEl.textContent = Number(spec.default).toFixed(2);
-      });
+      syncSliders();
     })
   );
-  btnRow.appendChild(
-    makeSmallBtn("重置粒子", () => {
-      handle.resetParticles();
-    })
-  );
-  panel.appendChild(btnRow);
+  actionRow1.appendChild(makeSmallBtn("重置粒子", () => handle.resetParticles()));
+  panel.appendChild(actionRow1);
 
-  // Mesh Drag-and-Drop / File Picker section for Mesh-Optics Demos
+  const presetStatus = document.createElement("div");
+  Object.assign(presetStatus.style, { fontSize: "10px", color: "#94a3b8", marginTop: "4px", minHeight: "13px" });
+
+  const actionRow2 = document.createElement("div");
+  Object.assign(actionRow2.style, { display: "flex", gap: "5px", marginTop: "5px" });
+  actionRow2.appendChild(
+    makeSmallBtn("复制参数链接", async () => {
+      const pVals = [];
+      for (let i = 0; i < handle.paramsSpec.length; i++) pVals.push(Number(values[i].toFixed(3)));
+      const fxVals = Array.from(handle.getPostFxValues().subarray(0, 5)).map((v) => Number(v.toFixed(3)));
+      const url = new URL(window.location.href);
+      url.searchParams.set("tab", activeTab);
+      url.searchParams.set("p", pVals.join(","));
+      url.searchParams.set("fx", fxVals.join(","));
+      window.history.replaceState(null, "", url.toString());
+      try {
+        await navigator.clipboard.writeText(url.toString());
+        presetStatus.textContent = "已复制分享链接到剪贴板";
+      } catch (_e) {
+        presetStatus.textContent = "已写入浏览器地址栏";
+      }
+      presetStatus.style.color = "#86efac";
+    })
+  );
+  actionRow2.appendChild(
+    makeSmallBtn("导出 JSON", () => {
+      const blob = new Blob([handle.exportPresetJson(activeTab)], { type: "application/json" });
+      const u = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = u;
+      a.download = `lagopus-preset-${activeTab}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(u), 2000);
+      presetStatus.textContent = "已导出预设 JSON";
+      presetStatus.style.color = "#7dd3fc";
+    })
+  );
+  panel.appendChild(actionRow2);
+  panel.appendChild(presetStatus);
+
+  // Post-FX & Temporal Feedback Section
+  const fxVals = handle.getPostFxValues();
+  const fxBox = document.createElement("div");
+  Object.assign(fxBox.style, {
+    marginTop: "8px",
+    paddingTop: "8px",
+    borderTop: "1px solid rgba(255,255,255,0.12)",
+  });
+  const fxTitle = document.createElement("div");
+  Object.assign(fxTitle.style, { fontSize: "11px", fontWeight: "600", color: "#c4b5fd", marginBottom: "6px" });
+  fxTitle.textContent = "后期与尾迹 · Feedback & Post-FX";
+  fxBox.appendChild(fxTitle);
+
+  fxBox.appendChild(makeSliderRow("尾迹反馈", 0.0, 0.94, 0.02, fxVals[0], (v) => handle.setPostFx(0, v)).row);
+  fxBox.appendChild(makeSliderRow("镜头色差", 0.0, 2.2, 0.05, fxVals[2], (v) => handle.setPostFx(2, v)).row);
+  fxBox.appendChild(makeSliderRow("胶片颗粒", 0.0, 0.12, 0.005, fxVals[1], (v) => handle.setPostFx(1, v)).row);
+  fxBox.appendChild(makeSliderRow("暗角", 0.0, 1.0, 0.02, fxVals[3], (v) => handle.setPostFx(3, v)).row);
+
+  const palRow = document.createElement("div");
+  Object.assign(palRow.style, { display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: "4px" });
+  const palLabel = document.createElement("span");
+  palLabel.style.fontSize = "11px";
+  palLabel.style.color = "#cbd5e1";
+  palLabel.textContent = "配色方案";
+  const palSelect = document.createElement("select");
+  Object.assign(palSelect.style, {
+    background: "rgba(15, 23, 42, 0.9)",
+    color: "#e2e8f0",
+    border: "1px solid rgba(255,255,255,0.2)",
+    borderRadius: "5px",
+    padding: "2px 6px",
+    fontSize: "11px",
+  });
+  [
+    ["0", "原色 (Original)"],
+    ["1", "赛博日落 (Sunset)"],
+    ["2", "深海荧光 (Abyss)"],
+    ["3", "金色穹顶 (Cathedral)"],
+    ["4", "棱镜虹彩 (Prism)"],
+  ].forEach(([val, txt]) => {
+    const opt = document.createElement("option");
+    opt.value = val;
+    opt.textContent = txt;
+    if (Math.round(fxVals[4]) === Number(val)) opt.selected = true;
+    palSelect.appendChild(opt);
+  });
+  palSelect.onchange = () => handle.setPostFx(4, parseFloat(palSelect.value));
+  palRow.appendChild(palLabel);
+  palRow.appendChild(palSelect);
+  fxBox.appendChild(palRow);
+  panel.appendChild(fxBox);
+
+  // Camera Spline Autopilot Section
+  const camBox = document.createElement("div");
+  Object.assign(camBox.style, {
+    marginTop: "8px",
+    paddingTop: "8px",
+    borderTop: "1px solid rgba(255,255,255,0.12)",
+  });
+  const camRow = document.createElement("div");
+  Object.assign(camRow.style, { display: "flex", gap: "5px" });
+  const autoBtn = makeSmallBtn(isAutopilotEnabled() ? "停止运镜" : "自动运镜", () => {
+    const on = setAutopilotEnabled(!isAutopilotEnabled());
+    autoBtn.textContent = on ? "停止运镜" : "自动运镜";
+    autoBtn.style.background = on ? "rgba(56, 189, 248, 0.28)" : "rgba(255,255,255,0.07)";
+  });
+  if (isAutopilotEnabled()) autoBtn.style.background = "rgba(56, 189, 248, 0.28)";
+  const bmBtn = makeSmallBtn(`+ 机位 (${getCameraBookmarkCount()})`, () => {
+    const n = captureCameraBookmark();
+    bmBtn.textContent = `+ 机位 (${n})`;
+  });
+  const clrBmBtn = makeSmallBtn("清空", () => {
+    clearCameraBookmarks();
+    bmBtn.textContent = "+ 机位 (0)";
+    autoBtn.textContent = "自动运镜";
+    autoBtn.style.background = "rgba(255,255,255,0.07)";
+  });
+  camRow.appendChild(autoBtn);
+  camRow.appendChild(bmBtn);
+  camRow.appendChild(clrBmBtn);
+  camBox.appendChild(camRow);
+  panel.appendChild(camBox);
+
+  // Mesh Drag-and-Drop Section
   if (handle.hasMesh) {
     const meshBox = document.createElement("div");
     Object.assign(meshBox.style, {
-      marginTop: "10px",
-      padding: "8px",
+      marginTop: "8px",
+      padding: "7px 8px",
       borderRadius: "8px",
       border: "1px dashed rgba(244, 114, 182, 0.55)",
       background: "rgba(236, 72, 153, 0.08)",
       fontSize: "11px",
       color: "#fbcfe8",
     });
-
     const meshStatus = document.createElement("div");
-    meshStatus.style.marginBottom = "6px";
+    meshStatus.style.marginBottom = "5px";
     meshStatus.textContent = `模型: ${handle.getMeshName() || "default"}`;
     meshBox.appendChild(meshStatus);
 
@@ -1094,7 +1418,6 @@ export function syncShowcaseHud(tabsList, activeTab, activeRenderObj, onSelect) 
         meshStatus.textContent = `导入失败: ${err.message}`;
       }
     };
-
     const pickBtn = makeSmallBtn("导入 / 拖拽 .glb .gltf .obj .stl .ply", () => fileInput.click());
     pickBtn.style.width = "100%";
     meshBox.appendChild(fileInput);
@@ -1110,31 +1433,20 @@ export function syncShowcaseHud(tabsList, activeTab, activeRenderObj, onSelect) 
   // Video Recording & PNG Snapshot Section
   const recBox = document.createElement("div");
   Object.assign(recBox.style, {
-    marginTop: "10px",
-    paddingTop: "10px",
+    marginTop: "8px",
+    paddingTop: "8px",
     borderTop: "1px solid rgba(255, 255, 255, 0.12)",
   });
-
   const fmt = pickSupportedVideoFormat();
   const recStatus = document.createElement("div");
-  Object.assign(recStatus.style, {
-    fontSize: "11px",
-    color: "#94a3b8",
-    marginBottom: "6px",
-    display: "flex",
-    justifyContent: "space-between",
-  });
-  const formatTime = (sec) => {
-    const m = String(Math.floor(sec / 60)).padStart(2, "0");
-    const s = String(sec % 60).padStart(2, "0");
-    return `${m}:${s}`;
-  };
+  Object.assign(recStatus.style, { fontSize: "11px", color: "#94a3b8", marginBottom: "5px" });
+  const formatTime = (sec) =>
+    `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
   recStatus.textContent = fmt ? `视频导出 · ${fmt.label} · 60fps` : "浏览器不支持 MediaRecorder";
   recBox.appendChild(recStatus);
 
   const recRow = document.createElement("div");
-  Object.assign(recRow.style, { display: "flex", gap: "6px" });
-
+  Object.assign(recRow.style, { display: "flex", gap: "5px" });
   const recBtn = makeSmallBtn(isRecording() ? "停止并下载" : "开始录制", () => {
     if (isRecording()) {
       stopCanvasRecording();
@@ -1173,13 +1485,11 @@ export function syncShowcaseHud(tabsList, activeTab, activeRenderObj, onSelect) 
     recBtn.style.background = "rgba(225, 29, 72, 0.35)";
     recBtn.style.borderColor = "rgba(251, 113, 133, 0.85)";
   }
-
   const snapBtn = makeSmallBtn("截图 PNG", () => {
     captureCanvasPng(`lagopus-${activeTab}`);
     recStatus.textContent = "已导出 PNG 截图";
     recStatus.style.color = "#7dd3fc";
   });
-
   recRow.appendChild(recBtn);
   recRow.appendChild(snapBtn);
   recBox.appendChild(recRow);
