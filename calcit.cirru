@@ -653,6 +653,127 @@
             lagopus.browser :as browser
             lagopus.gpu :refer $ Texture
             js-ffi.contract :as contract
+    'lagopus.app $ %{} 'FileEntry
+      :defs $ {}
+        '*gallery-cache $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *gallery-cache ({})
+          :examples $ []
+          :schema $ quote $ Ref (Map Tag JsObject)
+        '*gallery-demos $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *gallery-demos ([])
+          :examples $ []
+          :schema $ quote $ Ref (List OpticalDemoSpec)
+        '*gallery-tab $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *gallery-tab :default
+          :examples $ []
+          :schema $ quote $ Ref Tag
+        'GalleryConfig $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defstruct GalleryConfig
+            :demos $ List OpticalDemoSpec
+            :default-tab Tag
+          :examples $ []
+          :schema $ quote StructDef
+        'gallery-config $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn gallery-config (demos default-tab) (GalleryConfig :demos demos :default-tab default-tab)
+          :examples $ []
+          :schema $ quote $ Fn (List OpticalDemoSpec) Tag (-> GalleryConfig)
+        'gallery-hud-tabs $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn gallery-hud-tabs (demos)
+            map demos $ fn (spec)
+              fn-type $ Fn OpticalDemoSpec $ -> HudTabItem
+              hud-tab (:id spec) (:title spec) (:group spec)
+          :examples $ []
+          :schema $ quote $ Fn (List OpticalDemoSpec)
+            -> $ List HudTabItem
+        'mount-optics-gallery! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn mount-optics-gallery! (config)
+            let
+                demos $ :demos config
+                tabs $ map demos $ fn (s)
+                  fn-type $ Fn OpticalDemoSpec $ -> Tag
+                  :id s
+                canvas $ browser/query-canvas!
+              if
+                and bloom? $ not $ mobile-info :any
+                runtime/enable-bloom!
+              if dev? $ calcit.js/load-console-formatter!
+              calcit.js/js-await $ gpu/initialize-device!
+              runtime/initialize-textures!
+              reset-clear-color! $ .unwrap-or bg-color $ lagopus.config/ClearColor :rgba 0.04 0.06 0.12 1
+              reset! *gallery-demos demos
+              reset! *gallery-tab $ read-url-tab! (:default-tab config) tabs
+              render-gallery!
+              runtime/start-controls!
+              runtime/register-shader-result! handle-compilation
+              browser/set-resize-handler! $ fn (_e)
+                fn-type $ Fn JsObject (-> Unit) (:features :js-ffi)
+                runtime/reset-canvas! canvas
+                runtime/initialize-textures!
+                runtime/paint!
+              runtime/reset-canvas! canvas
+              runtime/setup-mouse! canvas
+              runtime/load-gamepad!
+              runtime/paint!
+              if remote-control? $ runtime/setup-remote!
+              , &unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn GalleryConfig (-> Unit) (:features :io :js-ffi :state) (:async)
+        'reload-optics-gallery! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn reload-optics-gallery! () (clear-object-cache!) (dispose-all-scenes!)
+            reset! *gallery-cache $ {}
+            render-gallery!
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'render-gallery! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn render-gallery! ()
+            let
+                demos @*gallery-demos
+                tab @*gallery-tab
+                scene-opt $ match (get @*gallery-cache tab)
+                  (:some cached) (Some cached)
+                  (:none)
+                    match (find-demo demos tab)
+                      (:none) None
+                      (:some spec)
+                        let
+                            s $ create-optical-demo! spec
+                          swap! *gallery-cache assoc tab s
+                          Some s
+                tree $ match scene-opt
+                  (:some s)
+                    group ({}) s
+                  (:none)
+                    group $ {}
+                active-val $ match scene-opt
+                  (:some s) (js-value:from s)
+                  (:none) (js-value:from js/null)
+                noop-dispatch! $ fn (_op)
+                  fn-type $ Fn Tag (-> Unit) (:features :io :state)
+                  , &unit
+              runtime/render-tree! tree noop-dispatch!
+              runtime/paint!
+              match scene-opt
+                (:some _) (start-animation!)
+                (:none) (stop-animation!)
+              sync-showcase-hud! (gallery-hud-tabs demos) tab active-val $ fn (next-tab)
+                fn-type $ Fn Tag (-> Unit) (:features :io :state)
+                reset! *gallery-tab next-tab
+                render-gallery!
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+      :ns $ %{} 'NsEntry (:doc |)
+        :code $ quote $ ns lagopus.app
+          :require
+            lagopus.optics :refer $ OpticalDemoSpec HudTabItem hud-tab find-demo create-optical-demo! start-animation! stop-animation! dispose-all-scenes! read-url-tab! sync-showcase-hud!
+            lagopus.runtime :as runtime
+            lagopus.gpu :as gpu
+            lagopus.browser :as browser
+            lagopus.config :refer $ dev? mobile-info bloom? bg-color remote-control?
+            lagopus.util :refer $ handle-compilation reset-clear-color!
+            lagopus.alias :refer $ group clear-object-cache!
     'lagopus.browser $ %{} 'FileEntry
       :defs $ {}
         'Canvas $ %{} 'CodeEntry (:doc |)
@@ -966,41 +1087,44 @@
                       (Tag t) t
                       _ :lagopus/no-tab
                   (:none) :lagopus/no-tab
-              group ({}) (lagopus.alias/memo-object comp-tabs)
-                match tab
-                  :axis $ comp-axis $ Some
-                    {}
-                      :n $ lagopus.alias/opt 20
-                      :unit $ lagopus.alias/opt 20
-                  :mountains $ lagopus.alias/memo-object comp-mountains
-                  :city $ lagopus.alias/memo-object comp-city
-                  :bends $ group $ {}
-                  :cube $ comp-cube $ {}
-                    :position $ lagopus.alias/opt $ v3 40 0 0
-                    :radius $ lagopus.alias/opt 40
-                  :ribbon $ comp-ribbon
-                  :necklace $ comp-necklace
-                  :sphere $ comp-sphere $ {}
-                    :iteration $ lagopus.alias/opt 4
-                    :radius $ lagopus.alias/opt 160
-                    :color $ lagopus.alias/opt $ [] 0.6 0.9 0.7
-                  :plate $ comp-plate $ {}
-                    :iteration $ lagopus.comp.plate/plate-opt 20
-                    :radius $ lagopus.comp.plate/plate-opt 160
-                    :color $ lagopus.comp.plate/plate-opt $ [] 0.04 0.8 0.6
-                    :transformer $ lagopus.comp.plate/plate-opt $ fn (i)
-                      fn-type $ Fn quaternion.vector/V3 $ -> quaternion.vector/V3
-                      v+ i $ v3 0 0 -10
-                    :chromatism $ lagopus.comp.plate/plate-opt 0.14
-                  :control $ comp-control-demo $ >> states :control
-                  :stitch $ comp-stitch-demo
-                  :bubbles $ comp-bubbles-demo
-                  :triangles $ comp-triangles-demo
-                  :image $ comp-image-demo textures-dict
-                  :kaleidoscope $ comp-kaleidoscope textures-dict
-                  _ $ group $ {}
+                body $ match (get-or-create-optical-scene! tab)
+                  (:some optical-scene) optical-scene
+                  (:none)
+                    match tab
+                      :axis $ comp-axis $ Some
+                        {}
+                          :n $ lagopus.alias/opt 20
+                          :unit $ lagopus.alias/opt 20
+                      :mountains $ lagopus.alias/memo-object comp-mountains
+                      :city $ lagopus.alias/memo-object comp-city
+                      :bends $ group $ {}
+                      :cube $ comp-cube $ {}
+                        :position $ lagopus.alias/opt $ v3 40 0 0
+                        :radius $ lagopus.alias/opt 40
+                      :ribbon $ comp-ribbon
+                      :necklace $ comp-necklace
+                      :sphere $ comp-sphere $ {}
+                        :iteration $ lagopus.alias/opt 4
+                        :radius $ lagopus.alias/opt 160
+                        :color $ lagopus.alias/opt $ [] 0.6 0.9 0.7
+                      :plate $ comp-plate $ {}
+                        :iteration $ lagopus.comp.plate/plate-opt 20
+                        :radius $ lagopus.comp.plate/plate-opt 160
+                        :color $ lagopus.comp.plate/plate-opt $ [] 0.04 0.8 0.6
+                        :transformer $ lagopus.comp.plate/plate-opt $ fn (i)
+                          fn-type $ Fn quaternion.vector/V3 $ -> quaternion.vector/V3
+                          v+ i $ v3 0 0 -10
+                        :chromatism $ lagopus.comp.plate/plate-opt 0.14
+                      :control $ comp-control-demo $ >> states :control
+                      :stitch $ comp-stitch-demo
+                      :bubbles $ comp-bubbles-demo
+                      :triangles $ comp-triangles-demo
+                      :image $ comp-image-demo textures-dict
+                      :kaleidoscope $ comp-kaleidoscope textures-dict
+                      _ $ group $ {}
+              group ({}) body $ lagopus.alias/memo-object comp-tabs
           :examples $ []
-          :schema $ quote $ Fn (Map Tag lagopus.cursor/StateValue) (Map Tag lagopus.gpu/Texture) (-> JsObject) (:features :io :state) (:open :decode)
+          :schema $ quote $ Fn (Map Tag lagopus.cursor/StateValue) (Map Tag lagopus.gpu/Texture) (-> JsObject) (:features :io :js-ffi :state) (:open :decode)
         'comp-control-demo $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-control-demo (states)
             let
@@ -1129,21 +1253,30 @@
           :schema $ quote $ Fn (-> JsObject) (:features :io)
         'comp-tabs $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-tabs ()
-            group ({})
-              tab-button (v3 0 260 0) ([] 0.5 0.5 0.9 1) :axis
-              tab-button (v3 40 260 0) ([] 0.9 0.4 0.5 1) :mountains
-              tab-button (v3 80 260 0) ([] 0.8 0.9 0.2 1) :city
-              tab-button (v3 120 260 0) ([] 0.3 0.9 0.2 1) :cube
-              tab-button (v3 160 260 0) ([] 0.8 0.0 0.9 1) :ribbon
-              tab-button (v3 200 260 0) ([] 0.2 0.9 0.6 1) :necklace
-              tab-button (v3 240 260 0) ([] 0.2 0.9 0.6 1) :sphere
-              tab-button (v3 280 260 0) ([] 0.9 0.4 0.6 1) :plate
-              tab-button (v3 20 220 0) ([] 0.7 0.8 0.9 1) :control
-              tab-button (v3 60 220 0) ([] 0.9 0.7 0.6 1) :stitch
-              tab-button (v3 100 220 0) ([] 0.9 0.3 0.8 1) :bubbles
-              tab-button (v3 140 220 0) ([] 0.1 0.6 0.8 1) :triangles
-              tab-button (v3 180 220 0) ([] 0.9 0.2 0.99 1) :image
-              tab-button (v3 220 220 0) ([] 0.9 0.8 0.99 1) :kaleidoscope
+            let
+                optics-buttons $ map-indexed optical-demos $ fn (idx spec)
+                  fn-type $ Fn Number OpticalDemoSpec (-> JsObject) (:features :js-ffi)
+                  let
+                      color $ if (:has-mesh? spec) ([] 0.96 0.45 0.72 1) ([] 0.22 0.85 0.96 1)
+                    tab-button
+                      v3 (* idx 48) 300 0
+                      , color $ :id spec
+              group ({})
+                lagopus.alias/group-list ({}) optics-buttons
+                tab-button (v3 0 260 0) ([] 0.5 0.5 0.9 1) :axis
+                tab-button (v3 40 260 0) ([] 0.9 0.4 0.5 1) :mountains
+                tab-button (v3 80 260 0) ([] 0.8 0.9 0.2 1) :city
+                tab-button (v3 120 260 0) ([] 0.3 0.9 0.2 1) :cube
+                tab-button (v3 160 260 0) ([] 0.8 0.0 0.9 1) :ribbon
+                tab-button (v3 200 260 0) ([] 0.2 0.9 0.6 1) :necklace
+                tab-button (v3 240 260 0) ([] 0.2 0.9 0.6 1) :sphere
+                tab-button (v3 280 260 0) ([] 0.9 0.4 0.6 1) :plate
+                tab-button (v3 20 220 0) ([] 0.7 0.8 0.9 1) :control
+                tab-button (v3 60 220 0) ([] 0.9 0.7 0.6 1) :stitch
+                tab-button (v3 100 220 0) ([] 0.9 0.3 0.8 1) :bubbles
+                tab-button (v3 140 220 0) ([] 0.1 0.6 0.8 1) :triangles
+                tab-button (v3 180 220 0) ([] 0.9 0.2 0.99 1) :image
+                tab-button (v3 220 220 0) ([] 0.9 0.8 0.99 1) :kaleidoscope
           :examples $ []
           :schema $ quote $ Fn (-> JsObject) (:features :io)
         'comp-triangles-demo $ %{} 'CodeEntry (:doc |)
@@ -1202,6 +1335,8 @@
             lagopus.config :refer $ inline-shader
             lagopus.comp.image :refer $ comp-image-demo comp-kaleidoscope
             lagopus.browser :refer $ rand rand-shift
+            lagopus.comp.optics-demos :refer $ optical-demos get-or-create-optical-scene!
+            lagopus.optics :refer $ OpticalDemoSpec
     'lagopus.comp.cube $ %{} 'FileEntry
       :defs $ {}
         'comp-cube $ %{} 'CodeEntry (:doc |)
@@ -2031,6 +2166,111 @@
             lagopus.cursor :refer $ >>
             |@calcit/std :refer $ rand-shift rand
             lagopus.config :refer $ inline-shader
+    'lagopus.comp.optics-demos $ %{} 'FileEntry
+      :defs $ {}
+        '*scene-cache $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *scene-cache ({})
+          :examples $ []
+          :schema $ quote $ Ref (Map Tag JsObject)
+        'all-hud-tabs $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def all-hud-tabs
+            concat
+              map optical-demos $ fn (spec)
+                fn-type $ Fn OpticalDemoSpec $ -> HudTabItem
+                hud-tab (:id spec) (:title spec) (:group spec)
+              map classic-tab-ids $ fn (t)
+                fn-type $ Fn Tag $ -> HudTabItem
+                hud-tab t (to-string t) :classic
+          :examples $ []
+          :schema $ quote $ List HudTabItem
+        'all-valid-tab-ids $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def all-valid-tab-ids
+            map all-hud-tabs $ fn (item)
+              fn-type $ Fn HudTabItem $ -> Tag
+              :id item
+          :examples $ []
+          :schema $ quote $ List Tag
+        'classic-tab-ids $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def classic-tab-ids
+            [] :axis :mountains :city :cube :ribbon :necklace :sphere :plate :control :stitch :bubbles :triangles :image :kaleidoscope
+          :examples $ []
+          :schema $ quote $ List Tag
+        'clear-optical-cache! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn clear-optical-cache! () (dispose-all-scenes!)
+            reset! *scene-cache $ {}
+            , &unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'find-optical-demo $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn find-optical-demo (tab) (find-demo optical-demos tab)
+          :examples $ []
+          :schema $ quote $ Fn Tag
+            -> $ Option OpticalDemoSpec
+        'get-or-create-optical-scene! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn get-or-create-optical-scene! (tab)
+            match (get @*scene-cache tab)
+              (:some cached) (Some cached)
+              (:none)
+                match (find-optical-demo tab)
+                  (:none) None
+                  (:some spec)
+                    let
+                        scene $ create-optical-demo! spec
+                      swap! *scene-cache assoc tab scene
+                      Some scene
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn Tag
+            -> $ Option JsObject
+            :features :io :js-ffi :state
+        'optical-demos $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def optical-demos
+            []
+              optical-demo :water-scatter "|散射水面" wgsl-water-scatter 32768 $ [] (param-spec :wave_amp "|波幅" 18.0 4.0 42.0 0.5) (param-spec :dispersion "|色散" 1.25 0.0 2.8 0.05) (param-spec :speed "|流速" 1.0 0.0 2.5 0.05) (param-spec :caustics "|焦散" 1.15 0.0 2.5 0.05)
+              optical-demo :cyclone-sphere "|气旋球" wgsl-cyclone-sphere 48000 $ [] (param-spec :radius "|球半径" 92.0 45.0 140.0 1.0) (param-spec :dispersion "|色散" 1.35 0.0 2.8 0.05) (param-spec :speed "|转速" 1.0 0.0 2.5 0.05) (param-spec :bounces "|反射次数" 4.0 1.0 6.0 1.0)
+              optical-demo :tyndall-beams "|丁达尔光束" wgsl-tyndall-beams 40000 $ [] (param-spec :beam_power "|光束强度" 1.35 0.2 3.0 0.05) (param-spec :prism_size "|棱镜尺寸" 56.0 20.0 110.0 1.0) (param-spec :speed "|流速" 1.0 0.0 2.5 0.05) (param-spec :dust_glow "|微尘辉光" 1.25 0.1 3.0 0.05)
+              optical-demo :prism-chamber "|折反万象腔" wgsl-prism-chamber 40000 $ [] (param-spec :ior "|折射率" 1.54 1.08 2.2 0.02) (param-spec :dispersion "|色散" 1.35 0.0 2.8 0.05) (param-spec :speed "|流速" 1.0 0.0 2.5 0.05) (param-spec :bounces "|折反次数" 10.0 4.0 12.0 1.0)
+              mesh-demo :crystal-sculpture "|晶雕色散" wgsl-crystal-sculpture 36000 140.0 $ [] (param-spec :ior "|折射率" 1.52 1.05 2.2 0.02) (param-spec :dispersion "|色散" 1.45 0.0 3.0 0.05) (param-spec :roughness "|磨砂度" 0.14 0.0 1.0 0.02) (param-spec :absorption "|厚度吸收" 1.0 0.0 3.0 0.05) (param-spec :speed "|流速" 1.0 0.0 2.5 0.05)
+              mesh-demo :mesh-nebula "|雕塑星云流" wgsl-mesh-nebula 48000 140.0 $ [] (param-spec :disperse "|飘散度" 0.85 0.0 2.0 0.05) (param-spec :adhesion "|吸附力" 2.2 0.4 5.0 0.1) (param-spec :bloom "|星云辉光" 1.15 0.0 2.5 0.05) (param-spec :speed "|流速" 1.0 0.0 2.5 0.05)
+          :examples $ []
+          :schema $ quote $ List OpticalDemoSpec
+        'optical-tab? $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn optical-tab? (tab)
+            match (find-optical-demo tab)
+              (:some _) true
+              (:none) false
+          :examples $ []
+          :schema $ quote $ Fn Tag (-> Bool)
+        'wgsl-crystal-sculpture $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-crystal-sculpture (inline-shader |demo-crystal-sculpture)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-cyclone-sphere $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-cyclone-sphere (inline-shader |demo-cyclone-sphere)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-mesh-nebula $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-mesh-nebula (inline-shader |demo-mesh-nebula)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-prism-chamber $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-prism-chamber (inline-shader |demo-prism-chamber)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-tyndall-beams $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-tyndall-beams (inline-shader |demo-tyndall-beams)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-water-scatter $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-water-scatter (inline-shader |demo-water-scatter)
+          :examples $ []
+          :schema $ quote String
+      :ns $ %{} 'NsEntry (:doc |)
+        :code $ quote $ ns lagopus.comp.optics-demos
+          :require
+            lagopus.config :refer $ inline-shader
+            lagopus.optics :refer $ ParamSpec OpticalDemoSpec HudTabItem param-spec optical-demo mesh-demo hud-tab find-demo create-optical-demo! dispose-all-scenes!
     'lagopus.comp.plate $ %{} 'FileEntry
       :defs $ {}
         'PlateOptionValue $ %{} 'CodeEntry (:doc |)
@@ -2881,7 +3121,7 @@
           :code $ quote $ defref *store
             {}
               :states $ {}
-              :tab :axis
+              :tab :water-scatter
           :examples $ []
           :schema $ quote $ Ref (Map Tag lagopus.cursor/StateValue)
         'DemoOp $ %{} 'CodeEntry (:doc |)
@@ -2957,6 +3197,7 @@
               , *global-textures
             runtime/initialize-textures!
             reset-clear-color! $ .unwrap-or bg-color $ lagopus.config/ClearColor :rgba 0.18 0.2 0.36 1
+            swap! *store assoc :tab $ optics/read-url-tab! :water-scatter optics-demos/all-valid-tab-ids
             render-app!
             runtime/start-controls!
             runtime/register-shader-result! handle-compilation
@@ -2975,7 +3216,7 @@
             let
                 show! $ js-cast hud! $ Fn String String (-> Unit)
               if (js-nullish? build-errors)
-                do (lagopus.alias/clear-object-cache!) (render-app!) (println |Reloaded.) (show! |ok~ |OK)
+                do (lagopus.alias/clear-object-cache!) (optics-demos/clear-optical-cache!) (render-app!) (println |Reloaded.) (show! |ok~ |OK)
                 show! |error $ str build-errors
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
@@ -2983,11 +3224,26 @@
         'render-app! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn render-app! ()
             let
-                tree $ comp-container @*store @*global-textures
+                store @*store
+                tab $ match (get store :tab)
+                  (:some value)
+                    match value
+                      (Tag t) t
+                      _ :water-scatter
+                  (:none) :water-scatter
+                tree $ comp-container store @*global-textures
+                active-optical $ match (optics-demos/get-or-create-optical-scene! tab)
+                  (:some obj) (js-value:from obj)
+                  (:none) (js-value:from js/null)
               runtime/render-tree! tree dispatch!
               runtime/paint!
+              if (optics-demos/optical-tab? tab) (optics/start-animation!) (optics/stop-animation!)
+              optics/sync-showcase-hud! optics-demos/all-hud-tabs tab active-optical $ fn (next-tab)
+                fn-type $ Fn Tag (-> Unit) (:features :io :state)
+                dispatch! $ DemoOp :tab next-tab
           :examples $ []
-          :schema $ quote $ Fn (-> Unit) (:features :io :state)
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
         'resize! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn resize! (_event) (runtime/reset-canvas! canvas) (runtime/initialize-textures!) (runtime/paint!)
           :examples $ []
@@ -3004,6 +3260,8 @@
             lagopus.gpu :as gpu
             lagopus.browser :as browser
             lagopus.runtime :as runtime
+            lagopus.optics :as optics
+            lagopus.comp.optics-demos :as optics-demos
     'lagopus.math $ %{} 'FileEntry
       :defs $ {}
         'fibo-grid-n $ %{} 'CodeEntry (:doc |)
@@ -3074,6 +3332,236 @@
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns lagopus.math
           :require $ quaternion.vector :refer $ v-dot v-normalize &v- v-scale v-cross v+ &v+ v-length v3
+    'lagopus.optics $ %{} 'FileEntry
+      :defs $ {}
+        'HudTabItem $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defstruct HudTabItem (:id Tag) (:label String) (:group Tag)
+          :examples $ []
+          :schema $ quote StructDef
+        'OpticalDemoSpec $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defstruct OpticalDemoSpec (:id Tag) (:title String) (:group Tag) (:shader String) (:particle-count Number) (:has-mesh? Bool) (:mesh-scale Number)
+            :params $ List ParamSpec
+          :examples $ []
+          :schema $ quote StructDef
+        'ParamSpec $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defstruct ParamSpec (:key Tag) (:label String) (:default Number) (:min Number) (:max Number) (:step Number)
+          :examples $ []
+          :schema $ quote StructDef
+        'build-params-wgsl $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn build-params-wgsl (params)
+            let
+                header "|struct DemoParams {\n  data: array<vec4f, 8>,\n};\n@group(0) @binding(1) var<uniform> params: DemoParams;\n"
+                getters $ map-indexed params $ fn (idx p)
+                  fn-type $ Fn Number ParamSpec $ -> String
+                  let
+                      vec-idx $ floor $ / idx 4
+                      lane $ wgsl-swizzle $ - idx (* vec-idx 4)
+                      fn-name $ str |p_ $ to-string (:key p)
+                    str "|fn " fn-name "|() -> f32 { return params.data[" vec-idx |]. lane "|; }\n"
+              foldl getters header $ fn (acc line)
+                fn-type $ Fn String String $ -> String
+                str acc line
+          :examples $ []
+          :schema $ quote $ Fn (List ParamSpec) (-> String)
+          :tests $ [] $ %{} 'TestEntry (:name |generates-named-param-getters)
+            :code $ quote $ let
+                code $ build-params-wgsl $ [] (param-spec :ior |IOR 1.5 1.0 2.0 0.05) (param-spec :speed |Speed 1.0 0.0 2.0 0.1)
+              assert= true $ .includes? code "|fn p_ior() -> f32 { return params.data[0].x; }"
+              assert= true $ .includes? code "|fn p_speed() -> f32 { return params.data[0].y; }"
+        'create-optical-demo! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn create-optical-demo! (spec)
+            let
+                make-scene! $ js-cast createOpticalSceneV2 $ Fn JsObject (-> JsObject)
+                shader $ inject-optics-snippets (:shader spec) (:params spec)
+                gbuf-shader $ inject-optics-snippets wgsl-optics-mesh-gbuffer $ []
+                js-params $ calcit.js/js-array & $ map (:params spec) param-spec->js
+              contract/expect-object |optical-scene $ make-scene! $ js-object
+                :label $ :title spec
+                :shader shader
+                :mipShader wgsl-optics-mipmap
+                :meshGbufferShader gbuf-shader
+                :particleCount $ :particle-count spec
+                :hasMesh $ :has-mesh? spec
+                :meshScale $ :mesh-scale spec
+                :paramsSpec js-params
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn OpticalDemoSpec (-> JsObject) (:features :js-ffi)
+        'demo-spec $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn demo-spec (id title group shader particle-count has-mesh? mesh-scale params)
+            OpticalDemoSpec :id id :title title :group group :shader shader :particle-count particle-count :has-mesh? has-mesh? :mesh-scale mesh-scale :params params
+          :examples $ []
+          :schema $ quote $ Fn Tag String Tag String Number Bool Number (List ParamSpec) (-> OpticalDemoSpec)
+        'dispose-all-scenes! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn dispose-all-scenes! ()
+            let
+                invoke! $ js-cast disposeAllOpticalScenes $ Fn (-> Unit)
+              invoke!
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (-> Unit) (:features :js-ffi)
+        'find-demo $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn find-demo (demos tab)
+            foldl demos
+              assert-type None $ Option OpticalDemoSpec
+              fn (acc spec)
+                fn-type $ Fn (Option OpticalDemoSpec) OpticalDemoSpec $ -> (Option OpticalDemoSpec)
+                match acc
+                  (:some _) acc
+                  (:none)
+                    if
+                      = (:id spec) tab
+                      Some spec
+                      , None
+          :examples $ []
+          :schema $ quote $ Fn (List OpticalDemoSpec) Tag
+            -> $ Option OpticalDemoSpec
+          :tests $ [] $ %{} 'TestEntry (:name |finds-demo-by-id)
+            :code $ quote $ let
+                demos $ []
+                  optical-demo :a |DemoA |shader-a 1024 $ []
+                  mesh-demo :b |DemoB |shader-b 2048 120.0 $ []
+              assert= true $ match (find-demo demos :b)
+                (:some spec)
+                  and
+                    = (:title spec) |DemoB
+                    :has-mesh? spec
+                (:none) false
+              assert= true $ match (find-demo demos :missing)
+                (:none) true
+                (:some _) false
+        'hud-tab $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn hud-tab (id label group) (HudTabItem :id id :label label :group group)
+          :examples $ []
+          :schema $ quote $ Fn Tag String Tag (-> HudTabItem)
+        'hud-tab->js $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn hud-tab->js (item)
+            js-object
+              :id $ to-string $ :id item
+              :label $ :label item
+              :group $ to-string $ :group item
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn HudTabItem (-> JsObject) (:features :js-ffi)
+        'inject-optics-snippets $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn inject-optics-snippets (code params)
+            -> code
+              browser/replace-first "|#import optics::params" $ build-params-wgsl params
+              browser/replace-first "|#import optics::frame" wgsl-optics-frame
+              browser/replace-first "|#import optics::math" wgsl-optics-math
+              browser/replace-first "|#import optics::sdf" wgsl-optics-sdf
+              browser/replace-first "|#import optics::mesh" wgsl-optics-mesh
+              inject-shader-snippets
+          :examples $ []
+          :schema $ quote $ Fn String (List ParamSpec) (-> String)
+        'mesh-demo $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn mesh-demo (id title shader particle-count mesh-scale params)
+            demo-spec id title :mesh-optics shader particle-count true mesh-scale params
+          :examples $ []
+          :schema $ quote $ Fn Tag String String Number Number (List ParamSpec) (-> OpticalDemoSpec)
+        'optical-demo $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn optical-demo (id title shader particle-count params)
+            demo-spec id title :optics shader particle-count false 135.0 params
+          :examples $ []
+          :schema $ quote $ Fn Tag String String Number (List ParamSpec) (-> OpticalDemoSpec)
+        'param-spec $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn param-spec (key label default-val min-val max-val step-val)
+            ParamSpec :key key :label label :default default-val :min min-val :max max-val :step step-val
+          :examples $ []
+          :schema $ quote $ Fn Tag String Number Number Number Number (-> ParamSpec)
+        'param-spec->js $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn param-spec->js (p)
+            js-object
+              :key $ to-string $ :key p
+              :label $ :label p
+              :default $ :default p
+              :min $ :min p
+              :max $ :max p
+              :step $ :step p
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn ParamSpec (-> JsObject) (:features :js-ffi)
+        'read-url-tab! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn read-url-tab! (fallback valid-tabs)
+            let
+                read! $ js-cast readUrlTab $ Fn String JsObject (-> String)
+                js-ids $ calcit.js/js-array & $ map valid-tabs
+                  fn (t)
+                    fn-type $ Fn Tag $ -> String
+                    to-string t
+              to-tag $ read! (to-string fallback) js-ids
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn Tag (List Tag) (-> Tag) (:features :js-ffi)
+        'start-animation! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn start-animation! ()
+            let
+                invoke! $ js-cast startAnimationLoop $ Fn (-> Unit)
+              invoke!
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (-> Unit) (:features :js-ffi)
+        'stop-animation! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn stop-animation! ()
+            let
+                invoke! $ js-cast stopAnimationLoop $ Fn (-> Unit)
+              invoke!
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (-> Unit) (:features :js-ffi)
+        'sync-showcase-hud! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn sync-showcase-hud! (tabs active-tab active-obj on-select)
+            let
+                sync! $ js-cast syncShowcaseHud $ Fn JsObject String JsValue
+                  Fn String (-> Unit) (:features :io :state)
+                  -> Unit
+                js-tabs $ calcit.js/js-array & $ map tabs hud-tab->js
+              sync! js-tabs (to-string active-tab) active-obj $ fn (tab-name)
+                fn-type $ Fn String (-> Unit) (:features :io :state)
+                on-select $ to-tag tab-name
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (List HudTabItem) Tag JsValue
+            Fn Tag (-> Unit) (:features :io :state)
+            -> Unit
+            :features :io :js-ffi :state
+        'wgsl-optics-frame $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-optics-frame (inline-shader |optics-frame)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-optics-math $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-optics-math (inline-shader |optics-math)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-optics-mesh $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-optics-mesh (inline-shader |optics-mesh)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-optics-mesh-gbuffer $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-optics-mesh-gbuffer (inline-shader |optics-mesh-gbuffer)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-optics-mipmap $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-optics-mipmap (inline-shader |optics-mipmap)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-optics-sdf $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-optics-sdf (inline-shader |optics-sdf)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-swizzle $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn wgsl-swizzle (lane)
+            if (= lane 0) |x $ if (= lane 1) |y $ if (= lane 2) |z |w
+          :examples $ []
+          :schema $ quote $ Fn Number (-> String)
+      :ns $ %{} 'NsEntry (:doc |)
+        :code $ quote $ ns lagopus.optics
+          :require
+            |../optics-host.mjs :refer $ createOpticalSceneV2 startAnimationLoop stopAnimationLoop disposeAllOpticalScenes readUrlTab syncShowcaseHud
+            lagopus.config :refer $ inline-shader
+            lagopus.browser :as browser
+            lagopus.alias :refer $ inject-shader-snippets
+            js-ffi.contract :as contract
     'lagopus.runtime $ %{} 'FileEntry
       :defs $ {}
         'enable-bloom! $ %{} 'CodeEntry (:doc |)

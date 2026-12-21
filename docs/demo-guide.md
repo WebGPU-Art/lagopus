@@ -1,0 +1,70 @@
+# Lagopus 光学粒子 Demo 清单与调试指南
+
+## 1. 开发与预览命令
+
+```bash
+cd /Users/chenyong/repo/webgpu-art/lagopus
+
+# 严格类型检查（全部 280+ 定义）
+calcit --check-only --all-defs --summary-only
+
+# 编译 Calcit 并启动 Vite 热更新预览
+yarn dev
+
+# 监听 Calcit 源码变化（另开终端）
+yarn watch
+
+# 生产构建
+yarn build
+```
+
+访问页面时可通过左下角 HUD 快捷栏、顶部 3D 按钮，或直接通过 URL 参数 `?tab=<id>` 切换场景。
+
+---
+
+## 2. 光学粒子特征 Demo
+
+| Tab ID | 名称 | 粒子数 | 核心光学与艺术机制 | Shader 文件 |
+| --- | --- | --- | --- | --- |
+| `water-scatter` | **散射水面** | 32,768 | 多层波动水面与水下粒子同源交互（触面反弹）、RGB 三通道色散折射、Fresnel 天空与粒子倒影、水面焦散光网 | [demo-water-scatter.wgsl](../shaders/demo-water-scatter.wgsl) |
+| `cyclone-sphere` | **气旋球** | 48,000 | 内外双层气旋粒子（核心 4D 涡旋 + 外层高速拉伸气旋臂）、中心色散水晶球 + 3 颗环绕选择性镜面卫星（镜中显现 4D Apollonian 光晕） | [demo-cyclone-sphere.wgsl](../shaders/demo-cyclone-sphere.wgsl) |
+| `tyndall-beams` | **丁达尔光束** | 40,000 | 克拉尼驻波微尘粒子（粒子实时感知光锥并触发 Mie 前向散射提亮）、3 束带程序化 Gobo 缝隙阴影的体积光锥 + 中心折射/遮挡八面体棱镜 | [demo-tyndall-beams.wgsl](../shaders/demo-tyndall-beams.wgsl) |
+| `prism-chamber` | **折反万象腔** | 40,000 | **最高 10 次连续折射 + 全内反射（TIR）+ 镜面反弹**：外层 14 面镜面腔包裹内部 6 颗嵌套折射晶体与发光粒子轨，支持三波长独立色散追踪与深层反弹（`bounce >= 2`）解锁分形镜像世界 | [demo-prism-chamber.wgsl](../shaders/demo-prism-chamber.wgsl) |
+| `crystal-sculpture` | **晶雕色散** | 36,000 | **双面厚度 G-Buffer 水晶折射**：支持默认程序化 `TorusKnot` 与拖拽/导入任意 `.glb`/`.gltf`/`.obj`/`.stl`/`.ply` 雕塑，呈现双界面三波长色散、Beer-Lambert 厚度色吸收、内部全反射与 4 级 HDR Mipmap 连续磨砂度调控 | [demo-crystal-sculpture.wgsl](../shaders/demo-crystal-sculpture.wgsl) |
+| `mesh-nebula` | **雕塑星云流** | 48,000 | **GPU 表面面积 CDF 粒子撒点**：48,000 颗粒子通过 16 步二分查找均匀锚定在导入/程序化雕塑表面，沿切向旋度场流淌并周期性剥离成带 Mipmap 辉光的星云，支持拖拽模型实时重吸附 | [demo-mesh-nebula.wgsl](../shaders/demo-mesh-nebula.wgsl) |
+
+---
+
+## 3. 原有经典 Demo（全部保留）
+
+`axis`、`mountains`、`city`、`cube`、`ribbon`、`necklace`、`sphere`、`plate`、`control`、`stitch`、`bubbles`、`triangles`、`image`、`kaleidoscope`。
+
+> 切换到经典静态 Demo 时，光学动画循环会自动停止以节省 GPU 功耗；切回光学 Demo 时自动恢复 60fps 驱动。
+
+---
+
+## 4. 控制方式（原样保留）
+
+* **Gamepad 手柄**：左摇杆前后/偏航、右摇杆平移、方向键俯仰/滚转、L1/R1 加速、L2/R2 缩放（详见根目录 README 中的手柄图）。
+* **触控 / 鼠标**：支持原 `@triadica/touch-control` 虚拟摇杆与 3D 按钮点击。
+
+---
+
+## 5. 视频录制与压制导出
+
+框架同时提供**浏览器直出录制**与 **Node.js + FFmpeg 高画质二次压制**两种方案：
+
+### 5.1 浏览器直接录制与截图（推荐日常使用）
+* 在任意光学 Demo 右上角「参数调控」面板底部，直接点击 **「开始录制」**（自动按浏览器支持优先选择 `MP4 (H.264)` 或 `WebM (VP9)`，默认 `60fps`、`16 Mbps` 高码率），录制结束后点击 **「停止并下载」** 即可自动保存视频文件；点击 **「截图 PNG」** 可即时导出一帧高清 PNG。
+* 控制台 / 自动化脚本也可直接调用全局钩子 `window.__lagopusRecorder.start({ fps: 60, bitrateMbps: 20, prefix: "my-art" })`、`stop()` 与 `snapshot()`。
+
+### 5.2 Node.js + FFmpeg 高画质压制（适合发布/转码/导出 GIF）
+若浏览器导出为 `.webm`，或需要针对社交媒体压制成兼容性最佳的 `H.264 yuv420p + faststart` MP4 或高画质调色板 GIF，可直接使用内置脚本：
+
+```bash
+# 压制为高画质 H.264 MP4 (默认 60fps, CRF 16)
+node scripts/encode-video.mjs ~/Downloads/lagopus-prism-chamber-*.webm
+
+# 指定分辨率与码率质量，并同时导出高画质 2-Pass GIF
+node scripts/encode-video.mjs ~/Downloads/lagopus-prism-chamber-*.webm out.mp4 --crf 15 --scale 1920:-2 --gif
+```
