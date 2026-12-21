@@ -22,6 +22,7 @@
         'AttrSourceValue $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defunion AttrSourceValue String Tag Number Bool
           :examples $ []
+          :schema $ quote UnionDef
         'AttributeLayout $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defstruct AttributeLayout (:format String)
             :source $ Map Tag AttrSourceValue
@@ -62,6 +63,7 @@
             List OptionValue
             Map Tag OptionValue
           :examples $ []
+          :schema $ quote UnionDef
         'VertexAttribute $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defunion VertexAttribute Number quaternion.vector/V3 (List Number)
           :examples $ []
@@ -1407,6 +1409,7 @@
         'MarkedPolylineChunk $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defunion MarkedPolylineChunk AxisStrokePoint PolylineBreak (List MarkedPolylineChunk)
           :examples $ []
+          :schema $ quote UnionDef
         'MarkedPolylineInput $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defunion MarkedPolylineInput PolylineBreak (Tuple quaternion.vector/V3 Number Number)
           :examples $ []
@@ -1419,6 +1422,7 @@
             List MarkedPolylineOptionValue
             Map Tag MarkedPolylineOptionValue
           :examples $ []
+          :schema $ quote UnionDef
         'MarkedPolylinePrevious $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defstruct MarkedPolylinePrevious (:position quaternion.vector/V3)
             :older $ Option quaternion.vector/V3
@@ -1441,6 +1445,7 @@
         'PolylineChunk $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defunion PolylineChunk PolylinePoint PolylineBreak (List PolylineChunk)
           :examples $ []
+          :schema $ quote UnionDef
         'PolylineInput $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defunion PolylineInput PolylineBreak (Tuple quaternion.vector/V3 Number)
           :examples $ []
@@ -1453,6 +1458,7 @@
             List PolylineOptionValue
             Map Tag PolylineOptionValue
           :examples $ []
+          :schema $ quote UnionDef
         'PolylinePoint $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defenum PolylinePoint (:vertex quaternion.vector/V3 Number)
           :examples $ []
@@ -2227,7 +2233,7 @@
               mesh-demo :mesh-nebula "|雕塑星云流" wgsl-mesh-nebula 48000 140.0 $ [] (param-spec :disperse "|飘散度" 0.85 0.0 2.0 0.05) (param-spec :adhesion "|吸附力" 2.2 0.4 5.0 0.1) (param-spec :bloom "|星云辉光" 1.15 0.0 2.5 0.05) (param-spec :speed "|流速" 1.0 0.0 2.5 0.05)
               dsl-demo :dsl-kaleido-prism "|算子万花筒" 40000 $ recipe :kaleido-fold :apollonian-attract :dual-refract :prism-fire
               optical-demo :ribbon-prism "|立体光丝" wgsl-ribbon-prism 49152 $ [] (param-spec :ribbon_width "|丝带宽度" 1.15 0.3 2.8 0.05) (param-spec :turbulence "|湍流" 1.0 0.0 2.5 0.05) (param-spec :ior "|折射率" 1.48 1.05 2.2 0.02) (param-spec :dispersion "|色散" 1.35 0.0 2.8 0.05) (param-spec :speed "|流速" 1.0 0.0 2.5 0.05)
-              optical-demo :lorenz-attractor "|洛伦兹吸引子" wgsl-lorenz-attractor 49152 $ [] (param-spec :sigma |Sigma 10.0 4.0 20.0 0.2) (param-spec :rho |Rho 28.0 14.0 42.0 0.5) (param-spec :beta |Beta 2.67 1.0 6.0 0.05) (param-spec :ribbon_width "|丝带宽度" 0.62 0.2 2.5 0.05) (param-spec :speed "|流速" 0.55 0.0 2.0 0.05)
+              optical-demo :lorenz-attractor "|洛伦兹吸引子" wgsl-lorenz-attractor 131072 $ [] (param-spec :sigma |Sigma 10.0 4.0 20.0 0.2) (param-spec :rho |Rho 28.0 14.0 42.0 0.5) (param-spec :beta |Beta 2.67 1.0 6.0 0.05) (param-spec :ribbon_width "|丝带宽度" 1.05 0.2 2.5 0.05) (param-spec :speed "|流速" 0.28 0.0 2.0 0.05)
               optical-demo :fractal-zoom "|无限分形" wgsl-fractal-zoom 16384 $ [] (param-spec :fractal_type "|分形类型" 0.0 0.0 3.0 1.0) (param-spec :zoom_depth "|缩放深度" 0.0 -2.0 120.0 0.05) (param-spec :auto_dive "|自动深潜" 0.18 -1.0 1.0 0.02) (param-spec :fold_morph "|折叠形变" 0.25 0.0 1.0 0.02) (param-spec :reflectivity "|镜面反射" 0.55 0.0 1.0 0.05) (param-spec :color_shift "|色谱偏移" 0.12 0.0 1.0 0.02)
           :examples $ []
           :schema $ quote $ List OpticalDemoSpec
@@ -2288,6 +2294,7 @@
             List PlateOptionValue
             Map Tag PlateOptionValue
           :examples $ []
+          :schema $ quote UnionDef
         'calc-ratio $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn calc-ratio (p)
             let
@@ -3044,10 +3051,10 @@
                 fn (node _coord)
                   fn-type $ Fn JsValue (List Number) (-> Unit) (:features :js-ffi :state)
                   let
-                      reg-val $ js-prop node |hitRegion
+                      reg-val $ raw-prop node |hitRegion
                     if (js-nullish? reg-val) &unit $ let
                         reg $ js-cast reg-val HitRegionHost
-                        cb-val $ js-prop (js-value:from reg-val) |onHit
+                        cb-val $ raw-prop (js-value:from reg-val) |onHit
                       if (js-nullish? cb-val) &unit $ let
                           pos-list $ decode-map-as
                             calcit.js/to-calcit-data $ reg :position
@@ -3095,10 +3102,10 @@
                 fn (node coord)
                   fn-type $ Fn JsValue (List Number) (-> Unit) (:features :js-ffi :state)
                   let
-                      reg-val $ js-prop node |hitRegion
+                      reg-val $ raw-prop node |hitRegion
                     if (js-nullish? reg-val) &unit $ let
                         reg $ js-cast reg-val HitRegionHost
-                        cb-val $ js-prop (js-value:from reg-val) |onMousedown
+                        cb-val $ raw-prop (js-value:from reg-val) |onMousedown
                       if (js-nullish? cb-val) &unit $ let
                           pos-list $ decode-map-as
                             calcit.js/to-calcit-data $ reg :position
@@ -3143,9 +3150,9 @@
                     let
                         node-val $ load-tree-node (state/get-lagopus-tree) p
                       if (js-nullish? node-val) &unit $ let
-                          reg-val $ js-prop (js-value:from node-val) |hitRegion
+                          reg-val $ raw-prop (js-value:from node-val) |hitRegion
                         if (js-nullish? reg-val) &unit $ let
-                            cb-val $ js-prop (js-value:from reg-val) |onMousemove
+                            cb-val $ raw-prop (js-value:from reg-val) |onMousemove
                           if (js-nullish? cb-val) &unit $ let
                               cb! $ js-cast cb-val $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
                             cb! event $ state/get-proxied-dispatch
@@ -3166,9 +3173,9 @@
                     let
                         node-val $ load-tree-node (state/get-lagopus-tree) p
                       if (js-nullish? node-val) &unit $ let
-                          reg-val $ js-prop (js-value:from node-val) |hitRegion
+                          reg-val $ raw-prop (js-value:from node-val) |hitRegion
                         if (js-nullish? reg-val) &unit $ let
-                            cb-val $ js-prop (js-value:from reg-val) |onMouseup
+                            cb-val $ raw-prop (js-value:from reg-val) |onMouseup
                           if (js-nullish? cb-val) &unit $ let
                               cb! $ js-cast cb-val $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
                             cb! event $ state/get-proxied-dispatch
@@ -3191,7 +3198,7 @@
                 = (count path) 0
               , tree $ let
                   node $ js-cast tree HitTreeNode
-                  children-val $ js-prop tree |children
+                  children-val $ raw-prop tree |children
                 if
                   or
                     not= (node :type) |group
@@ -3240,9 +3247,9 @@
                 if
                   = (node :type) |group
                   let
-                      children-val $ js-prop tree |children
+                      children-val $ raw-prop tree |children
                     if (js-nullish? children-val) &unit $ let
-                        n $ js-arr-len $ js-value:from children-val
+                        n $ raw-arr-len $ js-value:from children-val
                       loop
                           idx 0
                         if (< idx n)
@@ -3264,7 +3271,7 @@
         :code $ quote $ ns lagopus.core.events
           :require (lagopus.core.state :as state) (lagopus.core.perspective :as persp) (lagopus.core.gpu :as core-gpu) (js-ffi.contract :as contract) (js-ffi.shared :as js-shared)
             webgpu-ffi.types :refer $ WindowHost
-            webgpu-ffi.interop :refer $ js-arr-len js-prop
+            lagopus.core.gpu :refer $ raw-arr-len raw-prop
     'lagopus.core.gpu $ %{} 'FileEntry
       :defs $ {}
         'AttrHost $ %{} 'CodeEntry (:doc |)
@@ -3278,7 +3285,7 @@
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
         'ComputeStateHost $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ deftrait ComputeStateHost (:pipeline JsObject) (:c-bg0 JsObject) (:c-bg1 JsObject) (:r-bg0 JsObject) (:r-bg1 JsObject) (:count Number)
+          :code $ quote $ deftrait ComputeStateHost (:pipeline 'webgpu-ffi.types/GpuComputePipeline) (:c-bg0 'webgpu-ffi.types/GpuBindGroup) (:c-bg1 'webgpu-ffi.types/GpuBindGroup) (:r-bg0 'webgpu-ffi.types/GpuBindGroup) (:r-bg1 'webgpu-ffi.types/GpuBindGroup) (:count Number)
           :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
@@ -3309,14 +3316,14 @@
               if
                 = (node :type) |object
                 let
-                    render-val $ js-prop el |renderer
+                    render-val $ raw-prop el |renderer
                   if (js-nullish? render-val) &unit $ let
-                      render! $ js-cast render-val $ Fn Number JsObject (-> Unit) (:features :js-ffi)
+                      render! $ js-cast render-val $ Fn Number GpuCommandEncoder (-> Unit) (:features :js-ffi)
                     render! loop-times command-encoder
                 let
-                    children-val $ js-prop el |children
+                    children-val $ raw-prop el |children
                   if (js-nullish? children-val) &unit $ let
-                      n $ js-arr-len $ js-value:from children-val
+                      n $ raw-arr-len $ js-value:from children-val
                     loop
                         idx 0
                       if (< idx n)
@@ -3326,69 +3333,60 @@
                         , &unit
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
-          :schema $ quote $ Fn Number JsObject JsValue (-> Unit) (:features :js-ffi :state)
+          :schema $ quote $ Fn Number GpuCommandEncoder JsValue (-> Unit) (:features :js-ffi :state)
         'clear-canvas! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn clear-canvas! (command-encoder)
             let
                 ctx $ js-cast (state/get-context) GpuCanvasContext
-                tex $ js-cast (ctx .get-current-texture) GpuTexture
+                tex $ ctx .get-current-texture
                 view $ tex .create-view
                 clear-val $ state/get-clear-color
                 clear-color $ if (js-nullish? clear-val)
                   js-value:from $ js-object (:r 0) (:g 0) (:b 0) (:a 1)
                   , clear-val
-                enc $ js-cast command-encoder GpuCommandEncoder
-                pass $ js-cast
-                  enc .begin-render-pass $ js-object $ :colorAttachments
-                    calcit.js/js-array $ js-object (:view view) (:clearValue clear-color) (:loadOp |clear) (:storeOp |store)
-                  , GpuRenderPassEncoder
+                pass $ command-encoder .begin-render-pass $ js-object
+                  :colorAttachments $ calcit.js/js-array $ js-object (:view view) (:clearValue clear-color) (:loadOp |clear) (:storeOp |store)
               pass .end
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
-          :schema $ quote $ Fn JsObject (-> Unit) (:features :js-ffi :state)
+          :schema $ quote $ Fn GpuCommandEncoder (-> Unit) (:features :js-ffi :state)
         'create-gpu-buffer $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn create-gpu-buffer (arr usage label is-u32?)
             let
                 dev $ js-cast (state/get-device) GpuDevice
                 ta $ js-cast arr TypedArrayHost
-                raw-bytes $ ta :byte-length
-                rem4 $ - raw-bytes $ *
-                  floor $ / raw-bytes 4
-                  , 4
-                aligned $ if (= rem4 0) raw-bytes $ + raw-bytes (- 4 rem4)
-                byte-size $ if (< aligned 4) 4 aligned
-                raw-buf $ dev .create-buffer $ js-object (:label label) (:size byte-size) (:usage usage) (:mappedAtCreation true)
-                buf $ js-cast raw-buf GpuBuffer
+                byte-size $ align-byte-size $ ta :byte-length
+                buf $ dev .create-buffer $ js-object (:label label) (:size byte-size) (:usage usage) (:mappedAtCreation true)
                 mapped $ buf .get-mapped-range
                 dst $ js-cast
                   if is-u32? (calcit.js/new js/Uint32Array mapped) (calcit.js/new js/Float32Array mapped)
                   , TypedArrayHost
               dst .set arr
               buf .unmap
-              , raw-buf
+              , buf
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
-          :schema $ quote $ Fn JsObject Number String Bool (-> JsObject) (:features :js-ffi :state)
+          :schema $ quote $ Fn JsObject Number String Bool (-> GpuBuffer) (:features :js-ffi :state)
         'create-renderer $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn create-renderer (options)
             let
                 opts $ js-cast options RendererOptionsHost
                 dev $ js-cast (state/get-device) GpuDevice
                 verts-arr $ opts :vertices
-                v-count $ js-arr-len $ js-value:from verts-arr
+                v-count $ raw-arr-len $ js-value:from verts-arr
                 v-bufs $ calcit.js/js-array
                 attrs-arr $ opts :attrs-list
-                a-count $ js-arr-len $ js-value:from attrs-arr
+                a-count $ raw-arr-len $ js-value:from attrs-arr
                 v-descs $ calcit.js/js-array
                 opts-val $ js-value:from options
-                indices-val $ js-prop opts-val |indices
+                indices-val $ raw-prop opts-val |indices
                 indices-buf $ if (js-nullish? indices-val) (js-value:from js/null)
                   js-value:from $ create-gpu-buffer (contract/expect-object |indices indices-val) 16 |index true
                 indices-count $ if (js-nullish? indices-val) 0 $ let
                     ita $ js-cast indices-val TypedArrayHost
                   ita :length
                 shader-code $ opts :shader
-                raw-label $ js-prop opts-val |label
+                raw-label $ raw-prop opts-val |label
                 label-str $ if (js-nullish? raw-label) |lagopus-object $ contract/expect-string |label raw-label
                 raw-shader-mod $ dev .create-shader-module $ js-object (:label label-str) (:code shader-code)
                 shader-mod $ js-cast raw-shader-mod GpuShaderModule
@@ -3402,7 +3400,7 @@
                         contract/expect-object |attr $ calcit.js/aget attrs-arr i
                         , AttrHost
                       is-u32? $ = (attr-host :format) |uint32
-                    js-arr-push! v-bufs $ js-value:from $ create-gpu-buffer v-arr 40 |vertex is-u32?
+                    raw-arr-push! v-bufs $ js-value:from $ create-gpu-buffer v-arr 40 |vertex is-u32?
                     recur $ inc i
                   , &unit
               loop
@@ -3414,7 +3412,7 @@
                         , AttrHost
                       fmt $ attr-host :format
                       stride $ read-format-size fmt
-                    js-arr-push! v-descs $ js-value:from $ js-object
+                    raw-arr-push! v-descs $ js-value:from $ js-object
                       :attributes $ calcit.js/js-array $ js-object (:shaderLocation i) (:offset 0) (:format fmt)
                       :arrayStride stride
                       :stepMode |vertex
@@ -3423,12 +3421,12 @@
               comp-info .then $ fn (info)
                 fn-type $ Fn JsValue (-> Unit) (:features :js-ffi)
                 let
-                    handler-val $ js-prop (js-value:from js/globalThis) |__lagopusHandleCompilationInfo
+                    handler-val $ raw-prop (js-value:from js/globalThis) |__lagopusHandleCompilationInfo
                   if (js-nullish? handler-val) &unit $ let
                       h! $ js-cast handler-val $ Fn JsValue String (-> Unit) (:features :js-ffi)
                     h! info shader-code
               js-object (:type |object)
-                :hitRegion $ js-prop opts-val |hitRegion
+                :hitRegion $ raw-prop opts-val |hitRegion
                 :renderer $ make-painter $ js-object
                   :topology $ opts :topology
                   :shaderModule raw-shader-mod
@@ -3437,10 +3435,10 @@
                   :verticesLength $ opts :vertices-length
                   :indices indices-buf
                   :indicesCount indices-count
-                  :getParams $ js-prop opts-val |getParams
-                  :textures $ js-prop opts-val |textures
+                  :getParams $ raw-prop opts-val |getParams
+                  :textures $ raw-prop opts-val |textures
                   :label label-str
-                  :computeOptions $ js-prop opts-val |computeOptions
+                  :computeOptions $ raw-prop opts-val |computeOptions
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsObject (-> JsObject) (:features :js-ffi :state)
@@ -3455,14 +3453,14 @@
                   :size $ js-object (:width w) (:height h)
                   :format |rgba8unorm
                   :usage 22
-                q $ js-cast (dev :queue) GpuQueue
+                q $ dev :queue
               q .copy-external-image-to-texture source
                 js-object $ :texture tex
                 js-object (:width w) (:height h)
               , tex
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
-          :schema $ quote $ Fn JsObject JsObject (-> JsObject) (:features :js-ffi)
+          :schema $ quote $ Fn JsObject JsObject (-> GpuTexture) (:features :js-ffi)
         'enable-bloom! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn enable-bloom! () (state/set-bloom-enabled! true)
           :examples $ []
@@ -3555,7 +3553,7 @@
           :code $ quote $ defn make-aligned-params-f32 (params-val)
             if (js-nullish? params-val) (calcit.js/new js/Float32Array 4)
               let
-                  len $ js-arr-len params-val
+                  len $ raw-arr-len params-val
                   rem4 $ - len $ *
                     floor $ / len 4
                     , 4
@@ -3601,7 +3599,7 @@
                 get-params-val $ pinfo :get-params
                 textures-val $ pinfo :textures
                 has-textures? $ if (js-nullish? textures-val) false $ >
-                  js-arr-len $ js-value:from textures-val
+                  raw-arr-len $ js-value:from textures-val
                   , 0
                 compute-val $ pinfo :compute-options
                 has-compute? $ not $ js-nullish? compute-val
@@ -3614,14 +3612,14 @@
                       :buffer $ js-object $ :type |uniform
                 tex-layout $ if has-textures?
                   let
-                      t-n $ js-arr-len $ js-value:from textures-val
+                      t-n $ raw-arr-len $ js-value:from textures-val
                       entries $ calcit.js/js-array $ js-object (:binding 0) (:visibility 2)
                         :sampler $ js-object
                     loop
                         i 0
                       if (< i t-n)
                         do
-                          js-arr-push! entries $ js-value:from $ js-object
+                          raw-arr-push! entries $ js-value:from $ js-object
                             :binding $ + i 1
                             :visibility 2
                             :texture $ js-object
@@ -3633,7 +3631,7 @@
                   js-value:from js/null
                 tex-bg $ if has-textures?
                   let
-                      t-n $ js-arr-len $ js-value:from textures-val
+                      t-n $ raw-arr-len $ js-value:from textures-val
                       sampler $ dev .create-sampler $ js-object (:magFilter |linear) (:minFilter |linear)
                       entries $ calcit.js/js-array $ js-object (:binding 0) (:resource sampler)
                     loop
@@ -3643,7 +3641,7 @@
                             tex-host $ js-cast
                               contract/expect-object |tex $ calcit.js/aget textures-val i
                               , GpuTexture
-                          js-arr-push! entries $ js-value:from $ js-object
+                          raw-arr-push! entries $ js-value:from $ js-object
                             :binding $ + i 1
                             :resource $ tex-host .create-view
                           recur $ inc i
@@ -3723,9 +3721,9 @@
                   :label $ str label-str |@u
                   :size 80
                   :usage 72
-              if has-textures? (js-arr-push! pipe-layouts tex-layout) &unit
+              if has-textures? (raw-arr-push! pipe-layouts tex-layout) &unit
               if has-compute?
-                js-arr-push! pipe-layouts $ js-value:from render-p-layout
+                raw-arr-push! pipe-layouts $ js-value:from render-p-layout
                 , &unit
               let
                   render-pipe $ dev .create-render-pipeline $ js-object
@@ -3736,9 +3734,9 @@
                       :targets $ calcit.js/js-array $ js-object (:format fmt) (:blend blend-state)
                     :primitive $ js-object (:topology topology) (:stripIndexFormat strip-fmt)
                     :depthStencil $ js-object (:depthWriteEnabled true) (:depthCompare |less) (:format |depth24plus-stencil8)
-                  queue $ js-cast (dev :queue) GpuQueue
+                  queue $ dev :queue
                 fn (loop-times command-encoder)
-                  fn-type $ Fn Number JsObject (-> Unit) (:features :js-ffi :state)
+                  fn-type $ Fn Number GpuCommandEncoder (-> Unit) (:features :js-ffi :state)
                   let
                       look-at $ persp/new-lookat-point
                       look-dist $ persp/v-length look-at
@@ -3771,7 +3769,7 @@
                     calcit.js/aset uniform-f32 17 $ persp/v-at v-pos 1
                     calcit.js/aset uniform-f32 18 $ persp/v-at v-pos 2
                     calcit.js/aset uniform-f32 19 0
-                    queue .write-buffer uniform-buf 0 uniform-f32
+                    queue .write-buffer uniform-buf 0 $ js-cast uniform-f32 Float32ArrayHost
                     let
                         raw-params $ if (js-nullish? get-params-val) (js-value:from js/null)
                           let
@@ -3829,7 +3827,7 @@
                           r-pass .set-pipeline render-pipe
                           r-pass .set-bind-group 0 r-u-bg
                           if has-textures?
-                            r-pass .set-bind-group 1 $ contract/expect-object |tbg tex-bg
+                            r-pass .set-bind-group 1 $ js-cast tex-bg GpuBindGroup
                             , &unit
                           if has-compute?
                             let
@@ -3838,25 +3836,25 @@
                               r-pass .set-bind-group 1 r-bg
                             , &unit
                           let
-                              vb-n $ js-arr-len $ js-value:from v-bufs
+                              vb-n $ raw-arr-len $ js-value:from v-bufs
                             loop
                                 vi 0
                               if (< vi vb-n)
                                 do
-                                  r-pass .set-vertex-buffer vi $ contract/expect-object |vb $ calcit.js/aget v-bufs vi
+                                  r-pass .set-vertex-buffer vi $ js-cast (calcit.js/aget v-bufs vi) GpuBuffer
                                   recur $ inc vi
                                 , &unit
                           if
                             not $ js-nullish? indices-val
                             do
-                              r-pass .set-index-buffer (contract/expect-object |ib indices-val) |uint32
+                              r-pass .set-index-buffer (js-cast indices-val GpuBuffer) |uint32
                               r-pass .draw-indexed indices-count
                             r-pass .draw v-len
                           r-pass .end
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsObject
-            -> $ Fn Number JsObject (-> Unit) (:features :js-ffi :state)
+            -> $ Fn Number GpuCommandEncoder (-> Unit) (:features :js-ffi :state)
             :features :js-ffi :state
         'new-buffer-format-array $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn new-buffer-format-array (fmt data)
@@ -3886,17 +3884,37 @@
                 dev-val $ state/get-device
               if (js-nullish? dev-val) &unit $ let
                   dev $ js-cast dev-val GpuDevice
-                  enc-obj $ dev .create-command-encoder $ js-object (:label "|lagopus shared")
-                  enc $ js-cast enc-obj GpuCommandEncoder
+                  enc $ dev .create-command-encoder $ js-object (:label "|lagopus shared")
                   cnt $ state/next-paint-counter!
-                  queue $ js-cast (dev :queue) GpuQueue
+                  queue $ dev :queue
                 state/set-buffer-need-clear! true
-                call-tree-renderers! cnt enc-obj $ state/get-lagopus-tree
-                if (state/get-buffer-need-clear) (clear-canvas! enc-obj) &unit
+                call-tree-renderers! cnt enc $ state/get-lagopus-tree
+                if (state/get-buffer-need-clear) (clear-canvas! enc) &unit
                 queue .submit $ calcit.js/js-array $ enc .finish
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> Unit) (:features :js-ffi :state)
+        'raw-arr-len $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn raw-arr-len (arr)
+            contract/expect-number |array.length $ raw-prop arr |length
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsValue (-> Number) (:features :js-ffi)
+        'raw-arr-push! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn raw-arr-push! (arr val)
+            let
+                n $ raw-arr-len $ js-value:from arr
+              calcit.js/aset arr n val
+              , &unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
+        'raw-prop $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn raw-prop (obj key)
+            js-value:from $ calcit.js/js-get obj key
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsValue String (-> JsValue) (:features :js-ffi)
         'render-lagopus-tree! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn render-lagopus-tree! (tree dispatch) (state/set-proxied-dispatch! dispatch)
             state/set-lagopus-tree! $ js-value:from tree
@@ -3931,9 +3949,8 @@
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns lagopus.core.gpu
           :require (lagopus.core.state :as state) (lagopus.core.perspective :as persp) (js-ffi.contract :as contract) (js-ffi.shared :as js-shared)
-            webgpu-ffi.types :refer $ CanvasElement CanvasStyle DocumentHost GpuAdapter GpuApi GpuBuffer GpuCanvasContext GpuCommandEncoder GpuComputePassEncoder GpuDevice GpuQueue GpuRenderPassEncoder GpuShaderModule GpuTexture NavigatorHost PromiseHost TypedArrayHost WindowHost
+            webgpu-ffi.types :refer $ CanvasElement CanvasStyle DocumentHost Float32ArrayHost GpuAdapter GpuApi GpuBindGroup GpuBuffer GpuCanvasContext GpuCommandEncoder GpuComputePassEncoder GpuComputePipeline GpuDevice GpuQueue GpuRenderPassEncoder GpuShaderModule GpuTexture NavigatorHost PromiseHost TypedArrayHost WindowHost
             webgpu-ffi.constants :refer $ align-byte-size read-format-size
-            webgpu-ffi.interop :refer $ js-arr-len js-arr-push! js-prop
     'lagopus.core.perspective $ %{} 'FileEntry
       :defs $ {}
         '*viewer-forward $ %{} 'CodeEntry (:doc |)
@@ -4465,11 +4482,11 @@
           :code $ quote $ defn comp-button (props on-click)
             let
                 pv $ js-value:from props
-                pos-js $ js-prop pv |position
+                pos-js $ raw-prop pv |position
                 pos-list $ decode-map-as (calcit.js/to-calcit-data pos-js) (List Number)
-                size-val $ js-prop pv |size
+                size-val $ raw-prop pv |size
                 size $ if (js-nullish? size-val) 20 $ contract/expect-number |size size-val
-                color-val $ js-prop pv |color
+                color-val $ raw-prop pv |color
                 color-list $ if (js-nullish? color-val) ([] 0.6 1 0.56 1)
                   decode-map-as (calcit.js/to-calcit-data color-val) (List Number)
                 cb! $ js-cast on-click $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
@@ -4485,13 +4502,13 @@
           :code $ quote $ defn comp-drag-point (props on-move)
             let
                 pv $ js-value:from props
-                pos-js $ js-prop pv |position
+                pos-js $ raw-prop pv |position
                 pos-list $ decode-map-as (calcit.js/to-calcit-data pos-js) (List Number)
-                size-val $ js-prop pv |size
+                size-val $ raw-prop pv |size
                 size $ if (js-nullish? size-val) 20 $ contract/expect-number |size size-val
-                ign-val $ js-prop pv |ignoreMoving
+                ign-val $ raw-prop pv |ignoreMoving
                 ignore-moving? $ if (js-nullish? ign-val) false $ contract/expect-bool |ignoreMoving ign-val
-                color-val $ js-prop pv |color
+                color-val $ raw-prop pv |color
                 color-list $ if (js-nullish? color-val) ([] 0.6 1 0.56 1)
                   decode-map-as (calcit.js/to-calcit-data color-val) (List Number)
                 cb! $ js-cast on-move $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
@@ -4542,11 +4559,11 @@
           :code $ quote $ defn comp-flat-button (props on-click)
             let
                 pv $ js-value:from props
-                pos-js $ js-prop pv |position
+                pos-js $ raw-prop pv |position
                 pos-list $ decode-map-as (calcit.js/to-calcit-data pos-js) (List Number)
-                size-val $ js-prop pv |size
+                size-val $ raw-prop pv |size
                 size $ if (js-nullish? size-val) 20 $ contract/expect-number |size size-val
-                color-val $ js-prop pv |color
+                color-val $ raw-prop pv |color
                 color-list $ if (js-nullish? color-val) ([] 0.6 1 0.56 1)
                   decode-map-as (calcit.js/to-calcit-data color-val) (List Number)
                 cb! $ js-cast on-click $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
@@ -4599,11 +4616,11 @@
           :code $ quote $ defn comp-slider (props on-move)
             let
                 pv $ js-value:from props
-                pos-js $ js-prop pv |position
+                pos-js $ raw-prop pv |position
                 pos-list $ decode-map-as (calcit.js/to-calcit-data pos-js) (List Number)
-                size-val $ js-prop pv |size
+                size-val $ raw-prop pv |size
                 size $ if (js-nullish? size-val) 20 $ contract/expect-number |size size-val
-                color-val $ js-prop pv |color
+                color-val $ raw-prop pv |color
                 color-list $ if (js-nullish? color-val) ([] 0.6 1 0.56 1)
                   decode-map-as (calcit.js/to-calcit-data color-val) (List Number)
                 cb! $ js-cast on-move $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
@@ -4653,7 +4670,7 @@
             lagopus.config :refer $ inline-shader
             js-ffi.contract :as contract
             webgpu-ffi.types :refer $ WindowHost
-            webgpu-ffi.interop :refer $ js-prop
+            lagopus.core.gpu :refer $ raw-prop
     'lagopus.cursor $ %{} 'FileEntry
       :defs $ {}
         '>> $ %{} 'CodeEntry (:doc |)
@@ -4676,6 +4693,7 @@
         'StateValue $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defunion StateValue Bool Number String Tag quaternion.vector/V3 quaternion.complex/Complex (List StateValue) (Map Tag StateValue)
           :examples $ []
+          :schema $ quote UnionDef
         'assoc-state-path $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn assoc-state-path (states path new-state)
             match (destruct-list path)

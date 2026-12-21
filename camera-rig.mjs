@@ -22,6 +22,7 @@ let keyframes = [];
 let autopilotEnabled = false;
 let autopilotPhase = 0;
 let autopilotSpeed = 0.08;
+let autopilotMode = "manual"; // "manual" | "forward-glide"
 
 function vNorm(v) {
   const l = Math.hypot(v[0], v[1], v[2]) || 1;
@@ -81,6 +82,7 @@ export function isAutopilotEnabled() {
 export function setAutopilotEnabled(enabled) {
   autopilotEnabled = Boolean(enabled);
   if (autopilotEnabled && keyframes.length < 2) {
+    autopilotMode = "manual";
     // Generate a graceful 4-point cinematic orbital loop if user hasn't bookmarked yet
     const r = 560;
     keyframes = [
@@ -94,29 +96,36 @@ export function setAutopilotEnabled(enabled) {
 }
 
 /**
- * 6-keyframe cinematic multi-angle fly-through around & right through the Lorenz Attractor:
- * Front establishing -> Close saddle dive -> High top-down figure-8 -> Rear-right swoop -> Low underbelly -> Side profile
+ * 10-keyframe ultra-calm, level-horizon flight path deep INTO the colossal Lorenz Attractor
+ * (LORENZ_SCALE = 58 -> ~2,600-unit wingspan, making the viewer feel genuinely tiny inside).
+ * Wide-radius gentle turns (~118s/loop) so heading rotates imperceptibly slowly while steadily gliding forward.
  */
 export function startLorenzFlythrough() {
-  const lookAtCenter = (pos, target = [0, 0, 0]) =>
-    vNorm([target[0] - pos[0], target[1] - pos[1], target[2] - pos[2]]);
-
   keyframes = [
-    // 1. Wide front butterfly establishing view (full twin wings framed in 16:9 4K)
-    { pos: [0, 32, 490], fwd: lookAtCenter([0, 32, 490]), up: [0, 1, 0], scale: 1.02 },
-    // 2. Gentle slow glide near the luminous violet saddle bridge between the twin wings
-    { pos: [78, 26, 215], fwd: lookAtCenter([78, 26, 215], [-20, 10, -40]), up: [0.08, 0.996, 0], scale: 1.12 },
-    // 3. Elevated three-quarter top-down figure-8 view revealing layered orbital coils
-    { pos: [240, 360, -210], fwd: lookAtCenter([240, 360, -210]), up: [0, 0.42, 0.91], scale: 0.98 },
-    // 4. Slow sweeping rear-side vista across both sapphire and amber vortices
-    { pos: [-330, 110, -340], fwd: lookAtCenter([-330, 110, -340]), up: [-0.07, 0.997, 0], scale: 1.02 },
-    // 5. Calm low-angle underbelly drift looking upward through the glowing wings
-    { pos: [-190, -265, 185], fwd: lookAtCenter([-190, -265, 185]), up: [0, 0.52, -0.85], scale: 1.04 },
-    // 6. Graceful side profile banking slowly back to the front establishing shot
-    { pos: [410, -35, 240], fwd: lookAtCenter([410, -35, 240]), up: [0.05, 0.998, 0], scale: 1.02 },
+    // 1. Slow approach entering the towering outer left wing arches (already dwarfing the viewport)
+    { pos: [-380, 40, 1480], target: [-260, 80, -120], up: [0, 1, 0], scale: 1.0 },
+    // 2. Descending calmly deep into the vast left vortex canyon (ribbons towering overhead & below)
+    { pos: [-560, 130, 740], target: [-280, 100, -480], up: [-0.015, 0.9999, 0], scale: 1.0 },
+    // 3. Drifting slowly right through the colossal central saddle bridge
+    { pos: [-160, 30, 60], target: [340, 90, -420], up: [0.012, 0.9999, 0], scale: 1.0 },
+    // 4. Gliding deep inside the towering right-wing core
+    { pos: [420, 120, -280], target: [680, 70, -760], up: [0.018, 0.9998, 0], scale: 1.0 },
+    // 5. Emerging slowly out the far-right flank while the giant wing arches loom beside us
+    { pos: [980, 190, -780], target: [260, 90, -420], up: [0.015, 0.9999, 0], scale: 1.0 },
+    // 6. Very wide, ultra-slow sweeping curve behind the structure — gently glancing back
+    { pos: [780, 260, -1580], target: [-120, 60, -80], up: [0.01, 0.9999, 0], scale: 1.0 },
+    // 7. Distant rear cathedral vista showing the sheer monumental scale of both wings
+    { pos: [-260, 240, -1680], target: [40, 60, 160], up: [0, 1, 0], scale: 1.0 },
+    // 8. Slowly curving back toward the upper-left canyon
+    { pos: [-1020, 180, -980], target: [-300, 70, 340], up: [-0.015, 0.9999, 0], scale: 1.0 },
+    // 9. Cruising calmly along the towering outer arches on the return leg
+    { pos: [-960, 80, 260], target: [-100, 40, 720], up: [-0.012, 0.9999, 0], scale: 1.0 },
+    // 10. Settling gently back onto the front approach corridor
+    { pos: [-680, 35, 1140], target: [-260, 60, 120], up: [-0.008, 0.9999, 0], scale: 1.0 },
   ];
+  autopilotMode = "forward-glide";
   autopilotPhase = 0;
-  autopilotSpeed = 0.5; // 6 keyframes / 0.5 = exact 12.0-second slow, meditative full-angle tour!
+  autopilotSpeed = 0.055; // 10 keyframes / 0.055 ~= 182s per full colossal tour — ultra-calm, steady drift
   autopilotEnabled = true;
   tickCameraAutopilot(0);
   return true;
@@ -139,6 +148,18 @@ export function applyCameraState(state) {
   if (typeof state.scale === "number" && state.scale > 0.05) setViewerScale(state.scale);
 }
 
+/** Sample Catmull-Rom position at an arbitrary wrapped phase */
+function sampleSplinePos(phase) {
+  const n = keyframes.length;
+  const wrapped = ((phase % n) + n) % n;
+  const i1 = Math.floor(wrapped) % n;
+  const t = wrapped - Math.floor(wrapped);
+  const i0 = (i1 - 1 + n) % n;
+  const i2 = (i1 + 1) % n;
+  const i3 = (i1 + 2) % n;
+  return catmullRomVec3(keyframes[i0].pos, keyframes[i1].pos, keyframes[i2].pos, keyframes[i3].pos, t);
+}
+
 /** Advance Catmull-Rom spline camera by dtSec when autopilot is active */
 export function tickCameraAutopilot(dtSec) {
   if (!autopilotEnabled || keyframes.length < 2) return;
@@ -152,9 +173,26 @@ export function tickCameraAutopilot(dtSec) {
 
   const k0 = keyframes[i0], k1 = keyframes[i1], k2 = keyframes[i2], k3 = keyframes[i3];
   const pos = catmullRomVec3(k0.pos, k1.pos, k2.pos, k3.pos, t);
-  const fwd = vNorm(catmullRomVec3(k0.fwd, k1.fwd, k2.fwd, k3.fwd, t));
+
+  let fwd;
+  if (autopilotMode === "forward-glide" && k1.target) {
+    // Blend natural forward flight tangent (55%) with gentle gaze toward upcoming glowing attractor core (45%)
+    // so the camera glides forward smoothly and turns naturally without dizzying swings
+    const aheadPos = sampleSplinePos(autopilotPhase + 0.06);
+    const tangent = vNorm([aheadPos[0] - pos[0], aheadPos[1] - pos[1], aheadPos[2] - pos[2]]);
+    const target = catmullRomVec3(k0.target, k1.target, k2.target, k3.target, t);
+    const toTarget = vNorm([target[0] - pos[0], target[1] - pos[1], target[2] - pos[2]]);
+    fwd = vNorm([
+      tangent[0] * 0.55 + toTarget[0] * 0.45,
+      tangent[1] * 0.55 + toTarget[1] * 0.45,
+      tangent[2] * 0.55 + toTarget[2] * 0.45,
+    ]);
+  } else {
+    fwd = vNorm(catmullRomVec3(k0.fwd, k1.fwd, k2.fwd, k3.fwd, t));
+  }
+
   const rawUp = vNorm(catmullRomVec3(k0.up, k1.up, k2.up, k3.up, t));
-  // Re-orthogonalize upward vector against forward
+  // Re-orthogonalize upward vector against forward, keeping horizon steady
   const right = vNorm(vCross(fwd, rawUp));
   const up = vNorm(vCross(right, fwd));
   const scale = Math.max(0.2, catmullRom(k0.scale, k1.scale, k2.scale, k3.scale, t));

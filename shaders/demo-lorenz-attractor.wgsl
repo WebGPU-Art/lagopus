@@ -1,6 +1,7 @@
-// Demo 9: 3D Lorenz Strange Attractor Ribbons + Volumetric Core Glow (洛伦兹吸引子)
-// 2,048 continuous 3D ribbons x 24 segments = 49,152 GPU-simulated Lorenz ODE nodes (RK2 midpoint)
-// Tuned for 4K UHD (3840x2160) fine chromatic filament detail, deep rich palette, and slow contemplative motion!
+// Demo 9: Colossal 3D Lorenz Strange Attractor — 100% Opaque, Smooth Constant-Length Curved Strips
+// 16,384 smooth curved strips x 8 joints (7 seamless segments) = 131,072 GPU-evaluated nodes.
+// Constant arc-length integration guarantees strips stay long & gracefully curved even at slow/zero speed;
+// shared per-joint analytical tangents & uniform strip width eliminate triangular darts and angular kinks.
 
 #import optics::frame
 #import optics::params
@@ -8,13 +9,14 @@
 #import optics::sdf
 #import optics::volume
 
-const SEGMENTS: u32 = 24u;
-const LORENZ_SCALE: f32 = 6.8;
+const SEGMENTS: u32 = 8u;          // 8 joints = 7 seamlessly stitched curved segments per strip
+const SEG_ARC_WORLD: f32 = 22.0;   // fixed 22 world-units per segment -> ~154-unit smooth curved strip!
+const LORENZ_SCALE: f32 = 58.0;
 const LORENZ_Z_OFFSET: f32 = 25.0;
 
 struct Particle {
-  pos: vec4f, // xyz: world pos, w: ribbon phase
-  vel: vec4f, // xyz: velocity, w: ribbon width
+  pos: vec4f, // xyz: world joint pos, w: ribbon identity phase [0, 1)
+  vel: vec4f, // xyz: unit world tangent at joint, w: uniform strip half-width
 };
 
 @group(1) @binding(0) var<storage, read> particles_in: array<Particle>;
@@ -31,7 +33,6 @@ fn lorenz_deriv(l: vec3f, sigma: f32, rho: f32, beta: f32) -> vec3f {
 }
 
 fn lorenz_to_world(l: vec3f) -> vec3f {
-  // Orient the twin butterfly wings upright in XY with depth in Z
   return vec3f(l.x, l.z - LORENZ_Z_OFFSET, l.y) * LORENZ_SCALE;
 }
 
@@ -40,8 +41,58 @@ fn world_to_lorenz(w: vec3f) -> vec3f {
   return vec3f(u.x, u.z, u.y + LORENZ_Z_OFFSET);
 }
 
+fn lorenz_world_tangent(l: vec3f, sigma: f32, rho: f32, beta: f32) -> vec3f {
+  let d = lorenz_deriv(l, sigma, rho, beta);
+  let wv = vec3f(d.x, d.z, d.y);
+  let len = length(wv);
+  return select(vec3f(0.0, 1.0, 0.0), wv / len, len > 1e-5);
+}
+
+// Step backward along the exact Lorenz streamline by a FIXED world arc-length `arc_world` (RK2 midpoint),
+// so every strip has a uniform, speed-independent, gracefully curved 7-segment body!
+fn march_streamline_back(l_start: vec3f, steps: u32, arc_world: f32, sigma: f32, rho: f32, beta: f32) -> vec3f {
+  var l = l_start;
+  let ds_lorenz = arc_world / LORENZ_SCALE;
+  for (var s = 0u; s < steps; s++) {
+    let d1 = lorenz_deriv(l, sigma, rho, beta);
+    let n1 = d1 / max(length(d1), 1e-4);
+    let mid = l - n1 * (ds_lorenz * 0.5);
+    let d2 = lorenz_deriv(mid, sigma, rho, beta);
+    let n2 = d2 / max(length(d2), 1e-4);
+    l -= n2 * ds_lorenz;
+  }
+  return l;
+}
+
+// Persistent per-strip jewel-tone color identity (restrained richness, zero white blowout):
+// Each strip holds ONE solid color along its body while neighboring strips carry contrasting hues.
+fn ribbon_signature_color(phase: f32) -> vec3f {
+  let h0 = hash11(phase * 193.713 + 0.17);
+  let h1 = hash11(phase * 419.231 + 1.31);
+  let h2 = hash11(phase * 733.917 + 2.73);
+
+  var hue: f32 = 0.56;
+  if (h0 < 0.17) {
+    hue = 0.54 + (h1 - 0.5) * 0.04; // vivid cerulean-cyan
+  } else if (h0 < 0.34) {
+    hue = 0.63 + (h1 - 0.5) * 0.04; // deep royal sapphire
+  } else if (h0 < 0.50) {
+    hue = 0.41 + (h1 - 0.5) * 0.04; // rich emerald-jade
+  } else if (h0 < 0.67) {
+    hue = 0.79 + (h1 - 0.5) * 0.05; // orchid-amethyst violet
+  } else if (h0 < 0.84) {
+    hue = 0.96 + (h1 - 0.5) * 0.04; // crimson-coral rose
+  } else {
+    hue = 0.10 + (h1 - 0.5) * 0.04; // burnished amber-gold
+  }
+
+  let sat = 0.86 + h2 * 0.12;
+  let lit = 0.32 + h1 * 0.11;
+  return hsl_to_rgb(fract(hue), sat, lit);
+}
+
 // ============================================================================
-// STAGE 0: GPU Initialization — Pre-integrate onto the Lorenz Attractor Manifold!
+// STAGE 0: GPU Initialization — 16,384 Smooth Curved Strips on the Lorenz Manifold
 // ============================================================================
 @compute @workgroup_size(64)
 fn init_main(@builtin(global_invocation_id) gid: vec3u) {
@@ -55,44 +106,35 @@ fn init_main(@builtin(global_invocation_id) gid: vec3u) {
   let fr = f32(rid);
   let phase = fr / f32(max(1u, count / SEGMENTS));
 
-  // Seed near both wings and warm-up integrate so every ribbon starts right on the manifold
   let sgn = select(1.0, -1.0, fract(fr * 0.5) < 0.25);
-  var l = vec3f(
-    sgn * (3.5 + hash11(fr * 0.713) * 15.0),
-    sgn * (3.5 + hash11(fr * 1.437) * 15.0),
-    10.0 + hash11(fr * 2.191) * 28.0
+  var head_l = vec3f(
+    sgn * (2.2 + hash11(fr * 0.713) * 18.0),
+    sgn * (2.2 + hash11(fr * 1.437) * 18.0),
+    8.0 + hash11(fr * 2.191) * 32.0
   );
 
   let sigma = 10.0;
   let rho = 28.0;
   let beta = 2.6667;
   let warm_dt = 0.007;
-  let extra_steps = u32(hash11(fr * 3.71) * 140.0);
-  for (var k = 0u; k < 110u + extra_steps; k++) {
-    let k1 = lorenz_deriv(l, sigma, rho, beta);
-    let k2 = lorenz_deriv(l + k1 * (warm_dt * 0.5), sigma, rho, beta);
-    l += k2 * warm_dt;
+  let extra_steps = u32(hash11(fr * 3.71) * 220.0);
+  for (var k = 0u; k < 120u + extra_steps; k++) {
+    let k1 = lorenz_deriv(head_l, sigma, rho, beta);
+    let k2 = lorenz_deriv(head_l + k1 * (warm_dt * 0.5), sigma, rho, beta);
+    head_l += k2 * warm_dt;
   }
 
-  // Offset head vs tail segments smoothly along the orbital flow
-  let seg_steps = SEGMENTS - 1u - seg;
-  let seg_dt = 0.0042;
-  for (var s = 0u; s < seg_steps; s++) {
-    let k1 = lorenz_deriv(l, sigma, rho, beta);
-    let k2 = lorenz_deriv(l + k1 * (seg_dt * 0.5), sigma, rho, beta);
-    l += k2 * seg_dt;
-  }
-
-  let world_p = lorenz_to_world(l);
-  let d = lorenz_deriv(l, sigma, rho, beta);
-  let world_v = vec3f(d.x, d.z, d.y) * LORENZ_SCALE;
-  // Fine crisp strands for 4K resolution detail
-  let width = 0.58 + hash11(fr * 4.13) * 0.78;
-  particles_out[idx] = Particle(vec4f(world_p, phase), vec4f(world_v, width));
+  // Place joint `seg` (0 = head, 7 = tail) at exact fixed arc-length steps along the smooth Lorenz curve
+  let joint_l = march_streamline_back(head_l, seg, SEG_ARC_WORLD, sigma, rho, beta);
+  let world_p = lorenz_to_world(joint_l);
+  let world_tan = lorenz_world_tangent(joint_l, sigma, rho, beta);
+  let h_w = hash11(fr * 4.13);
+  let width = mix(2.4, 4.4, h_w);
+  particles_out[idx] = Particle(vec4f(world_p, phase), vec4f(world_tan, width));
 }
 
 // ============================================================================
-// STAGE 1: Slow Contemplative RK2 Lorenz Integration + Silky Ribbon Propagation
+// STAGE 1: Slow RK2 Head Advection + Exact Constant-Arc-Length Curved Body Reconstruction
 // ============================================================================
 @compute @workgroup_size(64)
 fn compute_main(@builtin(global_invocation_id) gid: vec3u) {
@@ -102,55 +144,48 @@ fn compute_main(@builtin(global_invocation_id) gid: vec3u) {
     return;
   }
 
+  let rid = idx / SEGMENTS;
   let seg = idx % SEGMENTS;
-  let pt = particles_in[idx];
-  let phase = pt.pos.w;
-  let width = pt.vel.w;
+  let head_in = particles_in[rid * SEGMENTS];
+  let phase = head_in.pos.w;
+  let width = head_in.vel.w;
 
+  let sigma = p_sigma();
+  let rho = p_rho();
+  let beta = p_beta();
   let speed = p_speed();
   let dt = clamp(frame.dt, 0.001, 0.04) * speed;
 
-  if (seg == 0u) {
-    let sigma = p_sigma();
-    let rho = p_rho();
-    let beta = p_beta();
-    var l = world_to_lorenz(pt.pos.xyz);
-
-    // Gentle, unhurried RK2 midpoint integration so viewers can trace every chaotic orbit
-    let h = dt * 0.135;
-    for (var sub = 0u; sub < 2u; sub++) {
-      let k1 = lorenz_deriv(l, sigma, rho, beta);
-      let k2 = lorenz_deriv(l + k1 * (h * 0.5), sigma, rho, beta);
-      l += k2 * h;
-    }
-
-    // Safety guard if user pushes extreme slider values
-    if (length(l) > 120.0 || any(l != l)) {
-      let fr = f32(idx / SEGMENTS);
-      l = vec3f((hash11(fr * 1.3 + frame.time) - 0.5) * 20.0, (hash11(fr * 2.7) - 0.5) * 20.0, 25.0);
-    }
-
-    let next_p = lorenz_to_world(l);
-    let d = lorenz_deriv(l, sigma, rho, beta);
-    let next_v = vec3f(d.x, d.z, d.y) * LORENZ_SCALE;
-    particles_out[idx] = Particle(vec4f(next_p, phase), vec4f(next_v, width));
-  } else {
-    let prev = particles_in[idx - 1u];
-    let follow = clamp(dt * 15.0, 0.10, 0.68);
-    let next_pos = mix(pt.pos.xyz, prev.pos.xyz, follow);
-    let seg_vel = (prev.pos.xyz - pt.pos.xyz) / max(dt, 0.004);
-    particles_out[idx] = Particle(vec4f(next_pos, phase), vec4f(seg_vel, width));
+  // Advance the strip head slowly along the true Lorenz ODE
+  var head_l = world_to_lorenz(head_in.pos.xyz);
+  let h = dt * 0.068;
+  for (var sub = 0u; sub < 2u; sub++) {
+    let k1 = lorenz_deriv(head_l, sigma, rho, beta);
+    let k2 = lorenz_deriv(head_l + k1 * (h * 0.5), sigma, rho, beta);
+    head_l += k2 * h;
   }
+
+  if (length(head_l) > 120.0 || any(head_l != head_l)) {
+    let fr = f32(rid);
+    head_l = vec3f((hash11(fr * 1.3 + frame.time) - 0.5) * 20.0, (hash11(fr * 2.7) - 0.5) * 20.0, 25.0);
+  }
+
+  // Reconstruct joint `seg` at fixed arc-length behind `head_l` so strip length NEVER shrinks when slow!
+  let joint_l = march_streamline_back(head_l, seg, SEG_ARC_WORLD, sigma, rho, beta);
+  let next_p = lorenz_to_world(joint_l);
+  let next_tan = lorenz_world_tangent(joint_l, sigma, rho, beta);
+  particles_out[idx] = Particle(vec4f(next_p, phase), vec4f(next_tan, width));
 }
 
 // ============================================================================
-// STAGE 3: Fine 4K Chromatic 3D Lorenz Ribbon Filaments (Rich Multi-Hue Detail)
+// STAGE 3: 100% Opaque, Seamlessly Stitched, Uniform-Width Rounded Curved Strips
 // ============================================================================
 struct ParticleVertOut {
   @builtin(position) position: vec4f,
-  @location(0) local_uv: vec2f,
-  @location(1) color: vec3f,
-  @location(2) alpha: f32,
+  @location(0) local_x: f32,
+  @location(1) strip_u: f32,      // 0.0 at head tip -> 1.0 at tail tip across all 7 segments
+  @location(2) color: vec3f,
+  @location(3) half_aspect: f32,  // total strip length / full width (for exact circular pill end-caps)
 };
 
 @vertex
@@ -162,88 +197,105 @@ fn particle_vert(
   let seg = iid % SEGMENTS;
   if (seg == 0u) {
     out.position = vec4f(2.0, 2.0, 2.0, 1.0);
-    out.local_uv = vec2f(0.0);
+    out.local_x = 0.0;
+    out.strip_u = 0.0;
     out.color = vec3f(0.0);
-    out.alpha = 0.0;
+    out.half_aspect = 1.0;
     return out;
   }
 
-  let p0 = particles_in[iid - 1u].pos.xyz;
-  let pt = particles_in[iid];
-  let p1 = pt.pos.xyz;
-  let seg_vec = p0 - p1;
-  let seg_len = length(seg_vec);
-  if (seg_len < 0.01 || seg_len > 120.0) {
+  // Joint j0 is closer to head (seg - 1), joint j1 is closer to tail (seg)
+  let j0 = particles_in[iid - 1u];
+  let j1 = particles_in[iid];
+  let p0 = j0.pos.xyz;
+  let p1 = j1.pos.xyz;
+  let seg_len = length(p0 - p1);
+  let mid_p = (p0 + p1) * 0.5;
+  let cam_dist = length(mid_p - frame.camera_position);
+
+  // Clean near-lens cull (instead of alpha fade!) so every visible strip is 100% solid opaque
+  if (seg_len < 0.05 || seg_len > 400.0 || cam_dist < 52.0) {
     out.position = vec4f(2.0, 2.0, 2.0, 1.0);
-    out.local_uv = vec2f(0.0);
+    out.local_x = 0.0;
+    out.strip_u = 0.0;
     out.color = vec3f(0.0);
-    out.alpha = 0.0;
+    out.half_aspect = 1.0;
     return out;
   }
 
-  let t_head = 1.0 - f32(seg) / f32(SEGMENTS);
-  let w = pt.vel.w * p_ribbon_width() * (0.28 + 0.85 * t_head);
-  let dir = seg_vec / seg_len;
-  let side = normalize(cross(frame.forward, dir) + frame.rightward * 0.001);
+  // Shared per-joint analytical tangent & width -> adjacent segments share BIT-IDENTICAL joint vertices!
+  let w_base = j0.vel.w * p_ribbon_width();
+  let view0 = normalize(p0 - frame.camera_position);
+  let view1 = normalize(p1 - frame.camera_position);
+  let side0 = normalize(cross(view0, j0.vel.xyz) + frame.rightward * 0.0005);
+  let side1 = normalize(cross(view1, j1.vel.xyz) + frame.rightward * 0.0005);
 
   let corners = array<vec2f, 6>(
     vec2f(-1.0, 0.0), vec2f(1.0, 0.0), vec2f(-1.0, 1.0),
     vec2f(-1.0, 1.0), vec2f(1.0, 0.0), vec2f(1.0, 1.0)
   );
-  let c = corners[vid % 6u];
-  let world_p = mix(p1, p0, c.y) + side * (c.x * w);
+  let c = corners[vid % 6u]; // c.y == 1.0 -> j0 (head-ward joint), c.y == 0.0 -> j1 (tail-ward joint)
+  let joint_p = select(p1, p0, c.y > 0.5);
+  let joint_side = select(side1, side0, c.y > 0.5);
+  let world_p = joint_p + joint_side * (c.x * w_base);
 
   let proj = project_point(world_p);
   if (!proj.visible) {
     out.position = vec4f(2.0, 2.0, 2.0, 1.0);
-    out.local_uv = vec2f(0.0);
+    out.local_x = 0.0;
+    out.strip_u = 0.0;
     out.color = vec3f(0.0);
-    out.alpha = 0.0;
+    out.half_aspect = 1.0;
     return out;
   }
 
+  let num_segs = f32(SEGMENTS - 1u);
+  let u0 = f32(seg - 1u) / num_segs;
+  let u1 = f32(seg) / num_segs;
+
   out.position = vec4f(proj.ndc, 1.0);
-  out.local_uv = vec2f(c.x, c.y);
+  out.local_x = c.x;
+  out.strip_u = mix(u1, u0, c.y);
 
-  // Rich multi-hue manifold coloring:
-  // - Left wing: deep cobalt -> electric turquoise -> emerald-jade
-  // - Right wing: crimson-coral -> burnished amber -> saffron gold
-  // - Saddle bridge (near x=0): luminous amethyst/magenta
-  // - Per-ribbon phase & vertical altitude create distinct chromatic layering in 4K!
-  let lx = clamp(p0.x / 135.0, -1.0, 1.0);
-  let ly = clamp(p0.y / 140.0, -1.0, 1.0) * 0.5 + 0.5;
-  let spd = clamp(length(pt.vel.xyz) * 0.0022, 0.0, 1.0);
-  let phase_var = sin(pt.pos.w * TAU * 3.0) * 0.055;
-
-  let hue_left = fract(0.62 - 0.14 * ly + 0.05 * t_head + phase_var);      // indigo -> cyan -> emerald
-  let hue_right = fract(0.96 + 0.14 * ly + 0.04 * spd + phase_var);        // rose-crimson -> amber -> gold
-  let hue_saddle = fract(0.79 + 0.08 * sin(pt.pos.w * TAU + ly * 3.0));    // violet -> magenta
-
-  let col_left = hsl_to_rgb(hue_left, 0.94, 0.44 + 0.12 * t_head);
-  let col_right = hsl_to_rgb(hue_right, 0.95, 0.45 + 0.12 * t_head);
-  let col_saddle = hsl_to_rgb(hue_saddle, 0.92, 0.48 + 0.10 * t_head);
-
-  let wing_t = smoothstep(-0.42, 0.42, lx);
-  var base_col = mix(col_left, col_right, wing_t);
-  let saddle_w = exp(-lx * lx * 9.5) * 0.68;
-  base_col = mix(base_col, col_saddle, saddle_w);
-
-  // Controlled additive energy so overlapping 2,048 filaments reveal deep color layers instead of white blowout
-  out.color = base_col * mix(0.26, 0.84, pow(t_head, 1.5)) * (0.85 + 0.35 * spd);
-  out.alpha = (0.014 + 0.056 * pow(t_head, 1.45));
+  let base_col = ribbon_signature_color(j0.pos.w);
+  // Subtle depth shading (darker in far distance, rich & readable up close, zero translucency!)
+  let depth_shade = mix(0.24, 0.86, exp(-cam_dist * 0.00048));
+  // Slight subtle gradient along the strip (brighter leading head -> slightly deeper tail)
+  let along_shade = mix(1.06, 0.82, out.strip_u);
+  out.color = base_col * depth_shade * along_shade;
+  out.half_aspect = (num_segs * SEG_ARC_WORLD) / max(2.0 * w_base, 0.5);
   return out;
 }
 
 @fragment
 fn particle_frag(in: ParticleVertOut) -> @location(0) vec4f {
-  // Crisp, fine core profile for 4K filament readability
-  let core = exp(-in.local_uv.x * in.local_uv.x * 7.8);
-  let a = core * in.alpha;
-  return vec4f(in.color * a, a);
+  let ax = abs(in.local_x);
+
+  // Smooth semicircular pill end-caps at both ends of the uniform-width curved bar (never triangular!)
+  let cap_u = 1.0 / max(in.half_aspect, 2.0);
+  var edge_limit = 1.0;
+  if (in.strip_u < cap_u) {
+    let dy = (cap_u - in.strip_u) / cap_u;
+    edge_limit = sqrt(max(0.0, 1.0 - dy * dy));
+  } else if (in.strip_u > 1.0 - cap_u) {
+    let dy = (in.strip_u - (1.0 - cap_u)) / cap_u;
+    edge_limit = sqrt(max(0.0, 1.0 - dy * dy));
+  }
+
+  if (ax > edge_limit) {
+    discard;
+  }
+
+  // Solid 100% opaque 3D rounded-bar shading (hue-preserving highlight + crisp dark rim for clear separation)
+  let nx = ax / max(edge_limit, 0.001);
+  let nz = sqrt(max(0.0, 1.0 - nx * nx));
+  let shade = 0.44 + 0.56 * nz;
+  let col = in.color * (shade + pow(nz, 5.0) * 0.14);
+  return vec4f(col, 1.0);
 }
 
 // ============================================================================
-// STAGE 4: Luminance-Preserving Chromatic Tone Mapping + Subtle Volumetric Aura
+// STAGE 4: 100% Opaque Direct Composite Over Deep Space Backdrop
 // ============================================================================
 struct FullscreenOut {
   @builtin(position) position: vec4f,
@@ -261,25 +313,11 @@ fn optics_vert(@builtin(vertex_index) vid: u32) -> FullscreenOut {
 fn optics_frag(in: FullscreenOut) -> @location(0) vec4f {
   let ray = compute_camera_ray(in.ndc);
   let up = clamp(ray.dir.y * 0.5 + 0.5, 0.0, 1.0);
-  let bg = mix(vec3f(0.004, 0.006, 0.015), vec3f(0.010, 0.014, 0.030), up);
+  let bg = mix(vec3f(0.005, 0.007, 0.014), vec3f(0.010, 0.014, 0.026), up);
 
-  // Crisp 4K filaments + restrained mipmap glow so fine strands never wash out
-  let sharp = textureSampleLevel(scene_tex, scene_sampler, in.uv, 0.0).rgb;
-  let bloom = textureSampleLevel(scene_tex, scene_sampler, in.uv, 1.8).rgb * 0.22
-    + textureSampleLevel(scene_tex, scene_sampler, in.uv, 3.0).rgb * 0.14;
-
-  // Subtle volumetric aura from 64^3 3D Radiance Volume
-  let vol_aura = march_radiance_volume(ray.origin + ray.dir * max(ray.eye_offset * 0.4, 40.0), ray.dir, 520.0) * 0.14;
-
-  let raw = sharp * 0.90 + bloom + vol_aura;
-  // Luminance-preserving soft knee: compresses dense overlapping regions without desaturating hues to white!
-  let lum = dot(raw, vec3f(0.2126, 0.7152, 0.0722));
-  let compressed = raw / (1.0 + lum * 0.78);
-  let c_lum = dot(compressed, vec3f(0.2126, 0.7152, 0.0722));
-  let vivid = max(vec3f(0.0), mix(vec3f(c_lum), compressed, 1.24));
-
-  let base_tm = aces_tonemap(bg + vivid * 1.08);
-  // Preserve incandescent ribbon core energy (> 1.0 HDR) for Stage 5B game-engine bloom halo!
-  let hdr_core = max(raw - vec3f(1.15), vec3f(0.0)) * 0.42;
-  return vec4f(base_tm + hdr_core, 1.0);
+  let sample_rgba = textureSampleLevel(scene_tex, scene_sampler, in.uv, 0.0);
+  // 100% solid opaque foreground pixels vs clean cosmic background — zero semi-transparent ghosting!
+  let scene_rgb = select(bg, sample_rgba.rgb, sample_rgba.a > 0.5);
+  let tm = aces_tonemap(scene_rgb * 0.85);
+  return vec4f(tm, 1.0);
 }
