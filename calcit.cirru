@@ -3298,13 +3298,6 @@
           :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'GlobalThisHost $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ deftrait GlobalThisHost
-            :__lagopus-handle-compilation-info $ JsNullish JsValue
-          :examples $ []
-          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
-            :names $ {} $ :__lagopus-handle-compilation-info |__lagopusHandleCompilationInfo
-          :schema $ quote Trait
         'GpuAdapter $ %{} 'CodeEntry (:doc |)
           :code $ quote $ deftrait GpuAdapter
             .request-device $ Fn GpuAdapter (-> JsObject) (:async)
@@ -4576,14 +4569,6 @@
           :schema $ quote $ Ref (List Number)
         'PointerXY $ %{} 'CodeEntry (:doc |)
           :code $ quote $ deftrait PointerXY (:client-x Number) (:client-y Number)
-          :examples $ []
-          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
-          :schema $ quote Trait
-        'WidgetPropsHost $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ deftrait WidgetPropsHost (:position JsObject)
-            :size $ JsNullish Number
-            :color $ JsNullish JsObject
-            :ignore-moving $ JsNullish Bool
           :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
