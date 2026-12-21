@@ -62,7 +62,8 @@ export function captureCameraBookmark() {
   const fwd = getViewerForward().slice();
   const up = getViewerUpward().slice();
   const scale = getViewerScale();
-  keyframes.push({ pos, fwd, up, scale });
+  const target = [pos[0] + fwd[0] * 600, pos[1] + fwd[1] * 600, pos[2] + fwd[2] * 600];
+  keyframes.push({ pos, fwd, target, up, scale });
   return keyframes.length;
 }
 
@@ -160,6 +161,20 @@ function sampleSplinePos(phase) {
   return catmullRomVec3(keyframes[i0].pos, keyframes[i1].pos, keyframes[i2].pos, keyframes[i3].pos, t);
 }
 
+function keyframeTarget(k) {
+  if (k.target) return k.target;
+  const f = k.fwd || [0, 0, -1];
+  return [k.pos[0] + f[0] * 600, k.pos[1] + f[1] * 600, k.pos[2] + f[2] * 600];
+}
+
+function keyframeFwd(k) {
+  if (k.fwd) return k.fwd;
+  if (k.target) {
+    return vNorm([k.target[0] - k.pos[0], k.target[1] - k.pos[1], k.target[2] - k.pos[2]]);
+  }
+  return [0, 0, -1];
+}
+
 /** Advance Catmull-Rom spline camera by dtSec when autopilot is active */
 export function tickCameraAutopilot(dtSec) {
   if (!autopilotEnabled || keyframes.length < 2) return;
@@ -175,12 +190,18 @@ export function tickCameraAutopilot(dtSec) {
   const pos = catmullRomVec3(k0.pos, k1.pos, k2.pos, k3.pos, t);
 
   let fwd;
-  if (autopilotMode === "forward-glide" && k1.target) {
+  if (autopilotMode === "forward-glide") {
     // Blend natural forward flight tangent (55%) with gentle gaze toward upcoming glowing attractor core (45%)
     // so the camera glides forward smoothly and turns naturally without dizzying swings
     const aheadPos = sampleSplinePos(autopilotPhase + 0.06);
     const tangent = vNorm([aheadPos[0] - pos[0], aheadPos[1] - pos[1], aheadPos[2] - pos[2]]);
-    const target = catmullRomVec3(k0.target, k1.target, k2.target, k3.target, t);
+    const target = catmullRomVec3(
+      keyframeTarget(k0),
+      keyframeTarget(k1),
+      keyframeTarget(k2),
+      keyframeTarget(k3),
+      t
+    );
     const toTarget = vNorm([target[0] - pos[0], target[1] - pos[1], target[2] - pos[2]]);
     fwd = vNorm([
       tangent[0] * 0.55 + toTarget[0] * 0.45,
@@ -188,7 +209,7 @@ export function tickCameraAutopilot(dtSec) {
       tangent[2] * 0.55 + toTarget[2] * 0.45,
     ]);
   } else {
-    fwd = vNorm(catmullRomVec3(k0.fwd, k1.fwd, k2.fwd, k3.fwd, t));
+    fwd = vNorm(catmullRomVec3(keyframeFwd(k0), keyframeFwd(k1), keyframeFwd(k2), keyframeFwd(k3), t));
   }
 
   const rawUp = vNorm(catmullRomVec3(k0.up, k1.up, k2.up, k3.up, t));

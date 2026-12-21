@@ -3411,6 +3411,10 @@
                         contract/expect-object |attr $ calcit.js/aget attrs-arr i
                         , AttrHost
                       fmt $ attr-host :format
+                      _ $ cond
+                          or (= fmt |float32) (= fmt |float32x2) (= fmt |float32x3) (= fmt |float32x4) (= fmt |uint32)
+                          , &unit
+                        true $ raise $ str "|unsupported format " fmt
                       stride $ read-format-size fmt
                     raw-arr-push! v-descs $ js-value:from $ js-object
                       :attributes $ calcit.js/js-array $ js-object (:shaderLocation i) (:offset 0) (:format fmt)
@@ -3858,7 +3862,12 @@
             :features :js-ffi :state
         'new-buffer-format-array $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn new-buffer-format-array (fmt data)
-            contract/expect-object |typed-array $ if (= fmt |uint32) (js/Uint32Array.from data) (js/Float32Array.from data)
+            contract/expect-object |typed-array $ cond
+                = fmt |uint32
+                js/Uint32Array.from data
+              (or (= fmt |float32) (= fmt |float32x2) (= fmt |float32x3) (= fmt |float32x4))
+                js/Float32Array.from data
+              true $ raise $ str "|unsupported format " fmt
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn String (JsNullish JsObject) (-> JsObject) (:features :js-ffi)
