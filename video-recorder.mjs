@@ -1,7 +1,7 @@
 // Browser-Direct WebGPU Canvas Video Recorder & PNG Snapshot Utility (Zero Dependencies)
 // Uses native MediaRecorder + canvas.captureStream() with MP4 (H.264) / WebM (VP9) auto-selection.
 
-import { paintLagopusTree } from "@triadica/lagopus/lib/paint.mjs";
+import { paint_lagopus_tree_$x_ as paintLagopusTree } from "./js-out/lagopus.core.gpu.mjs";
 import { MiniWebmMuxer } from "./webm-muxer.mjs";
 
 const PREFERRED_MIME_TYPES = [

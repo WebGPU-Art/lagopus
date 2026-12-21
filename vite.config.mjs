@@ -13,7 +13,4 @@ export default defineConfig({
       treeshake: false,
     },
   },
-  optimizeDeps: {
-    exclude: ["@triadica/lagopus/lib/comp/bottom.mjs", "@triadica/lagopus"],
-  },
 });

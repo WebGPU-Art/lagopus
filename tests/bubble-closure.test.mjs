@@ -6,16 +6,16 @@ import { v3 } from '../js-out/quaternion.vector.mjs';
 
 // Observe the generated buffers before they reach the WebGPU renderer.
 const renderer = `
-  export const createRenderer = options => { globalThis.__lagopusRendererCalls = (globalThis.__lagopusRendererCalls ?? 0) + 1; return options; };
+  export const create_renderer = options => { globalThis.__lagopusRendererCalls = (globalThis.__lagopusRendererCalls ?? 0) + 1; return options; };
   export const u32buffer = values => Uint32Array.from(values);
-  export const newBufferFormatLength = (format, length) =>
+  export const new_buffer_format_length = (format, length) =>
     globalThis.__lagopusInvalidFactory === 'length' ? {} : new Float32Array(length * (format.endsWith('x3') ? 3 : 1));
-  export const newBufferFormatArray = (_format, values) =>
+  export const new_buffer_format_array = (_format, values) =>
     globalThis.__lagopusInvalidFactory === 'array' ? null : Float32Array.from(values);
 `;
 const hook = registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier === '@triadica/lagopus') {
+    if (specifier === './lagopus.core.gpu.mjs') {
       return { url: 'data:text/javascript,' + encodeURIComponent(renderer), shortCircuit: true };
     }
     return nextResolve(specifier, context);

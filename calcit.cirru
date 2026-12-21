@@ -229,8 +229,8 @@
                             _ $ raise "|Expected lagopus.gpu/Texture in :textures"
                       _ $ raise "|Expected List in :textures"
                   (:none) ([])
-                make-renderer! $ js-cast createRenderer $ Fn JsObject (-> JsObject)
-                make-u32buffer! $ js-cast u32buffer $ Fn JsObject (-> JsObject)
+                make-renderer! core-gpu/create-renderer
+                make-u32buffer! core-gpu/u32buffer
               contract/expect-object |renderer $ make-renderer! $ js-object
                 :shader $ inject-shader-snippets $ decode-map-as
                   .unwrap $ get options :shader
@@ -269,7 +269,7 @@
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (Map Tag OptionValue)
             List $ Map Tag AttrSourceValue
-            , Number (List NumberBuffer) (-> JsObject) (:features :js-ffi)
+            , Number (List NumberBuffer) (-> JsObject) (:features :js-ffi :state)
         'decode-index-chunk $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-index-chunk (value)
             if (list? value)
@@ -398,7 +398,7 @@
               (:err msg) (raise msg)
           :examples $ []
           :schema $ quote $ Fn
-            Fn (-> R) (:features :io)
+            Fn (-> R) (:features :io :state)
             -> JsObject
             :generics R
             :features :io :js-ffi :state
@@ -421,7 +421,7 @@
                     , res
           :examples $ []
           :schema $ quote $ Fn
-            Fn (-> R) (:features :io)
+            Fn (-> R) (:features :io :state)
             -> $ Result JsObject String
             :generics R
             :features :io :js-ffi :state
@@ -435,7 +435,7 @@
                 attrs-list $ map attrs-raw read-attribute-layout
                 data $ .unwrap $ get options :data
                 vertices-size $ count-recursive data
-                alloc-buffer! $ js-cast newBufferFormatLength $ Fn String Number (-> JsObject)
+                alloc-buffer! core-gpu/new-buffer-format-length
                 buffers $ map-indexed attrs-list $ fn (idx attr)
                   fn-type $ Fn Number AttributeLayout (-> NumberBuffer) (:features :js-ffi)
                   let
@@ -461,7 +461,7 @@
                 , vertices-size buffers
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
-          :schema $ quote $ Fn (Map Tag OptionValue) (-> JsObject) (:features :io :js-ffi)
+          :schema $ quote $ Fn (Map Tag OptionValue) (-> JsObject) (:features :io :js-ffi :state)
         'object-writer $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn object-writer (options)
             object-writer-with options
@@ -488,7 +488,7 @@
                   decode-vertex-attribute data
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
-          :schema $ quote $ Fn (Map Tag OptionValue) (-> JsObject) (:features :io :js-ffi)
+          :schema $ quote $ Fn (Map Tag OptionValue) (-> JsObject) (:features :io :js-ffi :state)
         'object-writer-with $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn object-writer-with (options writer attribute-at)
             let
@@ -520,7 +520,7 @@
                   , &unit
               writer collect!
               let
-                  alloc-buffer-array! $ js-cast newBufferFormatArray $ Fn String (JsNullish JsObject) (-> JsObject)
+                  alloc-buffer-array! core-gpu/new-buffer-format-array
                   buffers $ map-indexed attrs-list $ fn (idx attr)
                     fn-type $ Fn Number AttributeLayout (-> NumberBuffer) (:features :js-ffi)
                     js-cast
@@ -538,7 +538,7 @@
             Fn Vertex Number $ -> VertexAttribute
             -> JsObject
             :generics Vertex
-            :features :io :js-ffi
+            :features :io :js-ffi :state
         'opt $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn opt (value) value
           :examples $ []
@@ -646,9 +646,7 @@
             :tags $ #{} :unit
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns lagopus.alias
-          :require
-            |@triadica/lagopus :refer $ createRenderer u32buffer newBufferFormatLength newBufferFormatArray
-            |@triadica/lagopus :as lagopus
+          :require (lagopus.core.gpu :as core-gpu)
             lagopus.config :refer $ inline-shader
             lagopus.browser :as browser
             lagopus.gpu :refer $ Texture
@@ -801,7 +799,7 @@
           :schema $ quote Trait
         'Window $ %{} 'CodeEntry (:doc |)
           :code $ quote $ deftrait Window
-            :onresize $ Fn JsObject $ -> Unit
+            :onresize $ Fn JsObject (-> Unit) (:features :state)
           :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
             :writable $ #{} :onresize
@@ -865,7 +863,7 @@
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn
-            Fn JsObject $ -> Unit
+            Fn JsObject (-> Unit) (:features :state)
             -> Unit
             :features :js-ffi
         'stitch-pattern $ %{} 'CodeEntry (:doc |)
@@ -895,8 +893,7 @@
                   lagopus.math/require-v3 $ .unwrap $ get props :position
                   (:v3 x y z) ([] x y z)
                 host-props $ contract/expect-object |button-props $ calcit.js/to-js-data (assoc props :position position)
-                create! $ js-cast compButton $ Fn JsObject JsValue (-> JsObject)
-              create! host-props $ js-value:from on-click
+              widgets/comp-button host-props $ js-value:from on-click
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue)
@@ -905,13 +902,12 @@
               -> Unit
             -> JsObject
             :generics Op
-            :features :js-ffi
+            :features :js-ffi :state
         'comp-drag-point $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-drag-point (props on-drag)
             let
                 color $ get props :color
                 position $ get props :position
-                create! $ js-cast compDragPoint $ Fn JsObject JsValue (-> JsObject)
                 host-props $ js-object
                   :color $ match color
                     (:some value) (calcit.js/to-js-data value)
@@ -924,7 +920,7 @@
                         (quaternion.vector/V3 v) (v3-js v)
                         (List xs) (calcit.js/to-js-data xs)
                         _ $ do (eprintln "|unknown position" position) (calcit.js/js-array 10 0 0)
-              create! host-props $ js-value:from $ fn (move d!)
+              widgets/comp-drag-point host-props $ js-value:from $ fn (move d!)
                 fn-type $ Fn Motion
                   Fn Op $ -> Unit
                   -> Unit
@@ -949,7 +945,7 @@
               -> Unit
             -> JsObject
             :generics Op
-            :features :io :js-ffi
+            :features :io :js-ffi :state
             :open :decode
         'comp-flat-button $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-flat-button (props on-click)
@@ -958,8 +954,7 @@
                   lagopus.math/require-v3 $ .unwrap $ get props :position
                   (:v3 x y z) ([] x y z)
                 host-props $ contract/expect-object |flat-button-props $ calcit.js/to-js-data (assoc props :position position)
-                create! $ js-cast compFlatButton $ Fn JsObject JsValue (-> JsObject)
-              create! host-props $ js-value:from on-click
+              widgets/comp-flat-button host-props $ js-value:from on-click
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue)
@@ -968,23 +963,21 @@
               -> Unit
             -> JsObject
             :generics Op
-            :features :js-ffi
+            :features :js-ffi :state
         'comp-slider $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-slider (props on-slide)
-            let
-                create! $ js-cast compSlider $ Fn JsObject JsValue (-> JsObject)
-              create!
-                contract/expect-object |slider-props $ calcit.js/to-js-data props
-                js-value:from $ fn (move d!)
-                  fn-type $ Fn Motion
-                    Fn Op $ -> Unit
-                    -> Unit
-                    :features :js-ffi
-                  on-slide
-                    complex
-                      .unwrap $ js-nullish->option $ move .at 0
-                      .unwrap $ js-nullish->option $ move .at 1
-                    , d!
+            widgets/comp-slider
+              contract/expect-object |slider-props $ calcit.js/to-js-data props
+              js-value:from $ fn (move d!)
+                fn-type $ Fn Motion
+                  Fn Op $ -> Unit
+                  -> Unit
+                  :features :js-ffi
+                on-slide
+                  complex
+                    .unwrap $ js-nullish->option $ move .at 0
+                    .unwrap $ js-nullish->option $ move .at 1
+                  , d!
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue)
@@ -993,7 +986,7 @@
               -> Unit
             -> JsObject
             :generics Op
-            :features :js-ffi
+            :features :js-ffi :state
         'v3-js $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn v3-js (position)
             match position $
@@ -1004,9 +997,7 @@
           :schema $ quote $ Fn quaternion.vector/V3 (-> JsObject) (:features :js-ffi)
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns lagopus.comp.button
-          :require
-            |@triadica/lagopus :refer $ compButton compSlider compDragPoint
-            |@triadica/lagopus/lib/comp/button.mjs :refer $ compFlatButton
+          :require (lagopus.core.widgets :as widgets)
             quaternion.vector :refer $ v3
             quaternion.complex :refer $ complex
             js-ffi.contract :as contract
@@ -1030,7 +1021,7 @@
                     [] (rand-shift 0 area) (rand-shift 0 area) (rand-shift 0 area)
                       + 6 $ rand 120
           :examples $ []
-          :schema $ quote $ Fn (-> JsObject) (:features :io)
+          :schema $ quote $ Fn (-> JsObject) (:features :io :state)
         'comp-city $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-city ()
             object $ {}
@@ -1068,7 +1059,7 @@
                             [] (lagopus.alias/VertexRow :v3 p0 5 4) (lagopus.alias/VertexRow :v3 p0 5 5) (lagopus.alias/VertexRow :v3 p0 5 6)
                             [] (lagopus.alias/VertexRow :v3 p0 5 4) (lagopus.alias/VertexRow :v3 p0 5 6) (lagopus.alias/VertexRow :v3 p0 5 7)
           :examples $ []
-          :schema $ quote $ Fn (-> JsObject) (:features :io) (:open :decode)
+          :schema $ quote $ Fn (-> JsObject) (:features :io :state) (:open :decode)
         'comp-container $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-container (store textures-dict)
             let
@@ -1175,7 +1166,7 @@
                       -> Unit
                     println |CLICKED
           :examples $ []
-          :schema $ quote $ Fn (Map Tag lagopus.cursor/StateValue) (-> JsObject) (:features :io) (:open :decode)
+          :schema $ quote $ Fn (Map Tag lagopus.cursor/StateValue) (-> JsObject) (:features :io :state) (:open :decode)
         'comp-mountains $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-mountains ()
             object $ {}
@@ -1213,7 +1204,7 @@
                               lagopus.alias/VertexRow :v1 $ [] x1 y1
                               lagopus.alias/VertexRow :v1 $ [] x0 y1
           :examples $ []
-          :schema $ quote $ Fn (-> JsObject) (:features :io) (:open :decode)
+          :schema $ quote $ Fn (-> JsObject) (:features :io :state) (:open :decode)
         'comp-necklace $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-necklace ()
             comp-spots $ {}
@@ -1228,7 +1219,7 @@
                       * r $ cos $ * 0.1129 idx
                       * r $ sin $ * 0.123 idx
           :examples $ []
-          :schema $ quote $ Fn (-> JsObject) (:features :io)
+          :schema $ quote $ Fn (-> JsObject) (:features :io :state)
         'comp-ribbon $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-ribbon ()
             comp-curves $ {} $ :curves
@@ -1244,14 +1235,14 @@
                         * r $ sin angle
                       :width $ lagopus.alias/opt 2
           :examples $ []
-          :schema $ quote $ Fn (-> JsObject) (:features :io)
+          :schema $ quote $ Fn (-> JsObject) (:features :io :state)
         'comp-stitch-demo $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-stitch-demo ()
             group ({})
               comp-stitch $ {} $ :chars
                 lagopus.alias/opt $ [] 0xf2dfea34 0xc3c4a59d 0x88737645
           :examples $ []
-          :schema $ quote $ Fn (-> JsObject) (:features :io)
+          :schema $ quote $ Fn (-> JsObject) (:features :io :state)
         'comp-tabs $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-tabs ()
             let
@@ -1279,7 +1270,7 @@
                 tab-button (v3 180 220 0) ([] 0.9 0.2 0.99 1) :image
                 tab-button (v3 220 220 0) ([] 0.9 0.8 0.99 1) :kaleidoscope
           :examples $ []
-          :schema $ quote $ Fn (-> JsObject) (:features :io)
+          :schema $ quote $ Fn (-> JsObject) (:features :io :state)
         'comp-triangles-demo $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-triangles-demo ()
             let
@@ -1319,7 +1310,7 @@
                   -> Unit
                 d! $ lagopus.main/DemoOp :tab tab
           :examples $ []
-          :schema $ quote $ Fn quaternion.vector/V3 (List Number) Tag (-> JsObject) (:features :js-ffi)
+          :schema $ quote $ Fn quaternion.vector/V3 (List Number) Tag (-> JsObject) (:features :js-ffi :state)
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns lagopus.comp.container
           :require
@@ -1384,7 +1375,7 @@
                     v3 1 -1 1
                 :indices $ lagopus.alias/opt $ [] ([] 0 1 2 0 2 3) ([] 0 1 5 0 4 5) ([] 1 2 6 1 6 5) ([] 2 3 6 3 6 7) ([] 0 3 4 3 4 7) ([] 4 5 6 4 6 7)
           :examples $ []
-          :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue) (-> JsObject) (:features :io) (:open :decode)
+          :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue) (-> JsObject) (:features :io :state) (:open :decode)
         'wgsl-cube $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-cube (inline-shader |cube)
           :examples $ []
@@ -1744,7 +1735,7 @@
                             :vertex p b d r ci w
                             lagopus.alias/VertexRow :v6 p b d r ci w
           :examples $ []
-          :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue) (-> JsObject) (:features :io) (:open :decode)
+          :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue) (-> JsObject) (:features :io :state) (:open :decode)
         'comp-polylines $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-polylines (options)
             let
@@ -2123,7 +2114,7 @@
               :textures $ lagopus.alias/opt $ []
                 .unwrap $ get textures-dict :tiye
           :examples $ []
-          :schema $ quote $ Fn (Map Tag lagopus.gpu/Texture) (-> JsObject) (:features :io) (:open :decode)
+          :schema $ quote $ Fn (Map Tag lagopus.gpu/Texture) (-> JsObject) (:features :io :state) (:open :decode)
         'comp-kaleidoscope $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-kaleidoscope (textures-dict)
             object $ {}
@@ -2149,7 +2140,7 @@
               :textures $ lagopus.alias/opt $ []
                 .unwrap $ get textures-dict :tiye
           :examples $ []
-          :schema $ quote $ Fn (Map Tag lagopus.gpu/Texture) (-> JsObject) (:features :io) (:open :decode)
+          :schema $ quote $ Fn (Map Tag lagopus.gpu/Texture) (-> JsObject) (:features :io :state) (:open :decode)
         'wgsl-image $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-image (inline-shader |image)
           :examples $ []
@@ -2425,7 +2416,7 @@
                   fn-type $ Fn (-> JsValue) (:features :js-ffi)
                   js-value:from $ calcit.js/to-js-data $ .append color chromatism
           :examples $ []
-          :schema $ quote $ Fn (Map Tag PlateOptionValue) (-> JsObject) (:features :io :js-ffi) (:open :decode)
+          :schema $ quote $ Fn (Map Tag PlateOptionValue) (-> JsObject) (:features :io :js-ffi :state) (:open :decode)
         'plate-opt $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn plate-opt (v) v
           :examples $ []
@@ -2682,7 +2673,7 @@
                   , &unit
                 , bubble-attribute
           :examples $ []
-          :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue) (-> JsObject) (:features :io) (:open :decode)
+          :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue) (-> JsObject) (:features :io :state) (:open :decode)
         'comp-spots $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-spots (options)
             let
@@ -2738,7 +2729,7 @@
                           lagopus.alias/VertexRow :v7 base color radius vertex-count (+ 1 angle-idx) shift spot-idx
                           lagopus.alias/VertexRow :v7 base color radius vertex-count (+ 2 angle-idx) shift spot-idx
           :examples $ []
-          :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue) (-> JsObject) (:features :io) (:open :decode)
+          :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue) (-> JsObject) (:features :io :state) (:open :decode)
         'wgsl-bubbles $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-bubbles (inline-shader |bubbles)
           :examples $ []
@@ -2824,7 +2815,7 @@
                                 = |1 $ .unwrap $ get pattern data-idx
                                 , 1 0
           :examples $ []
-          :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue) (-> JsObject) (:features :io) (:open :decode)
+          :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue) (-> JsObject) (:features :io :state) (:open :decode)
         'stitch-strokes $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def stitch-strokes
             let
@@ -3008,6 +2999,1896 @@
           :require
             lagopus.$meta :refer $ calcit-dirname
             lagopus.browser :as browser
+    'lagopus.core.events $ %{} 'FileEntry
+      :defs $ {}
+        'CanvasEventTarget $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait CanvasEventTarget
+            :onclick $ Fn JsObject (-> Unit) (:features :js-ffi :state)
+            :onpointerdown $ Fn JsObject (-> Unit) (:features :js-ffi :state)
+            :onpointermove $ Fn JsObject (-> Unit) (:features :js-ffi :state)
+            :onpointerup $ Fn JsObject (-> Unit) (:features :js-ffi :state)
+            :onpointerleave $ Fn JsObject (-> Unit) (:features :js-ffi :state)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+            :writable $ #{} :onclick :onpointerdown :onpointerleave :onpointermove :onpointerup
+          :schema $ quote Trait
+        'ControlStateHost $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait ControlStateHost (:left-move JsObject) (:right-move JsObject) (:right-a Bool) (:shift Bool) (:right-b Bool)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'HitRegionHost $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait HitRegionHost (:position JsObject) (:radius Number)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'HitTreeNode $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait HitTreeNode (:type String)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'PointerEventHost $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait PointerEventHost (:client-x Number) (:client-y Number)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'handle-screen-click! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn handle-screen-click! (event)
+            let
+                ev $ js-cast event PointerEventHost
+                win $ js-cast js/window core-gpu/WindowHost
+                win-w $ win :inner-width
+                win-h $ win :inner-height
+                x $ - (ev :client-x) (* win-w 0.5)
+                y $ - 0 $ - (ev :client-y) (* win-h 0.5)
+                scale-radio $ * 0.002 0.5 win-w
+                scale @persp/*viewer-scale
+                *best-r $ ref 1000000000
+                *best-cb $ ref $ assert-type None (Option JsValue)
+              traverse-hit-tree! (state/get-lagopus-tree) ([])
+                fn (node _coord)
+                  fn-type $ Fn JsValue (List Number) (-> Unit) (:features :js-ffi :state)
+                  let
+                      reg-val $ core-gpu/js-prop node |hitRegion
+                    if (js-nullish? reg-val) &unit $ let
+                        reg $ js-cast reg-val HitRegionHost
+                        cb-val $ core-gpu/js-prop (js-value:from reg-val) |onHit
+                      if (js-nullish? cb-val) &unit $ let
+                          pos-list $ decode-map-as
+                            calcit.js/to-calcit-data $ reg :position
+                            List Number
+                          mapped $ persp/transform-3d pos-list
+                          sx $ * (persp/v-at mapped 0) scale-radio
+                          sy $ * (persp/v-at mapped 1) scale-radio
+                          r $ persp/v-at mapped 2
+                          mr $ * scale-radio (reg :radius)
+                            / (+ state/cone-back-scale 1) (+ r state/cone-back-scale)
+                          dist $ persp/c-distance ([] sx sy) ([] x y)
+                        if
+                          and
+                            <= dist $ * (+ 4 mr) scale
+                            > r $ * -0.8 state/cone-back-scale
+                            < r @*best-r
+                          do (reset! *best-r r)
+                            reset! *best-cb $ Some $ js-value:from cb-val
+                            , &unit
+                          , &unit
+              match @*best-cb
+                (:some cb-val)
+                  let
+                      cb! $ js-cast cb-val $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
+                    cb! event $ state/get-proxied-dispatch
+                (:none) &unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsObject (-> Unit) (:features :js-ffi :state)
+        'handle-screen-mousedown! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn handle-screen-mousedown! (event)
+            let
+                ev $ js-cast event PointerEventHost
+                win $ js-cast js/window core-gpu/WindowHost
+                win-w $ win :inner-width
+                win-h $ win :inner-height
+                x $ - (ev :client-x) (* win-w 0.5)
+                y $ - 0 $ - (ev :client-y) (* win-h 0.5)
+                scale-radio $ * 0.002 0.5 win-w
+                scale @persp/*viewer-scale
+                *best-r $ ref 1000000000
+                *best-cb $ ref $ assert-type None (Option JsValue)
+                *best-coord $ ref $ assert-type ([]) (List Number)
+              traverse-hit-tree! (state/get-lagopus-tree) ([])
+                fn (node coord)
+                  fn-type $ Fn JsValue (List Number) (-> Unit) (:features :js-ffi :state)
+                  let
+                      reg-val $ core-gpu/js-prop node |hitRegion
+                    if (js-nullish? reg-val) &unit $ let
+                        reg $ js-cast reg-val HitRegionHost
+                        cb-val $ core-gpu/js-prop (js-value:from reg-val) |onMousedown
+                      if (js-nullish? cb-val) &unit $ let
+                          pos-list $ decode-map-as
+                            calcit.js/to-calcit-data $ reg :position
+                            List Number
+                          mapped $ persp/transform-3d pos-list
+                          sx $ * (persp/v-at mapped 0) scale-radio
+                          sy $ * (persp/v-at mapped 1) scale-radio
+                          r $ persp/v-at mapped 2
+                          mr $ * scale-radio (reg :radius)
+                            / (+ state/cone-back-scale 1) (+ r state/cone-back-scale)
+                          dist $ persp/c-distance ([] sx sy) ([] x y)
+                        if
+                          and
+                            <= dist $ * (+ 4 mr) scale
+                            > r $ * -0.8 state/cone-back-scale
+                            < r @*best-r
+                          do (reset! *best-r r)
+                            reset! *best-cb $ Some $ js-value:from cb-val
+                            reset! *best-coord coord
+                            , &unit
+                          , &unit
+              match @*best-cb
+                (:some cb-val)
+                  let
+                      cb! $ js-cast cb-val $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
+                    cb! event $ state/get-proxied-dispatch
+                    swap! state/*mouse-holding-paths $ fn (ps) (conj ps @*best-coord)
+                    , &unit
+                (:none) &unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsObject (-> Unit) (:features :js-ffi :state)
+        'handle-screen-mousemove! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn handle-screen-mousemove! (event)
+            let
+                paths @state/*mouse-holding-paths
+              if
+                > (count paths) 0
+                do
+                  each paths $ fn (p)
+                    fn-type $ Fn (List Number) (-> Unit) (:features :js-ffi :state)
+                    let
+                        node-val $ load-tree-node (state/get-lagopus-tree) p
+                      if (js-nullish? node-val) &unit $ let
+                          reg-val $ core-gpu/js-prop (js-value:from node-val) |hitRegion
+                        if (js-nullish? reg-val) &unit $ let
+                            cb-val $ core-gpu/js-prop (js-value:from reg-val) |onMousemove
+                          if (js-nullish? cb-val) &unit $ let
+                              cb! $ js-cast cb-val $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
+                            cb! event $ state/get-proxied-dispatch
+                  , &unit
+                , &unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsObject (-> Unit) (:features :js-ffi :state)
+        'handle-screen-mouseup! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn handle-screen-mouseup! (event)
+            let
+                paths @state/*mouse-holding-paths
+              if
+                > (count paths) 0
+                do
+                  each paths $ fn (p)
+                    fn-type $ Fn (List Number) (-> Unit) (:features :js-ffi :state)
+                    let
+                        node-val $ load-tree-node (state/get-lagopus-tree) p
+                      if (js-nullish? node-val) &unit $ let
+                          reg-val $ core-gpu/js-prop (js-value:from node-val) |hitRegion
+                        if (js-nullish? reg-val) &unit $ let
+                            cb-val $ core-gpu/js-prop (js-value:from reg-val) |onMouseup
+                          if (js-nullish? cb-val) &unit $ let
+                              cb! $ js-cast cb-val $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
+                            cb! event $ state/get-proxied-dispatch
+                  reset! state/*mouse-holding-paths $ []
+                  , &unit
+                , &unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsObject (-> Unit) (:features :js-ffi :state)
+        'load-gamepad-control! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn load-gamepad-control! ()
+            ; Gamepad camera control is driven focus-aware by canvas-ui + camera-rig
+            , &unit
+          :examples $ []
+          :schema $ quote $ Fn (-> Unit)
+        'load-tree-node $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn load-tree-node (tree path)
+            if
+              or (js-nullish? tree)
+                = (count path) 0
+              , tree $ let
+                  node $ js-cast tree HitTreeNode
+                  children-val $ core-gpu/js-prop tree |children
+                if
+                  or
+                    not= (node :type) |group
+                    js-nullish? children-val
+                  js-value:from js/null
+                  let
+                      idx $ .unwrap-or (nth path 0) 0
+                    load-tree-node
+                      js-value:from $ calcit.js/aget children-val idx
+                      rest path
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsValue (List Number) (-> JsValue) (:features :js-ffi)
+        'on-control-event! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn on-control-event! (elapsed states _delta)
+            let
+                st $ js-cast states ControlStateHost
+                lm-raw $ decode-map-as
+                  calcit.js/to-calcit-data $ st :left-move
+                  List Number
+                rm-raw $ decode-map-as
+                  calcit.js/to-calcit-data $ st :right-move
+                  List Number
+                lm0 $ refine-strength $ persp/v-at lm-raw 0
+                lm1 $ refine-strength $ persp/v-at lm-raw 1
+                rm0 $ refine-strength $ persp/v-at rm-raw 0
+                rm1 $ refine-strength $ persp/v-at rm-raw 1
+                right-a $ or (st :right-a) (st :shift)
+                right-b $ st :right-b
+                l-nonzero? $ or (not= lm0 0) (not= lm1 0)
+                r-nonzero? $ or (not= rm0 0) (not= rm1 0)
+              if (not= lm1 0)
+                persp/move-viewer-by! 0 0 $ * -2 elapsed lm1
+                , &unit
+              if (not= lm0 0)
+                persp/rotate-glance-by! (* -0.05 elapsed lm0) 0
+                , &unit
+              if
+                and (not right-a) (not right-b) r-nonzero?
+                persp/move-viewer-by! (* 2 elapsed rm0) (* 2 elapsed rm1) 0
+                , &unit
+              if
+                and right-a (not right-b) (not= rm1 0)
+                persp/rotate-glance-by! 0 $ * 0.05 elapsed rm1
+                , &unit
+              if
+                and right-a (not right-b) (not= rm0 0)
+                persp/spin-glance-by! $ * -0.05 elapsed rm0
+                , &unit
+              if
+                and (not right-a) right-b $ not= rm0 0
+                persp/change-scale-by! $ * 0.01 elapsed rm0
+                , &unit
+              if (or l-nonzero? r-nonzero?) (core-gpu/paint-lagopus-tree!) &unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn Number JsObject JsObject (-> Unit) (:features :js-ffi :state)
+        'refine-strength $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn refine-strength (x)
+            * x $ sqrt $ abs (* x 0.02)
+          :examples $ []
+          :schema $ quote $ Fn Number (-> Number)
+        'register-shader-result! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn register-shader-result! (handler)
+            calcit.js/js-set js/globalThis |__lagopusHandleCompilationInfo $ js-value:from handler
+            , &unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsValue (-> Unit) (:features :js-ffi)
+        'setup-mouse-events! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn setup-mouse-events! (canvas)
+            let
+                el $ js-cast canvas CanvasEventTarget
+              calcit.js/js-set el :onclick handle-screen-click!
+              calcit.js/js-set el :onpointerdown handle-screen-mousedown!
+              calcit.js/js-set el :onpointermove handle-screen-mousemove!
+              calcit.js/js-set el :onpointerup handle-screen-mouseup!
+              calcit.js/js-set el :onpointerleave handle-screen-mouseup!
+              , &unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsObject (-> Unit) (:features :js-ffi :state)
+        'setup-remote-control! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn setup-remote-control! () &unit
+          :examples $ []
+          :schema $ quote $ Fn (-> Unit)
+        'traverse-hit-tree! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn traverse-hit-tree! (tree coord cb)
+            if (js-nullish? tree) &unit $ let
+                node $ js-cast tree HitTreeNode
+              if
+                = (node :type) |object
+                cb tree coord
+                if
+                  = (node :type) |group
+                  let
+                      children-val $ core-gpu/js-prop tree |children
+                    if (js-nullish? children-val) &unit $ let
+                        n $ core-gpu/js-arr-len $ js-value:from children-val
+                      loop
+                          idx 0
+                        if (< idx n)
+                          do
+                            traverse-hit-tree!
+                              js-value:from $ calcit.js/aget children-val idx
+                              conj coord idx
+                              , cb
+                            recur $ inc idx
+                          , &unit
+                  , &unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsValue (List Number)
+            Fn JsValue (List Number) (-> Unit) (:features :js-ffi :state)
+            -> Unit
+            :features :js-ffi :state
+      :ns $ %{} 'NsEntry (:doc |)
+        :code $ quote $ ns lagopus.core.events
+          :require (lagopus.core.state :as state) (lagopus.core.perspective :as persp) (lagopus.core.gpu :as core-gpu) (js-ffi.contract :as contract) (js-ffi.shared :as js-shared)
+    'lagopus.core.gpu $ %{} 'FileEntry
+      :defs $ {}
+        'AttrHost $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait AttrHost (:format String)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'CanvasElement $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait CanvasElement (:width Number) (:height Number) (:style JsObject)
+            .get-context $ Fn CanvasElement String $ -> (JsNullish JsObject)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+            :writable $ #{} :height :width
+          :schema $ quote Trait
+        'CanvasStyle $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait CanvasStyle (:width String) (:height String)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+            :writable $ #{} :height :width
+          :schema $ quote Trait
+        'ComputeOptsHost $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait ComputeOptsHost (:initial-buffer JsObject) (:particle-count Number)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'ComputeStateHost $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait ComputeStateHost (:pipeline JsObject) (:c-bg0 JsObject) (:c-bg1 JsObject) (:r-bg0 JsObject) (:r-bg1 JsObject) (:count Number)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'DocumentHost $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait DocumentHost
+            .get-element-by-id $ Fn DocumentHost String $ -> (JsNullish JsObject)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'GlobalThisHost $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait GlobalThisHost
+            :__lagopus-handle-compilation-info $ JsNullish JsValue
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+            :names $ {} $ :__lagopus-handle-compilation-info |__lagopusHandleCompilationInfo
+          :schema $ quote Trait
+        'GpuAdapter $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait GpuAdapter
+            .request-device $ Fn GpuAdapter (-> JsObject) (:async)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'GpuApi $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait GpuApi
+            .request-adapter $ Fn GpuApi
+              -> $ JsNullish JsObject
+              :async
+            .get-preferred-canvas-format $ Fn GpuApi $ -> String
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'GpuBuffer $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait GpuBuffer
+            .get-mapped-range $ Fn GpuBuffer $ -> JsObject
+            .unmap $ Fn GpuBuffer $ -> Unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'GpuCanvasContext $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait GpuCanvasContext
+            .configure $ Fn GpuCanvasContext JsObject $ -> Unit
+            .get-current-texture $ Fn GpuCanvasContext $ -> JsObject
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'GpuCommandEncoder $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait GpuCommandEncoder
+            .begin-render-pass $ Fn GpuCommandEncoder JsObject $ -> JsObject
+            .begin-compute-pass $ Fn GpuCommandEncoder $ -> JsObject
+            .finish $ Fn GpuCommandEncoder $ -> JsObject
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'GpuComputePassEncoder $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait GpuComputePassEncoder
+            .set-pipeline $ Fn GpuComputePassEncoder JsObject $ -> Unit
+            .set-bind-group $ Fn GpuComputePassEncoder Number JsObject $ -> Unit
+            .dispatch-workgroups $ Fn GpuComputePassEncoder Number $ -> Unit
+            .end $ Fn GpuComputePassEncoder $ -> Unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'GpuDevice $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait GpuDevice (:queue JsObject) (:lost JsObject)
+            .create-buffer $ Fn GpuDevice JsObject $ -> JsObject
+            .create-texture $ Fn GpuDevice JsObject $ -> JsObject
+            .create-shader-module $ Fn GpuDevice JsObject $ -> JsObject
+            .create-bind-group-layout $ Fn GpuDevice JsObject $ -> JsObject
+            .create-pipeline-layout $ Fn GpuDevice JsObject $ -> JsObject
+            .create-render-pipeline $ Fn GpuDevice JsObject $ -> JsObject
+            .create-compute-pipeline $ Fn GpuDevice JsObject $ -> JsObject
+            .create-bind-group $ Fn GpuDevice JsObject $ -> JsObject
+            .create-sampler $ Fn GpuDevice JsObject $ -> JsObject
+            .create-command-encoder $ Fn GpuDevice JsObject $ -> JsObject
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'GpuQueue $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait GpuQueue
+            .submit $ Fn GpuQueue JsObject $ -> Unit
+            .write-buffer $ Fn GpuQueue JsObject Number JsObject $ -> Unit
+            .copy-external-image-to-texture $ Fn GpuQueue JsObject JsObject JsObject $ -> Unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'GpuRenderPassEncoder $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait GpuRenderPassEncoder
+            .set-pipeline $ Fn GpuRenderPassEncoder JsObject $ -> Unit
+            .set-bind-group $ Fn GpuRenderPassEncoder Number JsObject $ -> Unit
+            .set-vertex-buffer $ Fn GpuRenderPassEncoder Number JsObject $ -> Unit
+            .set-index-buffer $ Fn GpuRenderPassEncoder JsObject String $ -> Unit
+            .draw $ Fn GpuRenderPassEncoder Number $ -> Unit
+            .draw-indexed $ Fn GpuRenderPassEncoder Number $ -> Unit
+            .end $ Fn GpuRenderPassEncoder $ -> Unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'GpuShaderModule $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait GpuShaderModule
+            .get-compilation-info $ Fn GpuShaderModule $ -> JsObject
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'GpuTexture $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait GpuTexture
+            .create-view $ Fn GpuTexture $ -> JsObject
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'NavigatorHost $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait NavigatorHost
+            :gpu $ JsNullish JsObject
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'PainterInfoHost $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait PainterInfoHost (:label String) (:topology String) (:shader-module JsObject) (:vertex-buffers-descriptors JsObject) (:vertex-buffers JsObject) (:vertices-length Number) (:indices JsValue) (:indices-count Number) (:get-params JsValue) (:textures JsValue) (:compute-options JsValue)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'PromiseHost $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait PromiseHost
+            .then $ Fn PromiseHost
+              Fn JsValue (-> Unit) (:features :js-ffi)
+              -> JsObject
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'RendererOptionsHost $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait RendererOptionsHost (:vertices JsObject) (:attrs-list JsObject) (:shader String) (:topology String) (:vertices-length Number)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'TextureSourceHost $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait TextureSourceHost (:w Number) (:h Number)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'TreeNodeHost $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait TreeNodeHost (:type String)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'TypedArrayHost $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait TypedArrayHost (:length Number) (:byte-length Number)
+            .set $ Fn TypedArrayHost JsObject $ -> Unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'WindowHost $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait WindowHost (:inner-width Number) (:inner-height Number)
+            :device-pixel-ratio $ JsNullish Number
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'call-tree-renderers! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn call-tree-renderers! (loop-times command-encoder el)
+            if (js-nullish? el) &unit $ let
+                node $ js-cast el TreeNodeHost
+              if
+                = (node :type) |object
+                let
+                    render-val $ js-prop el |renderer
+                  if (js-nullish? render-val) &unit $ let
+                      render! $ js-cast render-val $ Fn Number JsObject (-> Unit) (:features :js-ffi)
+                    render! loop-times command-encoder
+                let
+                    children-val $ js-prop el |children
+                  if (js-nullish? children-val) &unit $ let
+                      n $ js-arr-len $ js-value:from children-val
+                    loop
+                        idx 0
+                      if (< idx n)
+                        do
+                          call-tree-renderers! loop-times command-encoder $ js-value:from $ calcit.js/aget children-val idx
+                          recur $ inc idx
+                        , &unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn Number JsObject JsValue (-> Unit) (:features :js-ffi :state)
+        'clear-canvas! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn clear-canvas! (command-encoder)
+            let
+                ctx $ js-cast (state/get-context) GpuCanvasContext
+                tex $ js-cast (ctx .get-current-texture) GpuTexture
+                view $ tex .create-view
+                clear-val $ state/get-clear-color
+                clear-color $ if (js-nullish? clear-val)
+                  js-value:from $ js-object (:r 0) (:g 0) (:b 0) (:a 1)
+                  , clear-val
+                enc $ js-cast command-encoder GpuCommandEncoder
+                pass $ js-cast
+                  enc .begin-render-pass $ js-object $ :colorAttachments
+                    calcit.js/js-array $ js-object (:view view) (:clearValue clear-color) (:loadOp |clear) (:storeOp |store)
+                  , GpuRenderPassEncoder
+              pass .end
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsObject (-> Unit) (:features :js-ffi :state)
+        'create-gpu-buffer $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn create-gpu-buffer (arr usage label is-u32?)
+            let
+                dev $ js-cast (state/get-device) GpuDevice
+                ta $ js-cast arr TypedArrayHost
+                raw-bytes $ ta :byte-length
+                rem4 $ - raw-bytes $ *
+                  floor $ / raw-bytes 4
+                  , 4
+                aligned $ if (= rem4 0) raw-bytes $ + raw-bytes (- 4 rem4)
+                byte-size $ if (< aligned 4) 4 aligned
+                raw-buf $ dev .create-buffer $ js-object (:label label) (:size byte-size) (:usage usage) (:mappedAtCreation true)
+                buf $ js-cast raw-buf GpuBuffer
+                mapped $ buf .get-mapped-range
+                dst $ js-cast
+                  if is-u32? (calcit.js/new js/Uint32Array mapped) (calcit.js/new js/Float32Array mapped)
+                  , TypedArrayHost
+              dst .set arr
+              buf .unmap
+              , raw-buf
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsObject Number String Bool (-> JsObject) (:features :js-ffi :state)
+        'create-renderer $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn create-renderer (options)
+            let
+                opts $ js-cast options RendererOptionsHost
+                dev $ js-cast (state/get-device) GpuDevice
+                verts-arr $ opts :vertices
+                v-count $ js-arr-len $ js-value:from verts-arr
+                v-bufs $ calcit.js/js-array
+                attrs-arr $ opts :attrs-list
+                a-count $ js-arr-len $ js-value:from attrs-arr
+                v-descs $ calcit.js/js-array
+                opts-val $ js-value:from options
+                indices-val $ js-prop opts-val |indices
+                indices-buf $ if (js-nullish? indices-val) (js-value:from js/null)
+                  js-value:from $ create-gpu-buffer (contract/expect-object |indices indices-val) 16 |index true
+                indices-count $ if (js-nullish? indices-val) 0 $ let
+                    ita $ js-cast indices-val TypedArrayHost
+                  ita :length
+                shader-code $ opts :shader
+                raw-label $ js-prop opts-val |label
+                label-str $ if (js-nullish? raw-label) |lagopus-object $ contract/expect-string |label raw-label
+                raw-shader-mod $ dev .create-shader-module $ js-object (:label label-str) (:code shader-code)
+                shader-mod $ js-cast raw-shader-mod GpuShaderModule
+                comp-info $ js-cast (shader-mod .get-compilation-info) PromiseHost
+              loop
+                  i 0
+                if (< i v-count)
+                  let
+                      v-arr $ contract/expect-object |vertex-buf $ calcit.js/aget verts-arr i
+                      attr-host $ js-cast
+                        contract/expect-object |attr $ calcit.js/aget attrs-arr i
+                        , AttrHost
+                      is-u32? $ = (attr-host :format) |uint32
+                    js-arr-push! v-bufs $ js-value:from $ create-gpu-buffer v-arr 40 |vertex is-u32?
+                    recur $ inc i
+                  , &unit
+              loop
+                  i 0
+                if (< i a-count)
+                  let
+                      attr-host $ js-cast
+                        contract/expect-object |attr $ calcit.js/aget attrs-arr i
+                        , AttrHost
+                      fmt $ attr-host :format
+                      stride $ read-format-size fmt
+                    js-arr-push! v-descs $ js-value:from $ js-object
+                      :attributes $ calcit.js/js-array $ js-object (:shaderLocation i) (:offset 0) (:format fmt)
+                      :arrayStride stride
+                      :stepMode |vertex
+                    recur $ inc i
+                  , &unit
+              comp-info .then $ fn (info)
+                fn-type $ Fn JsValue (-> Unit) (:features :js-ffi)
+                let
+                    handler-val $ js-prop (js-value:from js/globalThis) |__lagopusHandleCompilationInfo
+                  if (js-nullish? handler-val) &unit $ let
+                      h! $ js-cast handler-val $ Fn JsValue String (-> Unit) (:features :js-ffi)
+                    h! info shader-code
+              js-object (:type |object)
+                :hitRegion $ js-prop opts-val |hitRegion
+                :renderer $ make-painter $ js-object
+                  :topology $ opts :topology
+                  :shaderModule raw-shader-mod
+                  :vertexBuffersDescriptors v-descs
+                  :vertexBuffers v-bufs
+                  :verticesLength $ opts :vertices-length
+                  :indices indices-buf
+                  :indicesCount indices-count
+                  :getParams $ js-prop opts-val |getParams
+                  :textures $ js-prop opts-val |textures
+                  :label label-str
+                  :computeOptions $ js-prop opts-val |computeOptions
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsObject (-> JsObject) (:features :js-ffi :state)
+        'create-texture-from-source $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn create-texture-from-source (device source)
+            let
+                dev $ js-cast device GpuDevice
+                src $ js-cast source TextureSourceHost
+                w $ src :w
+                h $ src :h
+                tex $ dev .create-texture $ js-object
+                  :size $ js-object (:width w) (:height h)
+                  :format |rgba8unorm
+                  :usage 22
+                q $ js-cast (dev :queue) GpuQueue
+              q .copy-external-image-to-texture source
+                js-object $ :texture tex
+                js-object (:width w) (:height h)
+              , tex
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsObject JsObject (-> JsObject) (:features :js-ffi)
+        'enable-bloom! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn enable-bloom! () (state/set-bloom-enabled! true)
+          :examples $ []
+          :schema $ quote $ Fn (-> Unit) (:features :state)
+        'initialize-canvas-textures! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn initialize-canvas-textures! ()
+            let
+                dev $ js-cast (state/get-device) GpuDevice
+                win $ js-cast js/window WindowHost
+                dpr $ .unwrap-or
+                  js-nullish->option $ win :device-pixel-ratio
+                  , 1
+                w $ floor $ * (win :inner-width) dpr
+                h $ floor $ * (win :inner-height) dpr
+                depth-tex $ dev .create-texture $ js-object
+                  :size $ calcit.js/js-array w h
+                  :dimension |2d
+                  :format |depth24plus-stencil8
+                  :usage 17
+                canvas-tex $ dev .create-texture $ js-object
+                  :size $ calcit.js/js-array w h
+                  :format |bgra8unorm
+                  :usage 21
+              state/set-depth-texture! $ js-value:from depth-tex
+              state/set-canvas-texture! $ js-value:from canvas-tex
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (-> Unit) (:features :js-ffi :state)
+        'initialize-context! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn initialize-context! ()
+            let
+                nav $ js-cast js/navigator NavigatorHost
+              match
+                js-nullish->option $ nav :gpu
+                (:none)
+                  do
+                    js-shared/console-error! "|WebGPU cannot be initialized - navigator.gpu not found"
+                    js-value:from js/null
+                (:some gpu-obj)
+                  let
+                      gpu $ js-cast gpu-obj GpuApi
+                      adapter-val $ calcit.js/js-await $ gpu .request-adapter
+                    match (js-nullish->option adapter-val)
+                      (:none)
+                        do
+                          js-shared/console-error! "|WebGPU cannot be initialized - Adapter not found"
+                          js-value:from js/null
+                      (:some adapter-obj)
+                        let
+                            adapter $ js-cast adapter-obj GpuAdapter
+                            device $ calcit.js/js-await $ adapter .request-device
+                            dev-host $ js-cast device GpuDevice
+                            lost-p $ js-cast (dev-host :lost) PromiseHost
+                          lost-p .then $ fn (_info)
+                            fn-type $ Fn JsValue (-> Unit) (:features :js-ffi)
+                            js-shared/console-error! "|WebGPU device lost"
+                          state/set-device! $ js-value:from device
+                          let
+                              doc $ js-cast js/document DocumentHost
+                              canvas-val $ doc .get-element-by-id |canvas-container
+                            match (js-nullish->option canvas-val)
+                              (:none)
+                                do (js-shared/console-error! "|Canvas #canvas-container not found") (js-value:from js/null)
+                              (:some canvas-obj)
+                                let
+                                    canvas $ js-cast canvas-obj CanvasElement
+                                    ctx-val $ canvas .get-context |webgpu
+                                  match (js-nullish->option ctx-val)
+                                    (:none)
+                                      do (js-shared/console-error! "|Canvas does not support WebGPU") (js-value:from js/null)
+                                    (:some ctx-obj)
+                                      let
+                                          ctx $ js-cast ctx-obj GpuCanvasContext
+                                          win $ js-cast js/window WindowHost
+                                          dpr $ .unwrap-or
+                                            js-nullish->option $ win :device-pixel-ratio
+                                            , 1
+                                          w $ floor $ * (win :inner-width) dpr
+                                          h $ floor $ * (win :inner-height) dpr
+                                          fmt $ gpu .get-preferred-canvas-format
+                                        calcit.js/js-set canvas :width w
+                                        calcit.js/js-set canvas :height h
+                                        ctx .configure $ js-object (:device device) (:format fmt) (:usage 17) (:alphaMode |premultiplied)
+                                        state/set-context! $ js-value:from ctx-obj
+                                        js-value:from $ js-object $ :device device
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (-> JsValue) (:features :js-ffi :state) (:async)
+        'js-arr-len $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn js-arr-len (arr)
+            contract/expect-number |array.length $ js-prop arr |length
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsValue (-> Number) (:features :js-ffi)
+        'js-arr-push! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn js-arr-push! (arr val)
+            let
+                n $ js-arr-len $ js-value:from arr
+              calcit.js/aset arr n val
+              , &unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
+        'js-prop $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn js-prop (obj key)
+            js-value:from $ calcit.js/js-get obj key
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsValue String (-> JsValue) (:features :js-ffi)
+        'make-aligned-params-f32 $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn make-aligned-params-f32 (params-val)
+            if (js-nullish? params-val) (calcit.js/new js/Float32Array 4)
+              let
+                  len $ js-arr-len params-val
+                  rem4 $ - len $ *
+                    floor $ / len 4
+                    , 4
+                  padded $ if (= rem4 0)
+                    if (< len 4) 4 len
+                    + len $ - 4 rem4
+                  out $ calcit.js/new js/Float32Array padded
+                loop
+                    i 0
+                  if (< i len)
+                    do
+                      calcit.js/aset out i $ .unwrap-or
+                        js-value:as-number $ js-value:from $ calcit.js/aget params-val i
+                        , 0
+                      recur $ inc i
+                    , out
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsValue (-> JsObject) (:features :js-ffi)
+        'make-painter $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn make-painter (info)
+            let
+                pinfo $ js-cast info PainterInfoHost
+                dev $ js-cast (state/get-device) GpuDevice
+                ctx $ js-cast (state/get-context) GpuCanvasContext
+                nav $ js-cast js/navigator NavigatorHost
+                gpu $ js-cast
+                  .unwrap $ js-nullish->option $ nav :gpu
+                  , GpuApi
+                fmt $ gpu .get-preferred-canvas-format
+                label-str $ pinfo :label
+                topology $ pinfo :topology
+                strip-fmt $ if
+                  or (= topology |line-strip) (= topology |triangle-strip)
+                  js-value:from |uint32
+                  js-value:from js/undefined
+                shader-mod $ pinfo :shader-module
+                v-descs $ pinfo :vertex-buffers-descriptors
+                v-bufs $ pinfo :vertex-buffers
+                v-len $ pinfo :vertices-length
+                indices-val $ pinfo :indices
+                indices-count $ pinfo :indices-count
+                get-params-val $ pinfo :get-params
+                textures-val $ pinfo :textures
+                has-textures? $ if (js-nullish? textures-val) false $ >
+                  js-arr-len $ js-value:from textures-val
+                  , 0
+                compute-val $ pinfo :compute-options
+                has-compute? $ not $ js-nullish? compute-val
+                uniform-layout $ dev .create-bind-group-layout $ js-object
+                  :label $ str label-str |@render-uniform
+                  :entries $ calcit.js/js-array
+                    js-object (:binding 0) (:visibility 3)
+                      :buffer $ js-object $ :type |uniform
+                    js-object (:binding 1) (:visibility 3)
+                      :buffer $ js-object $ :type |uniform
+                tex-layout $ if has-textures?
+                  let
+                      t-n $ js-arr-len $ js-value:from textures-val
+                      entries $ calcit.js/js-array $ js-object (:binding 0) (:visibility 2)
+                        :sampler $ js-object
+                    loop
+                        i 0
+                      if (< i t-n)
+                        do
+                          js-arr-push! entries $ js-value:from $ js-object
+                            :binding $ + i 1
+                            :visibility 2
+                            :texture $ js-object
+                          recur $ inc i
+                        , &unit
+                    js-value:from $ dev .create-bind-group-layout $ js-object
+                      :label $ str label-str |@tex-layout
+                      :entries entries
+                  js-value:from js/null
+                tex-bg $ if has-textures?
+                  let
+                      t-n $ js-arr-len $ js-value:from textures-val
+                      sampler $ dev .create-sampler $ js-object (:magFilter |linear) (:minFilter |linear)
+                      entries $ calcit.js/js-array $ js-object (:binding 0) (:resource sampler)
+                    loop
+                        i 0
+                      if (< i t-n)
+                        let
+                            tex-host $ js-cast
+                              contract/expect-object |tex $ calcit.js/aget textures-val i
+                              , GpuTexture
+                          js-arr-push! entries $ js-value:from $ js-object
+                            :binding $ + i 1
+                            :resource $ tex-host .create-view
+                          recur $ inc i
+                        , &unit
+                    js-value:from $ dev .create-bind-group $ js-object
+                      :label $ str label-str |@tex-bg
+                      :layout tex-layout
+                      :entries entries
+                  js-value:from js/null
+                compute-p-layout $ dev .create-bind-group-layout $ js-object
+                  :label $ str label-str |@compute-p
+                  :entries $ calcit.js/js-array
+                    js-object (:binding 0) (:visibility 4)
+                      :buffer $ js-object $ :type |read-only-storage
+                    js-object (:binding 1) (:visibility 4)
+                      :buffer $ js-object $ :type |storage
+                render-p-layout $ dev .create-bind-group-layout $ js-object
+                  :label $ str label-str |@render-p
+                  :entries $ calcit.js/js-array
+                    js-object (:binding 0) (:visibility 3)
+                      :buffer $ js-object $ :type |read-only-storage
+                    js-object (:binding 1) (:visibility 3)
+                      :buffer $ js-object $ :type |read-only-storage
+                compute-u-layout $ dev .create-bind-group-layout $ js-object
+                  :label $ str label-str |@compute-u
+                  :entries $ calcit.js/js-array
+                    js-object (:binding 0) (:visibility 4)
+                      :buffer $ js-object $ :type |uniform
+                    js-object (:binding 1) (:visibility 4)
+                      :buffer $ js-object $ :type |uniform
+                compute-state $ if has-compute?
+                  let
+                      c-obj $ js-cast compute-val ComputeOptsHost
+                      init-buf $ c-obj :initial-buffer
+                      init-ta $ js-cast init-buf TypedArrayHost
+                      byte-len $ init-ta :byte-length
+                      p-count $ c-obj :particle-count
+                      buf0 $ create-gpu-buffer init-buf 160 (str label-str |@p0) false
+                      buf1 $ create-gpu-buffer init-buf 160 (str label-str |@p1) false
+                      c-bg0 $ dev .create-bind-group $ js-object (:layout compute-p-layout)
+                        :entries $ calcit.js/js-array
+                          js-object (:binding 0)
+                            :resource $ js-object (:buffer buf0) (:size byte-len)
+                          js-object (:binding 1)
+                            :resource $ js-object (:buffer buf1) (:size byte-len)
+                      c-bg1 $ dev .create-bind-group $ js-object (:layout compute-p-layout)
+                        :entries $ calcit.js/js-array
+                          js-object (:binding 0)
+                            :resource $ js-object (:buffer buf1) (:size byte-len)
+                          js-object (:binding 1)
+                            :resource $ js-object (:buffer buf0) (:size byte-len)
+                      r-bg0 $ dev .create-bind-group $ js-object (:layout render-p-layout)
+                        :entries $ calcit.js/js-array
+                          js-object (:binding 0)
+                            :resource $ js-object (:buffer buf0) (:size byte-len)
+                          js-object (:binding 1)
+                            :resource $ js-object (:buffer buf1) (:size byte-len)
+                      r-bg1 $ dev .create-bind-group $ js-object (:layout render-p-layout)
+                        :entries $ calcit.js/js-array
+                          js-object (:binding 0)
+                            :resource $ js-object (:buffer buf1) (:size byte-len)
+                          js-object (:binding 1)
+                            :resource $ js-object (:buffer buf0) (:size byte-len)
+                      c-pipe $ dev .create-compute-pipeline $ js-object
+                        :label $ str label-str |@compute
+                        :layout $ dev .create-pipeline-layout $ js-object
+                          :bindGroupLayouts $ calcit.js/js-array compute-u-layout compute-p-layout
+                        :compute $ js-object (:module shader-mod) (:entryPoint |main)
+                    js-value:from $ js-object (:pipeline c-pipe) (:cBg0 c-bg0) (:cBg1 c-bg1) (:rBg0 r-bg0) (:rBg1 r-bg1) (:count p-count)
+                  js-value:from js/null
+                pipe-layouts $ calcit.js/js-array uniform-layout
+                blend-state $ js-object
+                  :color $ js-object (:srcFactor |src-alpha) (:dstFactor |one-minus-src-alpha) (:operation |add)
+                  :alpha $ js-object (:srcFactor |one) (:dstFactor |one-minus-src-alpha) (:operation |add)
+                uniform-f32 $ calcit.js/new js/Float32Array 20
+                uniform-buf $ dev .create-buffer $ js-object
+                  :label $ str label-str |@u
+                  :size 80
+                  :usage 72
+              if has-textures? (js-arr-push! pipe-layouts tex-layout) &unit
+              if has-compute?
+                js-arr-push! pipe-layouts $ js-value:from render-p-layout
+                , &unit
+              let
+                  render-pipe $ dev .create-render-pipeline $ js-object
+                    :label $ str label-str |@render
+                    :layout $ dev .create-pipeline-layout $ js-object (:bindGroupLayouts pipe-layouts)
+                    :vertex $ js-object (:module shader-mod) (:entryPoint |vertex_main) (:buffers v-descs)
+                    :fragment $ js-object (:module shader-mod) (:entryPoint |fragment_main)
+                      :targets $ calcit.js/js-array $ js-object (:format fmt) (:blend blend-state)
+                    :primitive $ js-object (:topology topology) (:stripIndexFormat strip-fmt)
+                    :depthStencil $ js-object (:depthWriteEnabled true) (:depthCompare |less) (:format |depth24plus-stencil8)
+                  queue $ js-cast (dev :queue) GpuQueue
+                fn (loop-times command-encoder)
+                  fn-type $ Fn Number JsObject (-> Unit) (:features :js-ffi :state)
+                  let
+                      look-at $ persp/new-lookat-point
+                      look-dist $ persp/v-length look-at
+                      fwd $ persp/v-normalize look-at
+                      up @persp/*viewer-upward
+                      right $ persp/v-cross fwd up
+                      win $ js-cast js/window WindowHost
+                      win-w $ win :inner-width
+                      win-h $ win :inner-height
+                      vp-ratio $ / win-h $ if (< win-w 1) 1 win-w
+                      v-scale @persp/*viewer-scale
+                      v-pos @persp/*viewer-position
+                    calcit.js/aset uniform-f32 0 state/cone-back-scale
+                    calcit.js/aset uniform-f32 1 vp-ratio
+                    calcit.js/aset uniform-f32 2 look-dist
+                    calcit.js/aset uniform-f32 3 v-scale
+                    calcit.js/aset uniform-f32 4 $ persp/v-at fwd 0
+                    calcit.js/aset uniform-f32 5 $ persp/v-at fwd 1
+                    calcit.js/aset uniform-f32 6 $ persp/v-at fwd 2
+                    calcit.js/aset uniform-f32 7 0
+                    calcit.js/aset uniform-f32 8 $ persp/v-at up 0
+                    calcit.js/aset uniform-f32 9 $ persp/v-at up 1
+                    calcit.js/aset uniform-f32 10 $ persp/v-at up 2
+                    calcit.js/aset uniform-f32 11 0
+                    calcit.js/aset uniform-f32 12 $ persp/v-at right 0
+                    calcit.js/aset uniform-f32 13 $ persp/v-at right 1
+                    calcit.js/aset uniform-f32 14 $ persp/v-at right 2
+                    calcit.js/aset uniform-f32 15 0
+                    calcit.js/aset uniform-f32 16 $ persp/v-at v-pos 0
+                    calcit.js/aset uniform-f32 17 $ persp/v-at v-pos 1
+                    calcit.js/aset uniform-f32 18 $ persp/v-at v-pos 2
+                    calcit.js/aset uniform-f32 19 0
+                    queue .write-buffer uniform-buf 0 uniform-f32
+                    let
+                        raw-params $ if (js-nullish? get-params-val) (js-value:from js/null)
+                          let
+                              gp! $ js-cast get-params-val $ Fn (-> JsValue) (:features :js-ffi)
+                            gp!
+                        params-f32 $ make-aligned-params-f32 raw-params
+                        params-buf $ create-gpu-buffer params-f32 72 |params false
+                        u-entries $ calcit.js/js-array
+                          js-object (:binding 0)
+                            :resource $ js-object $ :buffer uniform-buf
+                          js-object (:binding 1)
+                            :resource $ js-object $ :buffer params-buf
+                        enc $ js-cast command-encoder GpuCommandEncoder
+                        ping $ - loop-times $ *
+                          floor $ / loop-times 2
+                          , 2
+                      if has-compute?
+                        let
+                            cs $ js-cast compute-state ComputeStateHost
+                            c-pass $ js-cast (enc .begin-compute-pass) GpuComputePassEncoder
+                            c-bg $ if (= ping 0) (cs :c-bg0) (cs :c-bg1)
+                            c-u-bg $ dev .create-bind-group $ js-object (:layout compute-u-layout) (:entries u-entries)
+                            p-cnt $ cs :count
+                          c-pass .set-pipeline $ cs :pipeline
+                          c-pass .set-bind-group 0 c-u-bg
+                          c-pass .set-bind-group 1 c-bg
+                          c-pass .dispatch-workgroups $ ceil $ / p-cnt 64
+                          c-pass .end
+                        , &unit
+                      let
+                          need-clear? $ state/get-buffer-need-clear
+                          load-op $ if need-clear? |clear |load
+                          cc-val $ state/get-clear-color
+                          clear-val $ if (js-nullish? cc-val)
+                            js-value:from $ js-object (:r 0) (:g 0) (:b 0) (:a 1)
+                            , cc-val
+                          depth-tex $ js-cast (state/get-depth-texture) GpuTexture
+                          swap-tex $ js-cast (ctx .get-current-texture) GpuTexture
+                          view $ swap-tex .create-view
+                          r-u-bg $ dev .create-bind-group $ js-object (:layout uniform-layout) (:entries u-entries)
+                        state/set-buffer-need-clear! false
+                        let
+                            r-pass $ js-cast
+                              enc .begin-render-pass $ js-object
+                                :label $ str label-str |@render
+                                :colorAttachments $ calcit.js/js-array $ js-object (:clearValue clear-val) (:loadOp load-op) (:storeOp |store) (:view view)
+                                :depthStencilAttachment $ js-object
+                                  :view $ depth-tex .create-view
+                                  :depthClearValue 1
+                                  :depthLoadOp load-op
+                                  :depthStoreOp |store
+                                  :stencilLoadOp |clear
+                                  :stencilStoreOp |store
+                              , GpuRenderPassEncoder
+                          r-pass .set-pipeline render-pipe
+                          r-pass .set-bind-group 0 r-u-bg
+                          if has-textures?
+                            r-pass .set-bind-group 1 $ contract/expect-object |tbg tex-bg
+                            , &unit
+                          if has-compute?
+                            let
+                                cs $ js-cast compute-state ComputeStateHost
+                                r-bg $ if (= ping 0) (cs :r-bg0) (cs :r-bg1)
+                              r-pass .set-bind-group 1 r-bg
+                            , &unit
+                          let
+                              vb-n $ js-arr-len $ js-value:from v-bufs
+                            loop
+                                vi 0
+                              if (< vi vb-n)
+                                do
+                                  r-pass .set-vertex-buffer vi $ contract/expect-object |vb $ calcit.js/aget v-bufs vi
+                                  recur $ inc vi
+                                , &unit
+                          if
+                            not $ js-nullish? indices-val
+                            do
+                              r-pass .set-index-buffer (contract/expect-object |ib indices-val) |uint32
+                              r-pass .draw-indexed indices-count
+                            r-pass .draw v-len
+                          r-pass .end
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsObject
+            -> $ Fn Number JsObject (-> Unit) (:features :js-ffi :state)
+            :features :js-ffi :state
+        'new-buffer-format-array $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn new-buffer-format-array (fmt data)
+            contract/expect-object |typed-array $ if (= fmt |uint32) (js/Uint32Array.from data) (js/Float32Array.from data)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn String (JsNullish JsObject) (-> JsObject) (:features :js-ffi)
+        'new-buffer-format-length $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn new-buffer-format-length (fmt size)
+            cond
+                = fmt |float32
+                calcit.js/new js/Float32Array size
+              (= fmt |float32x2)
+                calcit.js/new js/Float32Array $ * size 2
+              (= fmt |float32x3)
+                calcit.js/new js/Float32Array $ * size 3
+              (= fmt |float32x4)
+                calcit.js/new js/Float32Array $ * size 4
+              (= fmt |uint32) (calcit.js/new js/Uint32Array size)
+              true $ raise $ str "|unsupported format " fmt
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn String Number (-> JsObject) (:features :js-ffi)
+        'paint-lagopus-tree! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn paint-lagopus-tree! ()
+            let
+                dev-val $ state/get-device
+              if (js-nullish? dev-val) &unit $ let
+                  dev $ js-cast dev-val GpuDevice
+                  enc-obj $ dev .create-command-encoder $ js-object (:label "|lagopus shared")
+                  enc $ js-cast enc-obj GpuCommandEncoder
+                  cnt $ state/next-paint-counter!
+                  queue $ js-cast (dev :queue) GpuQueue
+                state/set-buffer-need-clear! true
+                call-tree-renderers! cnt enc-obj $ state/get-lagopus-tree
+                if (state/get-buffer-need-clear) (clear-canvas! enc-obj) &unit
+                queue .submit $ calcit.js/js-array $ enc .finish
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (-> Unit) (:features :js-ffi :state)
+        'read-format-size $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn read-format-size (fmt)
+            cond
+                = fmt |float32
+                , 4
+              (= fmt |float32x2) 8
+              (= fmt |float32x3) 12
+              (= fmt |float32x4) 16
+              (= fmt |uint32) 4
+              (= fmt |uint32x2) 8
+              (= fmt |uint32x3) 12
+              (= fmt |uint32x4) 16
+              true $ raise $ str "|Unimplemented format size for: " fmt
+          :examples $ []
+          :schema $ quote $ Fn String (-> Number)
+        'render-lagopus-tree! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn render-lagopus-tree! (tree dispatch) (state/set-proxied-dispatch! dispatch)
+            state/set-lagopus-tree! $ js-value:from tree
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsObject JsValue (-> Unit) (:features :js-ffi :state)
+        'reset-canvas-size! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn reset-canvas-size! (canvas)
+            let
+                el $ js-cast canvas CanvasElement
+                st $ js-cast (el :style) CanvasStyle
+                win $ js-cast js/window WindowHost
+                dpr $ .unwrap-or
+                  js-nullish->option $ win :device-pixel-ratio
+                  , 1
+                win-w $ win :inner-width
+                win-h $ win :inner-height
+              calcit.js/js-set st :height $ str win-h |px
+              calcit.js/js-set st :width $ str win-w |px
+              calcit.js/js-set el :height $ floor $ * win-h dpr
+              calcit.js/js-set el :width $ floor $ * win-w dpr
+              , &unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsObject (-> Unit) (:features :js-ffi)
+        'u32buffer $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn u32buffer (data)
+            contract/expect-object |u32 $ js/Uint32Array.from data
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsObject (-> JsObject) (:features :js-ffi)
+      :ns $ %{} 'NsEntry (:doc |)
+        :code $ quote $ ns lagopus.core.gpu
+          :require (lagopus.core.state :as state) (lagopus.core.perspective :as persp) (js-ffi.contract :as contract) (js-ffi.shared :as js-shared)
+    'lagopus.core.perspective $ %{} 'FileEntry
+      :defs $ {}
+        '*viewer-forward $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *viewer-forward ([] 0 0 -1)
+          :examples $ []
+          :schema $ quote $ Ref (List Number)
+        '*viewer-position $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *viewer-position ([] 0 0 600)
+          :examples $ []
+          :schema $ quote $ Ref (List Number)
+        '*viewer-scale $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *viewer-scale 1
+          :examples $ []
+          :schema $ quote $ Ref Number
+        '*viewer-upward $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *viewer-upward ([] 0 1 0)
+          :examples $ []
+          :schema $ quote $ Ref (List Number)
+        'c-distance $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn c-distance (a b)
+            let
+                dx $ - (v-at a 0) (v-at b 0)
+                dy $ - (v-at a 1) (v-at b 1)
+              sqrt $ + (* dx dx) (* dy dy)
+          :examples $ []
+          :schema $ quote $ Fn (List Number) (List Number) (-> Number)
+        'change-scale-by! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn change-scale-by! (v)
+            let
+                cur @*viewer-scale
+                next $ + cur $ * cur v
+              if (>= next 0.1)
+                do (reset! *viewer-scale next) &unit
+                , &unit
+          :examples $ []
+          :schema $ quote $ Fn Number (-> Unit) (:features :state)
+        'get-viewer-forward-js $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn get-viewer-forward-js ()
+            let
+                v @*viewer-forward
+              calcit.js/js-array (v-at v 0) (v-at v 1) (v-at v 2)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (-> JsObject) (:features :js-ffi :state)
+        'get-viewer-position-js $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn get-viewer-position-js ()
+            let
+                v @*viewer-position
+              calcit.js/js-array (v-at v 0) (v-at v 1) (v-at v 2)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (-> JsObject) (:features :js-ffi :state)
+        'get-viewer-scale $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn get-viewer-scale () @*viewer-scale
+          :examples $ []
+          :schema $ quote $ Fn (-> Number) (:features :state)
+        'get-viewer-upward-js $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn get-viewer-upward-js ()
+            let
+                v @*viewer-upward
+              calcit.js/js-array (v-at v 0) (v-at v 1) (v-at v 2)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (-> JsObject) (:features :js-ffi :state)
+        'move-viewer-by! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn move-viewer-by! (x0 y0 z0)
+            let
+                move-ratio $ / 1 @*viewer-scale
+                dv $ to-viewer-axis x0 y0 z0
+                pos @*viewer-position
+              reset! *viewer-position $ v-add pos $ v-scale dv move-ratio
+              , &unit
+          :examples $ []
+          :schema $ quote $ Fn Number Number Number (-> Unit) (:features :state)
+        'new-lookat-point $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn new-lookat-point () (v-scale @*viewer-forward 600)
+          :examples $ []
+          :schema $ quote $ Fn
+            -> $ List Number
+            :features :state
+        'new-lookat-point-js $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn new-lookat-point-js ()
+            let
+                v $ new-lookat-point
+              calcit.js/js-array (v-at v 0) (v-at v 1) (v-at v 2)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (-> JsObject) (:features :js-ffi :state)
+        'rotate-glance-by! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn rotate-glance-by! (x y)
+            let
+                move-ratio $ / 1 @*viewer-scale
+              if (not= x 0)
+                let
+                    da $ * x 0.1 move-ratio
+                    forward @*viewer-forward
+                    upward @*viewer-upward
+                    rightward $ v-cross upward forward
+                  reset! *viewer-forward $ v-add
+                    v-scale forward $ cos da
+                    v-scale rightward $ sin da
+                  , &unit
+                , &unit
+              if (not= y 0)
+                let
+                    da $ * y 0.1 move-ratio
+                    forward @*viewer-forward
+                    upward @*viewer-upward
+                  reset! *viewer-forward $ v-add
+                    v-scale forward $ cos da
+                    v-scale upward $ sin da
+                  reset! *viewer-upward $ v-add
+                    v-scale upward $ cos da
+                    v-scale forward $ - 0 $ sin da
+                  , &unit
+                , &unit
+          :examples $ []
+          :schema $ quote $ Fn Number Number (-> Unit) (:features :state)
+        'set-viewer-forward-js! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn set-viewer-forward-js! (arr)
+            reset! *viewer-forward $ decode-map-as (calcit.js/to-calcit-data arr) (List Number)
+            , &unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsObject (-> Unit) (:features :js-ffi :state)
+        'set-viewer-position-js! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn set-viewer-position-js! (arr)
+            reset! *viewer-position $ decode-map-as (calcit.js/to-calcit-data arr) (List Number)
+            , &unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsObject (-> Unit) (:features :js-ffi :state)
+        'set-viewer-scale! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn set-viewer-scale! (v) (reset! *viewer-scale v) &unit
+          :examples $ []
+          :schema $ quote $ Fn Number (-> Unit) (:features :state)
+        'set-viewer-upward-js! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn set-viewer-upward-js! (arr)
+            reset! *viewer-upward $ decode-map-as (calcit.js/to-calcit-data arr) (List Number)
+            , &unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsObject (-> Unit) (:features :js-ffi :state)
+        'spin-glance-by! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn spin-glance-by! (v)
+            if (not= v 0)
+              let
+                  move-ratio $ / 1 @*viewer-scale
+                  da $ * v 0.1 move-ratio
+                  forward @*viewer-forward
+                  upward @*viewer-upward
+                  rightward $ v-cross upward forward
+                reset! *viewer-upward $ v-add
+                  v-scale upward $ cos da
+                  v-scale rightward $ sin da
+                , &unit
+              , &unit
+          :examples $ []
+          :schema $ quote $ Fn Number (-> Unit) (:features :state)
+        'to-viewer-axis $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn to-viewer-axis (x y z)
+            let
+                forward @*viewer-forward
+                upward @*viewer-upward
+                rightward $ v-cross upward forward
+              v-add
+                v-add
+                  v-scale rightward $ - 0 x
+                  v-scale upward y
+                v-scale forward $ - 0 z
+          :examples $ []
+          :schema $ quote $ Fn Number Number Number
+            -> $ List Number
+            :features :state
+        'transform-3d $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn transform-3d (p0)
+            let
+                point $ v-sub p0 @*viewer-position
+                look-distance $ new-lookat-point
+                upward @*viewer-upward
+                rightward $ v-cross upward @*viewer-forward
+                s cone-back-scale
+                r $ / (v-dot point look-distance) (v-square look-distance)
+                screen-scale $ / (+ s 1) (+ r s)
+                yp $ * (v-dot point upward) screen-scale
+                xp $ *
+                  - 0 $ v-dot point rightward
+                  , screen-scale
+                scale @*viewer-scale
+              [] (* xp scale) (* yp scale) (* r scale)
+          :examples $ []
+          :schema $ quote $ Fn (List Number)
+            -> $ List Number
+            :features :state
+        'v-add $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn v-add (a b)
+            []
+              + (v-at a 0) (v-at b 0)
+              + (v-at a 1) (v-at b 1)
+              + (v-at a 2) (v-at b 2)
+          :examples $ []
+          :schema $ quote $ Fn (List Number) (List Number)
+            -> $ List Number
+        'v-at $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn v-at (v idx)
+            .unwrap-or (nth v idx) 0
+          :examples $ []
+          :schema $ quote $ Fn (List Number) Number (-> Number)
+        'v-cross $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn v-cross (a b)
+            let
+                ax $ v-at a 0
+                ay $ v-at a 1
+                az $ v-at a 2
+                bx $ v-at b 0
+                by $ v-at b 1
+                bz $ v-at b 2
+              []
+                - (* ay bz) (* az by)
+                - (* az bx) (* ax bz)
+                - (* ax by) (* ay bx)
+          :examples $ []
+          :schema $ quote $ Fn (List Number) (List Number)
+            -> $ List Number
+        'v-dot $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn v-dot (a b)
+            +
+              * (v-at a 0) (v-at b 0)
+              * (v-at a 1) (v-at b 1)
+              * (v-at a 2) (v-at b 2)
+          :examples $ []
+          :schema $ quote $ Fn (List Number) (List Number) (-> Number)
+        'v-length $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn v-length (v)
+            sqrt $ v-square v
+          :examples $ []
+          :schema $ quote $ Fn (List Number) (-> Number)
+        'v-normalize $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn v-normalize (v)
+            let
+                len $ v-length v
+              if (> len 0.000001)
+                v-scale v $ / 1 len
+                , v
+          :examples $ []
+          :schema $ quote $ Fn (List Number)
+            -> $ List Number
+        'v-scale $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn v-scale (v s)
+            []
+              * (v-at v 0) s
+              * (v-at v 1) s
+              * (v-at v 2) s
+          :examples $ []
+          :schema $ quote $ Fn (List Number) Number
+            -> $ List Number
+        'v-square $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn v-square (v)
+            let
+                x $ v-at v 0
+                y $ v-at v 1
+                z $ v-at v 2
+              + (* x x) (* y y) (* z z)
+          :examples $ []
+          :schema $ quote $ Fn (List Number) (-> Number)
+        'v-sub $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn v-sub (a b)
+            []
+              - (v-at a 0) (v-at b 0)
+              - (v-at a 1) (v-at b 1)
+              - (v-at a 2) (v-at b 2)
+          :examples $ []
+          :schema $ quote $ Fn (List Number) (List Number)
+            -> $ List Number
+      :ns $ %{} 'NsEntry (:doc |)
+        :code $ quote $ ns lagopus.core.perspective
+          :require $ lagopus.core.state :refer $ cone-back-scale
+    'lagopus.core.state $ %{} 'FileEntry
+      :defs $ {}
+        '*bloom-enabled $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *bloom-enabled false
+          :examples $ []
+          :schema $ quote $ Ref Bool
+        '*buffer-need-clear $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *buffer-need-clear true
+          :examples $ []
+          :schema $ quote $ Ref Bool
+        '*canvas-texture $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *canvas-texture None
+          :examples $ []
+          :schema $ quote $ Ref (Option JsValue)
+        '*clear-color $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *clear-color None
+          :examples $ []
+          :schema $ quote $ Ref (Option JsValue)
+        '*context $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *context None
+          :examples $ []
+          :schema $ quote $ Ref (Option JsValue)
+        '*depth-texture $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *depth-texture None
+          :examples $ []
+          :schema $ quote $ Ref (Option JsValue)
+        '*device $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *device None
+          :examples $ []
+          :schema $ quote $ Ref (Option JsValue)
+        '*lagopus-tree $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *lagopus-tree None
+          :examples $ []
+          :schema $ quote $ Ref (Option JsValue)
+        '*mouse-holding-paths $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *mouse-holding-paths ([])
+          :examples $ []
+          :schema $ quote $ Ref
+            List $ List Number
+        '*paint-counter $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *paint-counter 0
+          :examples $ []
+          :schema $ quote $ Ref Number
+        '*proxied-dispatch $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *proxied-dispatch None
+          :examples $ []
+          :schema $ quote $ Ref (Option JsValue)
+        'cone-back-scale $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def cone-back-scale 0.5
+          :examples $ []
+          :schema $ quote Number
+        'get-bloom-enabled $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn get-bloom-enabled () @*bloom-enabled
+          :examples $ []
+          :schema $ quote $ Fn (-> Bool) (:features :state)
+        'get-buffer-need-clear $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn get-buffer-need-clear () @*buffer-need-clear
+          :examples $ []
+          :schema $ quote $ Fn (-> Bool) (:features :state)
+        'get-canvas-texture $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn get-canvas-texture () (unwrap-js-opt @*canvas-texture)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (-> JsValue) (:features :js-ffi :state)
+        'get-clear-color $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn get-clear-color () (unwrap-js-opt @*clear-color)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (-> JsValue) (:features :js-ffi :state)
+        'get-context $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn get-context () (unwrap-js-opt @*context)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (-> JsValue) (:features :js-ffi :state)
+        'get-depth-texture $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn get-depth-texture () (unwrap-js-opt @*depth-texture)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (-> JsValue) (:features :js-ffi :state)
+        'get-device $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn get-device () (unwrap-js-opt @*device)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (-> JsValue) (:features :js-ffi :state)
+        'get-lagopus-tree $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn get-lagopus-tree () (unwrap-js-opt @*lagopus-tree)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (-> JsValue) (:features :js-ffi :state)
+        'get-proxied-dispatch $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn get-proxied-dispatch () (unwrap-js-opt @*proxied-dispatch)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (-> JsValue) (:features :js-ffi :state)
+        'next-paint-counter! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn next-paint-counter! ()
+            let
+                c @*paint-counter
+              swap! *paint-counter inc
+              , c
+          :examples $ []
+          :schema $ quote $ Fn (-> Number) (:features :state)
+        'set-bloom-enabled! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn set-bloom-enabled! (v) (reset! *bloom-enabled v) &unit
+          :examples $ []
+          :schema $ quote $ Fn Bool (-> Unit) (:features :state)
+        'set-buffer-need-clear! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn set-buffer-need-clear! (v) (reset! *buffer-need-clear v) &unit
+          :examples $ []
+          :schema $ quote $ Fn Bool (-> Unit) (:features :state)
+        'set-canvas-texture! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn set-canvas-texture! (v)
+            reset! *canvas-texture $ wrap-js-opt v
+            , &unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsValue (-> Unit) (:features :js-ffi :state)
+        'set-clear-color! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn set-clear-color! (v)
+            reset! *clear-color $ wrap-js-opt v
+            , &unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsValue (-> Unit) (:features :js-ffi :state)
+        'set-context! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn set-context! (v)
+            reset! *context $ wrap-js-opt v
+            , &unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsValue (-> Unit) (:features :js-ffi :state)
+        'set-depth-texture! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn set-depth-texture! (v)
+            reset! *depth-texture $ wrap-js-opt v
+            , &unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsValue (-> Unit) (:features :js-ffi :state)
+        'set-device! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn set-device! (v)
+            reset! *device $ wrap-js-opt v
+            , &unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsValue (-> Unit) (:features :js-ffi :state)
+        'set-lagopus-tree! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn set-lagopus-tree! (v)
+            reset! *lagopus-tree $ wrap-js-opt v
+            , &unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsValue (-> Unit) (:features :js-ffi :state)
+        'set-proxied-dispatch! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn set-proxied-dispatch! (v)
+            reset! *proxied-dispatch $ wrap-js-opt v
+            , &unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsValue (-> Unit) (:features :js-ffi :state)
+        'threshold $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def threshold 0.016
+          :examples $ []
+          :schema $ quote Number
+        'unwrap-js-opt $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn unwrap-js-opt (opt)
+            match opt
+              (:some v) v
+              (:none) (js-value:from js/null)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (Option JsValue) (-> JsValue) (:features :js-ffi)
+        'wrap-js-opt $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn wrap-js-opt (v)
+            if (js-nullish? v) None $ Some v
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsValue
+            -> $ Option JsValue
+            :features :js-ffi
+      :ns $ %{} 'NsEntry (:doc |)
+        :code $ quote $ ns lagopus.core.state
+          :require $ calcit.js :as js
+    'lagopus.core.widgets $ %{} 'FileEntry
+      :defs $ {}
+        '*drag-cache $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *drag-cache ([] 0 0)
+          :examples $ []
+          :schema $ quote $ Ref (List Number)
+        'PointerXY $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait PointerXY (:client-x Number) (:client-y Number)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'WidgetPropsHost $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait WidgetPropsHost (:position JsObject)
+            :size $ JsNullish Number
+            :color $ JsNullish JsObject
+            :ignore-moving $ JsNullish Bool
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'build-octa-renderer $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn build-octa-renderer (label pos-list size color-list hit-region)
+            let
+                geo $ [] ([] 1 0 0) ([] -1 0 0) ([] 0 1 0) ([] 0 -1 0) ([] 0 0 1) ([] 0 0 -1)
+                indices $ [] 0 5 2 1 4 2 1 5 3 0 4 3
+                pos-buf $ calcit.js/new js/Float32Array 48
+                col-buf $ calcit.js/new js/Float32Array 48
+                px $ persp/v-at pos-list 0
+                py $ persp/v-at pos-list 1
+                pz $ persp/v-at pos-list 2
+                cr $ persp/v-at color-list 0
+                cg $ persp/v-at color-list 1
+                cb $ persp/v-at color-list 2
+                ca $ persp/v-at color-list 3
+              loop
+                  i 0
+                if (< i 12)
+                  let
+                      gi $ .unwrap-or (nth indices i) 0
+                      g $ .unwrap-or (nth geo gi) ([] 0 0 0)
+                      off $ * i 4
+                    calcit.js/aset pos-buf off $ + px $ * (persp/v-at g 0) size
+                    calcit.js/aset pos-buf (+ off 1)
+                      + py $ * (persp/v-at g 1) size
+                    calcit.js/aset pos-buf (+ off 2)
+                      + pz $ * (persp/v-at g 2) size
+                    calcit.js/aset pos-buf (+ off 3) 1
+                    calcit.js/aset col-buf off cr
+                    calcit.js/aset col-buf (+ off 1) cg
+                    calcit.js/aset col-buf (+ off 2) cb
+                    calcit.js/aset col-buf (+ off 3) ca
+                    recur $ inc i
+                  , &unit
+              core-gpu/create-renderer $ js-object (:label label) (:topology |triangle-list) (:shader wgsl-widget-triangle) (:hitRegion hit-region) (:verticesLength 12)
+                :vertices $ calcit.js/js-array pos-buf col-buf
+                :attrsList $ calcit.js/js-array
+                  js-object (:field |position) (:format |float32x4)
+                  js-object (:field |color) (:format |float32x4)
+                :indices js/null
+                :getParams js/null
+                :textures $ calcit.js/js-array
+                :computeOptions js/null
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn String (List Number) Number (List Number) JsObject (-> JsObject) (:features :js-ffi :state)
+        'calculate-drag-scale $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn calculate-drag-scale (pos-list look-dist s)
+            let
+                diff $ persp/v-sub pos-list @persp/*viewer-position
+                r $ / (persp/v-dot diff look-dist) (persp/v-square look-dist)
+                win $ js-cast js/window core-gpu/WindowHost
+                scale-radio $ * (win :inner-width) 0.002 0.5
+                screen-scale $ / (+ r s) (+ s 1)
+              * (/ screen-scale scale-radio) (/ 1 @persp/*viewer-scale)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (List Number) (List Number) Number (-> Number) (:features :js-ffi :state)
+        'comp-button $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn comp-button (props on-click)
+            let
+                pv $ js-value:from props
+                pos-js $ core-gpu/js-prop pv |position
+                pos-list $ decode-map-as (calcit.js/to-calcit-data pos-js) (List Number)
+                size-val $ core-gpu/js-prop pv |size
+                size $ if (js-nullish? size-val) 20 $ contract/expect-number |size size-val
+                color-val $ core-gpu/js-prop pv |color
+                color-list $ if (js-nullish? color-val) ([] 0.6 1 0.56 1)
+                  decode-map-as (calcit.js/to-calcit-data color-val) (List Number)
+                cb! $ js-cast on-click $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
+                hit-region $ js-object (:position pos-js) (:radius size)
+                  :onHit $ fn (e d)
+                    fn-type $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
+                    cb! e d
+              build-octa-renderer |button pos-list size color-list hit-region
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsObject JsValue (-> JsObject) (:features :js-ffi :state)
+        'comp-drag-point $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn comp-drag-point (props on-move)
+            let
+                pv $ js-value:from props
+                pos-js $ core-gpu/js-prop pv |position
+                pos-list $ decode-map-as (calcit.js/to-calcit-data pos-js) (List Number)
+                size-val $ core-gpu/js-prop pv |size
+                size $ if (js-nullish? size-val) 20 $ contract/expect-number |size size-val
+                ign-val $ core-gpu/js-prop pv |ignoreMoving
+                ignore-moving? $ if (js-nullish? ign-val) false $ contract/expect-bool |ignoreMoving ign-val
+                color-val $ core-gpu/js-prop pv |color
+                color-list $ if (js-nullish? color-val) ([] 0.6 1 0.56 1)
+                  decode-map-as (calcit.js/to-calcit-data color-val) (List Number)
+                cb! $ js-cast on-move $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
+                handle-drag! $ fn (x y d)
+                  fn-type $ Fn Number Number JsValue (-> Unit) (:features :js-ffi :state)
+                  let
+                      prev @*drag-cache
+                      dx $ - x $ persp/v-at prev 0
+                      dy $ - (persp/v-at prev 1) y
+                      look-dist $ persp/new-lookat-point
+                      up @persp/*viewer-upward
+                      right $ persp/v-scale (persp/v-cross up @persp/*viewer-forward) -1
+                      ds $ calculate-drag-scale pos-list look-dist state/cone-back-scale
+                      delta $ persp/v-scale
+                        persp/v-add (persp/v-scale right dx) (persp/v-scale up dy)
+                        , ds
+                      next-pos $ persp/v-add pos-list delta
+                    cb!
+                      calcit.js/js-array (persp/v-at next-pos 0) (persp/v-at next-pos 1) (persp/v-at next-pos 2)
+                      , d
+                hit-region $ js-object (:position pos-js) (:radius size)
+                  :onMousedown $ fn (e _d)
+                    fn-type $ Fn JsObject JsValue (-> Unit) (:features :js-ffi :state)
+                    let
+                        ev $ js-cast e PointerXY
+                      reset! *drag-cache $ [] (ev :client-x) (ev :client-y)
+                      , &unit
+                  :onMousemove $ if ignore-moving? (js-value:from js/undefined)
+                    js-value:from $ fn (e d)
+                      fn-type $ Fn JsObject JsValue (-> Unit) (:features :js-ffi :state)
+                      let
+                          ev $ js-cast e PointerXY
+                          x $ ev :client-x
+                          y $ ev :client-y
+                        handle-drag! x y d
+                        reset! *drag-cache $ [] x y
+                        , &unit
+                  :onMouseup $ fn (e d)
+                    fn-type $ Fn JsObject JsValue (-> Unit) (:features :js-ffi :state)
+                    let
+                        ev $ js-cast e PointerXY
+                      handle-drag! (ev :client-x) (ev :client-y) d
+              build-octa-renderer |drag-point pos-list size color-list hit-region
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsObject JsValue (-> JsObject) (:features :js-ffi :state)
+        'comp-flat-button $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn comp-flat-button (props on-click)
+            let
+                pv $ js-value:from props
+                pos-js $ core-gpu/js-prop pv |position
+                pos-list $ decode-map-as (calcit.js/to-calcit-data pos-js) (List Number)
+                size-val $ core-gpu/js-prop pv |size
+                size $ if (js-nullish? size-val) 20 $ contract/expect-number |size size-val
+                color-val $ core-gpu/js-prop pv |color
+                color-list $ if (js-nullish? color-val) ([] 0.6 1 0.56 1)
+                  decode-map-as (calcit.js/to-calcit-data color-val) (List Number)
+                cb! $ js-cast on-click $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
+                indices $ [] 0 1 2 0 2 3 0 3 4 0 4 5 0 5 6 0 6 1
+                pos-buf $ calcit.js/new js/Float32Array 72
+                col-buf $ calcit.js/new js/Float32Array 72
+                px $ persp/v-at pos-list 0
+                py $ persp/v-at pos-list 1
+                pz $ persp/v-at pos-list 2
+                cr $ persp/v-at color-list 0
+                cg $ persp/v-at color-list 1
+                cb $ persp/v-at color-list 2
+                ca $ persp/v-at color-list 3
+              loop
+                  i 0
+                if (< i 18)
+                  let
+                      gi $ .unwrap-or (nth indices i) 0
+                      off $ * i 4
+                    calcit.js/aset pos-buf off px
+                    calcit.js/aset pos-buf (+ off 1) py
+                    calcit.js/aset pos-buf (+ off 2) pz
+                    calcit.js/aset pos-buf (+ off 3) gi
+                    calcit.js/aset col-buf off cr
+                    calcit.js/aset col-buf (+ off 1) cg
+                    calcit.js/aset col-buf (+ off 2) cb
+                    calcit.js/aset col-buf (+ off 3) ca
+                    recur $ inc i
+                  , &unit
+              core-gpu/create-renderer $ js-object (:label |flat-button) (:topology |triangle-list) (:shader wgsl-widget-flat-button)
+                :hitRegion $ js-object (:position pos-js) (:radius size)
+                  :onHit $ fn (e d)
+                    fn-type $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
+                    cb! e d
+                :verticesLength 18
+                :vertices $ calcit.js/js-array pos-buf col-buf
+                :attrsList $ calcit.js/js-array
+                  js-object (:field |position) (:format |float32x4)
+                  js-object (:field |color) (:format |float32x4)
+                :indices js/null
+                :getParams $ fn ()
+                  fn-type $ Fn (-> JsObject) (:features :js-ffi)
+                  calcit.js/js-array size 0 0 0
+                :textures $ calcit.js/js-array
+                :computeOptions js/null
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsObject JsValue (-> JsObject) (:features :js-ffi :state)
+        'comp-slider $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn comp-slider (props on-move)
+            let
+                pv $ js-value:from props
+                pos-js $ core-gpu/js-prop pv |position
+                pos-list $ decode-map-as (calcit.js/to-calcit-data pos-js) (List Number)
+                size-val $ core-gpu/js-prop pv |size
+                size $ if (js-nullish? size-val) 20 $ contract/expect-number |size size-val
+                color-val $ core-gpu/js-prop pv |color
+                color-list $ if (js-nullish? color-val) ([] 0.6 1 0.56 1)
+                  decode-map-as (calcit.js/to-calcit-data color-val) (List Number)
+                cb! $ js-cast on-move $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
+                handle-drag! $ fn (x y d)
+                  fn-type $ Fn Number Number JsValue (-> Unit) (:features :js-ffi :state)
+                  let
+                      prev @*drag-cache
+                      dx $ - x $ persp/v-at prev 0
+                      dy $ - (persp/v-at prev 1) y
+                    cb! (calcit.js/js-array dx dy) d
+                hit-region $ js-object (:position pos-js) (:radius 20)
+                  :onMousedown $ fn (e _d)
+                    fn-type $ Fn JsObject JsValue (-> Unit) (:features :js-ffi :state)
+                    let
+                        ev $ js-cast e PointerXY
+                      reset! *drag-cache $ [] (ev :client-x) (ev :client-y)
+                      , &unit
+                  :onMousemove $ fn (e d)
+                    fn-type $ Fn JsObject JsValue (-> Unit) (:features :js-ffi :state)
+                    let
+                        ev $ js-cast e PointerXY
+                        x $ ev :client-x
+                        y $ ev :client-y
+                      handle-drag! x y d
+                      reset! *drag-cache $ [] x y
+                      , &unit
+                  :onMouseup $ fn (e d)
+                    fn-type $ Fn JsObject JsValue (-> Unit) (:features :js-ffi :state)
+                    let
+                        ev $ js-cast e PointerXY
+                      handle-drag! (ev :client-x) (ev :client-y) d
+              build-octa-renderer |slider pos-list size color-list hit-region
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsObject JsValue (-> JsObject) (:features :js-ffi :state)
+        'wgsl-widget-flat-button $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-widget-flat-button (inline-shader |widget-flat-button)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-widget-triangle $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-widget-triangle (inline-shader |widget-triangle)
+          :examples $ []
+          :schema $ quote String
+      :ns $ %{} 'NsEntry (:doc |)
+        :code $ quote $ ns lagopus.core.widgets
+          :require (lagopus.core.state :as state) (lagopus.core.perspective :as persp) (lagopus.core.gpu :as core-gpu)
+            lagopus.config :refer $ inline-shader
+            js-ffi.contract :as contract
     'lagopus.cursor $ %{} 'FileEntry
       :defs $ {}
         '>> $ %{} 'CodeEntry (:doc |)
@@ -3171,34 +5052,34 @@
         'initialize-device! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn initialize-device! ()
             let
-                initialize! $ js-cast initializeContext $ Fn
-                  -> $ JsNullish Context
-                  :async
-                context $ calcit.js/js-await $ initialize!
-              match (js-nullish->option context)
-                (:some ctx) (ctx :device)
-                (:none) (raise "|WebGPU context initialization failed")
+                ctx-val $ calcit.js/js-await $ core-gpu/initialize-context!
+              if (js-nullish? ctx-val) (raise "|WebGPU context initialization failed")
+                let
+                    ctx $ js-cast ctx-val Context
+                  ctx :device
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
-          :schema $ quote $ Fn (-> Device) (:features :js-ffi) (:async)
+          :schema $ quote $ Fn (-> Device) (:features :js-ffi :state) (:async)
         'load-texture! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn load-texture! (device url)
             let
                 fetch! $ js-cast js/fetch $ Fn String (-> Response) (:async)
                 decode! $ js-cast js/createImageBitmap $ Fn Blob (-> Bitmap) (:async)
-                upload! $ js-cast createTextureFromSource $ Fn Device JsObject (-> Texture)
                 response $ calcit.js/js-await $ fetch! url
                 blob $ calcit.js/js-await $ response .blob
                 bitmap $ calcit.js/js-await $ decode! blob
-              upload! device $ js-object (:source bitmap)
-                :w $ bitmap :width
-                :h $ bitmap :height
+                raw-tex $ core-gpu/create-texture-from-source
+                  contract/expect-object |device $ js-value:from device
+                  js-object (:source bitmap)
+                    :w $ bitmap :width
+                    :h $ bitmap :height
+              js-cast raw-tex Texture
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn Device String (-> Texture) (:features :js-ffi) (:async)
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns lagopus.gpu
-          :require $ |@triadica/lagopus :refer $ createTextureFromSource initializeContext
+          :require (lagopus.core.gpu :as core-gpu) (js-ffi.contract :as contract)
     'lagopus.main $ %{} 'FileEntry
       :defs $ {}
         '*global-textures $ %{} 'CodeEntry
@@ -3335,7 +5216,7 @@
         'resize! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn resize! (_event) (runtime/reset-canvas! canvas) (runtime/initialize-textures!) (runtime/paint!)
           :examples $ []
-          :schema $ quote $ Fn JsObject (-> Unit)
+          :schema $ quote $ Fn JsObject (-> Unit) (:features :state)
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns lagopus.main
           :require
@@ -3668,44 +5549,28 @@
     'lagopus.runtime $ %{} 'FileEntry
       :defs $ {}
         'enable-bloom! $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn enable-bloom! ()
-            let
-                invoke! $ js-cast enableBloom $ Fn (-> Unit)
-              invoke!
+          :code $ quote $ defn enable-bloom! () (core-gpu/enable-bloom!)
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
-          :schema $ quote $ Fn (-> Unit) (:features :js-ffi)
+          :schema $ quote $ Fn (-> Unit) (:features :js-ffi :state)
         'initialize-textures! $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn initialize-textures! ()
-            let
-                invoke! $ js-cast initializeCanvasTextures $ Fn (-> Unit)
-              invoke!
+          :code $ quote $ defn initialize-textures! () (core-gpu/initialize-canvas-textures!)
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
-          :schema $ quote $ Fn (-> Unit) (:features :js-ffi)
+          :schema $ quote $ Fn (-> Unit) (:features :js-ffi :state)
         'load-gamepad! $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn load-gamepad! ()
-            let
-                invoke! $ js-cast loadGamepadControl $ Fn (-> Unit)
-              invoke!
+          :code $ quote $ defn load-gamepad! () (core-events/load-gamepad-control!)
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> Unit) (:features :js-ffi)
         'paint! $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn paint! ()
-            let
-                invoke! $ js-cast paintLagopusTree $ Fn (-> Unit)
-              invoke!
+          :code $ quote $ defn paint! () (core-gpu/paint-lagopus-tree!)
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
-          :schema $ quote $ Fn (-> Unit) (:features :js-ffi)
+          :schema $ quote $ Fn (-> Unit) (:features :js-ffi :state)
         'register-shader-result! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn register-shader-result! (handler)
-            let
-                register! $ js-cast registerShaderResult $ Fn
-                  Fn lagopus.util/CompilationInfo String $ -> Unit
-                  -> Unit
-              register! handler
+            core-events/register-shader-result! $ js-value:from handler
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn
@@ -3714,9 +5579,7 @@
             :features :js-ffi
         'render-tree! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn render-tree! (tree dispatch!)
-            let
-                render! $ js-cast renderLagopusTree $ Fn JsObject JsValue (-> Unit)
-              render! tree $ js-value:from dispatch!
+            core-gpu/render-lagopus-tree! tree $ js-value:from dispatch!
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsObject
@@ -3726,25 +5589,18 @@
             :features :io :js-ffi :state
         'reset-canvas! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn reset-canvas! (canvas)
-            let
-                invoke! $ js-cast resetCanvasSize $ Fn lagopus.browser/Canvas (-> Unit)
-              invoke! canvas
+            core-gpu/reset-canvas-size! $ contract/expect-object |canvas $ js-value:from canvas
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn Canvas (-> Unit) (:features :js-ffi)
         'setup-mouse! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn setup-mouse! (canvas)
-            let
-                invoke! $ js-cast setupMouseEvents $ Fn lagopus.browser/Canvas (-> Unit)
-              invoke! canvas
+            core-events/setup-mouse-events! $ contract/expect-object |canvas $ js-value:from canvas
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
-          :schema $ quote $ Fn Canvas (-> Unit) (:features :js-ffi)
+          :schema $ quote $ Fn Canvas (-> Unit) (:features :js-ffi :state)
         'setup-remote! $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn setup-remote! ()
-            let
-                invoke! $ js-cast setupRemoteControl $ Fn (-> Unit)
-              invoke!
+          :code $ quote $ defn setup-remote! () (core-events/setup-remote-control!)
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> Unit) (:features :js-ffi)
@@ -3752,22 +5608,20 @@
           :code $ quote $ defn start-controls! ()
             let
                 render! $ js-cast renderControl $ Fn (-> Unit)
-                control! $ js-cast onControlEvent $ Fn Number JsObject JsObject (-> Unit)
                 start! $ js-cast startControlLoop $ Fn Number
-                  Fn Number JsObject JsObject $ -> Unit
+                  Fn Number JsObject JsObject (-> Unit) (:features :js-ffi :state)
                   -> Unit
               render!
-              start! 10 control!
+              start! 10 core-events/on-control-event!
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
-          :schema $ quote $ Fn (-> Unit) (:features :js-ffi)
+          :schema $ quote $ Fn (-> Unit) (:features :js-ffi :state)
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns lagopus.runtime
-          :require
-            |@triadica/lagopus :refer $ enableBloom initializeCanvasTextures paintLagopusTree resetCanvasSize setupMouseEvents loadGamepadControl onControlEvent registerShaderResult renderLagopusTree
+          :require (lagopus.core.gpu :as core-gpu) (lagopus.core.events :as core-events)
             |@triadica/touch-control :refer $ renderControl startControlLoop
-            |@triadica/lagopus/lib/remote-control.mjs :refer $ setupRemoteControl
             lagopus.browser :refer $ Canvas
+            js-ffi.contract :as contract
             lagopus.util :refer $ CompilationInfo
     'lagopus.util $ %{} 'FileEntry
       :defs $ {}
@@ -3827,7 +5681,6 @@
         'reset-clear-color! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn reset-clear-color! (color)
             let
-                color-atom $ js-cast atomClearColor ColorAtom
                 host-color $ if (enum? color)
                   match color
                     (:rgba r g b a)
@@ -3838,13 +5691,10 @@
                         :a $ decode-map-as a 'Number
                     _ $ raise $ str "|unknown color: " color
                   contract/expect-object |clear-color $ calcit.js/to-js-data color
-              color-atom .reset host-color
+              core-state/set-clear-color! $ js-value:from host-color
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
-          :schema $ quote $ Fn Color (-> Unit) (:generics Color) (:features :js-ffi) (:open :decode)
+          :schema $ quote $ Fn Color (-> Unit) (:generics Color) (:features :js-ffi :state) (:open :decode)
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns lagopus.util
-          :require (|bottom-tip :default hud!)
-            |@triadica/lagopus/lib/global :refer $ atomClearColor
-            js-ffi.contract :as contract
-            js-ffi.shared :as js-shared
+          :require (|bottom-tip :default hud!) (lagopus.core.state :as core-state) (js-ffi.contract :as contract) (js-ffi.shared :as js-shared)

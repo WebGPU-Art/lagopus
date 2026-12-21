@@ -1,22 +1,24 @@
 // Lagopus Optics v2.5 — 5-Stage Pass Graph + Temporal Feedback + Film Post-FX + Camera Rig + Presets HUD
-// Zero TypeScript; shares GPUDevice, GPUCanvasContext, DepthTexture & Gamepad/Touch Camera with @triadica/lagopus
+// Zero TypeScript; shares GPUDevice, GPUCanvasContext, DepthTexture & Gamepad/Touch Camera with pure Calcit lagopus.core.*
 
 import {
-  atomDevice,
-  atomContext,
-  atomDepthTexture,
-  atomBufferNeedClear,
-  atomCanvasTexture,
-  atomBloomEnabled,
-} from "@triadica/lagopus/lib/global.mjs";
-import { coneBackScale } from "@triadica/lagopus/lib/config.mjs";
+  get_device as getDevice,
+  get_context as getContext,
+  get_depth_texture as getDepthTexture,
+  set_depth_texture_$x_ as setDepthTexture,
+  set_buffer_need_clear_$x_ as setBufferNeedClear,
+  get_canvas_texture as getCanvasTexture,
+  set_canvas_texture_$x_ as setCanvasTexture,
+  get_bloom_enabled as getBloomEnabled,
+  cone_back_scale as coneBackScale,
+} from "./js-out/lagopus.core.state.mjs";
 import {
-  atomViewerPosition,
-  atomViewerScale,
-  atomViewerUpward,
-  newLookatPoint,
-} from "@triadica/lagopus/lib/perspective.mjs";
-import { paintLagopusTree } from "@triadica/lagopus/lib/paint.mjs";
+  get_viewer_position_js as getViewerPosition,
+  get_viewer_scale as getViewerScale,
+  get_viewer_upward_js as getViewerUpward,
+  new_lookat_point_js as newLookatPoint,
+} from "./js-out/lagopus.core.perspective.mjs";
+import { paint_lagopus_tree_$x_ as paintLagopusTree } from "./js-out/lagopus.core.gpu.mjs";
 import { vNormalize, vCross, vLength } from "@triadica/touch-control";
 import { buildProceduralTorusKnot, loadMeshFromFile } from "./mesh-loader.mjs";
 import { getCameraState, applyCameraState, tickCameraAutopilot } from "./camera-rig.mjs";
@@ -49,7 +51,7 @@ export function stopAnimationLoop() {
 }
 
 export async function waitGpuIdle() {
-  const device = atomDevice.deref();
+  const device = getDevice();
   if (device && device.queue && typeof device.queue.onSubmittedWorkDone === "function") {
     await device.queue.onSubmittedWorkDone();
   }
@@ -65,8 +67,8 @@ export function stepDeterministicFrame(dtSec = 1 / 60, timeSec = 0) {
 }
 
 export function setOfflineExportSize(width, height) {
-  const device = atomDevice.deref();
-  const context = atomContext.deref();
+  const device = getDevice();
+  const context = getContext();
   if (!device || !context) return;
   const canvas = context.canvas || document.querySelector("canvas");
   if (!canvas) return;
@@ -77,8 +79,8 @@ export function setOfflineExportSize(width, height) {
     stopAnimationLoop();
     const origW = canvas.width;
     const origH = canvas.height;
-    const origDepth = atomDepthTexture.deref();
-    const origCanvasTex = atomCanvasTexture.deref();
+    const origDepth = getDepthTexture();
+    const origCanvasTex = getCanvasTexture();
 
     canvas.width = width;
     canvas.height = height;
@@ -89,17 +91,17 @@ export function setOfflineExportSize(width, height) {
       format: "depth24plus-stencil8",
       usage: GPUTextureUsage.RENDER_ATTACHMENT,
     });
-    atomDepthTexture.reset(exportDepth);
+    setDepthTexture(exportDepth);
 
     let exportCanvasTex = null;
-    if (atomBloomEnabled.deref() && origCanvasTex) {
+    if (getBloomEnabled() && origCanvasTex) {
       exportCanvasTex = device.createTexture({
         label: "optics@offline-export-canvas",
         size: [width, height],
         format: origCanvasTex.format,
         usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
       });
-      atomCanvasTexture.reset(exportCanvasTex);
+      setCanvasTexture(exportCanvasTex);
     }
 
     exportSizeOverride = { width, height };
@@ -119,9 +121,9 @@ export function setOfflineExportSize(width, height) {
     exportSizeOverride = null;
     s.canvas.width = s.origW;
     s.canvas.height = s.origH;
-    atomDepthTexture.reset(s.origDepth);
+    setDepthTexture(s.origDepth);
     if (s.exportCanvasTex) {
-      atomCanvasTexture.reset(s.origCanvasTex);
+      setCanvasTexture(s.origCanvasTex);
       try { s.exportCanvasTex.destroy(); } catch (_e) {}
     }
     try { s.exportDepth.destroy(); } catch (_e) {}
@@ -375,8 +377,8 @@ function ensureSharedResources(device, mipShaderCode, meshGbufferShaderCode, pos
   });
 
   const postTargetFormat =
-    atomBloomEnabled.deref() && atomCanvasTexture.deref()
-      ? atomCanvasTexture.deref().format
+    getBloomEnabled() && getCanvasTexture()
+      ? getCanvasTexture().format
       : presentationFormat;
 
   sharedPostFxPipeline = device.createRenderPipeline({
@@ -444,8 +446,8 @@ export function createOpticalSceneV2(options) {
     paramsSpec = [],
   } = options;
 
-  const device = atomDevice.deref();
-  const context = atomContext.deref();
+  const device = getDevice();
+  const context = getContext();
   if (!device || !context) {
     throw new Error("Lagopus WebGPU device/context not initialized");
   }
@@ -1100,11 +1102,11 @@ export function createOpticalSceneV2(options) {
       const lookAt = newLookatPoint();
       const lookDistance = vLength(lookAt);
       const forward = vNormalize(lookAt);
-      const upward = atomViewerUpward.deref();
+      const upward = getViewerUpward();
       const rightward = vCross(forward, upward);
       const viewportRatio = canvasH / Math.max(1, canvasW);
-      const viewerScale = atomViewerScale.deref();
-      const viewerPos = atomViewerPosition.deref();
+      const viewerScale = getViewerScale();
+      const viewerPos = getViewerPosition();
 
       frameArray[0] = coneBackScale;
       frameArray[1] = viewportRatio;
@@ -1313,10 +1315,10 @@ export function createOpticalSceneV2(options) {
       }
 
       // STAGE 5C: Film Post-FX + HDR Bloom Composite -> Swapchain Canvas
-      const targetView = atomBloomEnabled.deref()
-        ? atomCanvasTexture.deref().createView()
+      const targetView = getBloomEnabled()
+        ? getCanvasTexture().createView()
         : context.getCurrentTexture().createView();
-      const depthTexture = atomDepthTexture.deref();
+      const depthTexture = getDepthTexture();
 
       const postPass = commandEncoder.beginRenderPass({
         label: `${label}@postfx`,
@@ -1337,7 +1339,7 @@ export function createOpticalSceneV2(options) {
       postPass.draw(3, 1, 0, 0);
       postPass.end();
 
-      atomBufferNeedClear.reset(false);
+      setBufferNeedClear(false);
       stepIndex += 1;
     },
   };

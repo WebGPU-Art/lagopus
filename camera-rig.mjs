@@ -1,18 +1,22 @@
 // Lagopus Camera Rig — Keyframe Bookmarks & Smooth Catmull-Rom Spline Autopilot
-// Drives @triadica/lagopus camera atoms without interfering with manual Gamepad/Touch control.
+// Drives pure Calcit lagopus.core.perspective camera atoms without interfering with manual Gamepad/Touch control.
 
 import {
-  atomViewerPosition,
-  atomViewerForward,
-  atomViewerUpward,
-  atomViewerScale,
-  moveViewerBy,
-  rotateGlanceBy,
-  spinGlanceBy,
-  changeScaleBy,
-} from "@triadica/lagopus/lib/perspective.mjs";
-import { threshold } from "@triadica/lagopus/lib/config.mjs";
-import { paintLagopusTree } from "@triadica/lagopus/lib/paint.mjs";
+  get_viewer_position_js as getViewerPosition,
+  set_viewer_position_js_$x_ as setViewerPosition,
+  get_viewer_forward_js as getViewerForward,
+  set_viewer_forward_js_$x_ as setViewerForward,
+  get_viewer_upward_js as getViewerUpward,
+  set_viewer_upward_js_$x_ as setViewerUpward,
+  get_viewer_scale as getViewerScale,
+  set_viewer_scale_$x_ as setViewerScale,
+  move_viewer_by_$x_ as moveViewerBy,
+  rotate_glance_by_$x_ as rotateGlanceBy,
+  spin_glance_by_$x_ as spinGlanceBy,
+  change_scale_by_$x_ as changeScaleBy,
+} from "./js-out/lagopus.core.perspective.mjs";
+import { threshold } from "./js-out/lagopus.core.state.mjs";
+import { paint_lagopus_tree_$x_ as paintLagopusTree } from "./js-out/lagopus.core.gpu.mjs";
 
 let keyframes = [];
 let autopilotEnabled = false;
@@ -53,10 +57,10 @@ function catmullRomVec3(a, b, c, d, t) {
 }
 
 export function captureCameraBookmark() {
-  const pos = atomViewerPosition.deref().slice();
-  const fwd = atomViewerForward.deref().slice();
-  const up = atomViewerUpward.deref().slice();
-  const scale = atomViewerScale.deref();
+  const pos = getViewerPosition().slice();
+  const fwd = getViewerForward().slice();
+  const up = getViewerUpward().slice();
+  const scale = getViewerScale();
   keyframes.push({ pos, fwd, up, scale });
   return keyframes.length;
 }
@@ -120,19 +124,19 @@ export function startLorenzFlythrough() {
 
 export function getCameraState() {
   return {
-    pos: atomViewerPosition.deref().slice(),
-    fwd: atomViewerForward.deref().slice(),
-    up: atomViewerUpward.deref().slice(),
-    scale: atomViewerScale.deref(),
+    pos: getViewerPosition().slice(),
+    fwd: getViewerForward().slice(),
+    up: getViewerUpward().slice(),
+    scale: getViewerScale(),
   };
 }
 
 export function applyCameraState(state) {
   if (!state) return;
-  if (Array.isArray(state.pos) && state.pos.length === 3) atomViewerPosition.reset(state.pos.slice());
-  if (Array.isArray(state.fwd) && state.fwd.length === 3) atomViewerForward.reset(vNorm(state.fwd));
-  if (Array.isArray(state.up) && state.up.length === 3) atomViewerUpward.reset(vNorm(state.up));
-  if (typeof state.scale === "number" && state.scale > 0.05) atomViewerScale.reset(state.scale);
+  if (Array.isArray(state.pos) && state.pos.length === 3) setViewerPosition(state.pos.slice());
+  if (Array.isArray(state.fwd) && state.fwd.length === 3) setViewerForward(vNorm(state.fwd));
+  if (Array.isArray(state.up) && state.up.length === 3) setViewerUpward(vNorm(state.up));
+  if (typeof state.scale === "number" && state.scale > 0.05) setViewerScale(state.scale);
 }
 
 /** Advance Catmull-Rom spline camera by dtSec when autopilot is active */
@@ -155,14 +159,14 @@ export function tickCameraAutopilot(dtSec) {
   const up = vNorm(vCross(right, fwd));
   const scale = Math.max(0.2, catmullRom(k0.scale, k1.scale, k2.scale, k3.scale, t));
 
-  atomViewerPosition.reset(pos);
-  atomViewerForward.reset(fwd);
-  atomViewerUpward.reset(up);
-  atomViewerScale.reset(scale);
+  setViewerPosition(pos);
+  setViewerForward(fwd);
+  setViewerUpward(up);
+  setViewerScale(scale);
 }
 
 /**
- * Focus-aware Gamepad 3D camera controller (replaces un-gated @triadica/lagopus loadGamepadControl).
+ * Focus-aware Gamepad 3D camera controller (pure Calcit perspective engine).
  * Only moves the 3D camera when the Canvas Floating Menu is CLOSED, preventing dual-input conflicts.
  */
 export function pollCameraGamepad(isMenuOpen) {
@@ -187,7 +191,7 @@ export function pollCameraGamepad(isMenuOpen) {
     return 0;
   };
   const btn = (idx) => (pad.buttons[idx] ? pad.buttons[idx].value : 0);
-  const scale = atomViewerScale.deref();
+  const scale = getViewerScale();
   const speedy = btn(4) > 0.5 || btn(5) > 0.5 ? 8 : 1;
   const faster = speedy > 4 ? 4 : 1;
   const ss = speedy / scale;
