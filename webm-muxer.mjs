@@ -63,13 +63,14 @@ export class MiniWebmMuxer {
     this.height = height;
     this.fps = fps;
     this.codecId = codecId;
-    this.chunks = []; // { data: Uint8Array, timestampMs: number, isKey: boolean }
+    this.chunks = []; // { data: Uint8Array, timestampTicks: number (0.1ms units), isKey: boolean }
   }
 
   addVideoChunk(dataUint8, timestampUs, isKey) {
     this.chunks.push({
       data: dataUint8 instanceof Uint8Array ? dataUint8 : new Uint8Array(dataUint8),
-      timestampMs: Math.round(timestampUs / 1000),
+      // Use 0.1ms (100us) timebase ticks to eliminate 1ms rounding jitter at 30/60fps!
+      timestampTicks: Math.round(timestampUs / 100),
       isKey: Boolean(isKey),
     });
   }
@@ -85,14 +86,14 @@ export class MiniWebmMuxer {
       ebmlEl([0x42, 0x85], encodeUint(2)), // DocTypeReadVersion
     ]));
 
-    const lastMs =
+    const lastTicks =
       this.chunks.length > 0
-        ? this.chunks[this.chunks.length - 1].timestampMs + Math.round(1000 / this.fps)
+        ? this.chunks[this.chunks.length - 1].timestampTicks + Math.round(10_000 / this.fps)
         : 0;
 
     const segmentInfo = ebmlEl([0x15, 0x49, 0xa9, 0x66], concatBytes([
-      ebmlEl([0x2a, 0xd7, 0xb1], encodeUint(1_000_000)), // TimestampScale = 1ms
-      ebmlEl([0x44, 0x89], encodeFloat64(lastMs)),        // Duration in ms
+      ebmlEl([0x2a, 0xd7, 0xb1], encodeUint(100_000)), // TimestampScale = 100,000ns (0.1ms)
+      ebmlEl([0x44, 0x89], encodeFloat64(lastTicks)),  // Duration in TimestampScale units
       ebmlEl([0x4d, 0x80], encodeAscii("lagopus-webcodecs")),
       ebmlEl([0x57, 0x41], encodeAscii("lagopus-webcodecs")),
     ]));
@@ -107,21 +108,21 @@ export class MiniWebmMuxer {
       ebmlEl([0x73, 0xc5], encodeUint(1)),                 // TrackUID
       ebmlEl([0x83], encodeUint(1)),                       // TrackType = video
       ebmlEl([0x86], encodeAscii(this.codecId)),           // CodecID
-      ebmlEl([0x23, 0xe3, 0x83], encodeUint(Math.round(1_000_000_000 / this.fps))), // DefaultDuration
+      ebmlEl([0x23, 0xe3, 0x83], encodeUint(Math.round(1_000_000_000 / this.fps))), // DefaultDuration (ns)
       videoSettings,
     ]));
 
     const tracks = ebmlEl([0x16, 0x54, 0xae, 0x6b], trackEntry);
 
-    // Group chunks into Clusters starting on keyframes (or every ~10s)
+    // Group chunks into Clusters starting on keyframes (or every <= 3.0s so int16 deltaTicks never overflows)
     const clusters = [];
-    let clusterStartMs = 0;
+    let clusterStartTicks = 0;
     let clusterBlocks = [];
 
     const flushCluster = () => {
       if (clusterBlocks.length === 0) return;
       const body = concatBytes([
-        ebmlEl([0xe7], encodeUint(clusterStartMs)), // Cluster Timestamp
+        ebmlEl([0xe7], encodeUint(clusterStartTicks)), // Cluster Timestamp
         ...clusterBlocks,
       ]);
       clusters.push(ebmlEl([0x1f, 0x43, 0xb6, 0x75], body));
@@ -129,18 +130,18 @@ export class MiniWebmMuxer {
     };
 
     for (const ch of this.chunks) {
-      const relMs = ch.timestampMs - clusterStartMs;
-      if (clusterBlocks.length > 0 && (ch.isKey || relMs > 30000)) {
+      const relTicks = ch.timestampTicks - clusterStartTicks;
+      if (clusterBlocks.length > 0 && (ch.isKey || relTicks > 30_000)) {
         flushCluster();
       }
       if (clusterBlocks.length === 0) {
-        clusterStartMs = ch.timestampMs;
+        clusterStartTicks = ch.timestampTicks;
       }
-      const deltaMs = Math.max(-32768, Math.min(32767, ch.timestampMs - clusterStartMs));
+      const deltaTicks = Math.max(-32768, Math.min(32767, ch.timestampTicks - clusterStartTicks));
       const blockHeader = new Uint8Array(4);
       blockHeader[0] = 0x81; // Track 1 (VINT)
-      blockHeader[1] = (deltaMs >> 8) & 0xff;
-      blockHeader[2] = deltaMs & 0xff;
+      blockHeader[1] = (deltaTicks >> 8) & 0xff;
+      blockHeader[2] = deltaTicks & 0xff;
       blockHeader[3] = ch.isKey ? 0x80 : 0x00; // Keyframe flag
       clusterBlocks.push(ebmlEl([0xa3], concatBytes([blockHeader, ch.data])));
     }

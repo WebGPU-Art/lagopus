@@ -220,26 +220,26 @@ fn de_mandelbox(p_in: vec3f, morph: f32) -> FractalHit {
 }
 
 // ----------------------------------------------------------------------------
-// FRACTAL 3: Power-8 3D Mandelbulb (Verified #1 Multi-Scale 3D Bud Crown!)
+// FRACTAL 3: Power-8 3D Mandelbulb (Constant-Iteration Pop-Free 4K60 Sculptural Bulb!)
 // ----------------------------------------------------------------------------
-fn de_mandelbulb(p_in: vec3f, morph: f32, zoom_exp: f32) -> FractalHit {
+const BULB_FIXED_ITERS: i32 = 19;
+
+fn de_mandelbulb(p_in: vec3f, morph: f32) -> FractalHit {
   var z = p_in;
   var dr = 1.0;
   var r = 0.0;
   var trap = vec4f(1e5, 1e5, 0.0, 0.0);
   let power = 8.0 + morph * 2.0;
-  let max_iter = clamp(12 + i32(zoom_exp * 1.25), 12, 22);
   var iter_used = 0.0;
 
-  for (var i = 0; i < 22; i++) {
-    if (i >= max_iter) { break; }
+  // Constant iteration budget eliminates discrete geometry/normal/color pops during continuous zoom!
+  for (var i = 0; i < BULB_FIXED_ITERS; i++) {
     r = length(z);
     if (r > 2.4) { break; }
     iter_used = f32(i + 1);
     let theta = acos(clamp(z.z / max(r, 1e-6), -1.0, 1.0));
     let phi = atan2(z.y, z.x);
 
-    // Sculptural 4-channel orbit traps separating deep grooves, jade petals, and golden bud crowns
     trap.x = min(trap.x, r);
     trap.y = min(trap.y, min(abs(z.x), min(abs(z.y), abs(z.z))) * 1.8);
     trap.z = trap.z + (sin(phi * 2.0 + theta * 2.0) * 0.5 + 0.5) * exp(-f32(i) * 0.32) * 0.34;
@@ -251,13 +251,12 @@ fn de_mandelbulb(p_in: vec3f, morph: f32, zoom_exp: f32) -> FractalHit {
     z = zr * vec3f(sin(nt) * cos(np), sin(np) * sin(nt), cos(nt)) + p_in;
   }
   let d = 0.5 * log(max(r, 1e-6)) * r / max(dr, 1e-6);
-  // Smooth continuous iteration escape fraction for rich micro-band separation
-  let smooth_it = (iter_used - log2(max(log(max(r, 1.0001)), 1e-4)) / log2(power)) / f32(max_iter);
+  let smooth_it = (iter_used - log2(max(log(max(r, 1.0001)), 1e-4)) / log2(power)) / f32(BULB_FIXED_ITERS);
   trap.w = clamp(smooth_it, 0.0, 1.0);
   return FractalHit(d, trap);
 }
 
-fn eval_fractal(p: vec3f, ftype: i32, morph: f32, zoom_exp: f32) -> FractalHit {
+fn eval_fractal(p: vec3f, ftype: i32, morph: f32, _zoom_exp: f32) -> FractalHit {
   if (ftype == 0) {
     return de_menger_infinite(p, morph);
   } else if (ftype == 1) {
@@ -265,7 +264,7 @@ fn eval_fractal(p: vec3f, ftype: i32, morph: f32, zoom_exp: f32) -> FractalHit {
   } else if (ftype == 2) {
     return de_mandelbox(p, morph);
   }
-  return de_mandelbulb(p, morph, zoom_exp);
+  return de_mandelbulb(p, morph);
 }
 
 struct NormalCurv {
@@ -298,15 +297,15 @@ fn calc_ao(p: vec3f, n: vec3f, local_scale: f32, ftype: i32, morph: f32, zoom_ex
   return clamp(1.0 - occ * 0.44, 0.14, 1.0);
 }
 
-// Fast 10-step soft directional shadow for sculptural depth separation
+// Fast 8-step soft directional shadow for sculptural depth separation
 fn calc_soft_shadow(ro: vec3f, rd: vec3f, min_t: f32, max_t: f32, ftype: i32, morph: f32, zoom_exp: f32) -> f32 {
   var sh = 1.0;
   var t = min_t;
-  for (var i = 0; i < 10; i++) {
+  for (var i = 0; i < 8; i++) {
     let h = eval_fractal(ro + rd * t, ftype, morph, zoom_exp).dist;
     if (h < min_t * 0.12) { return 0.22; }
     sh = min(sh, 8.0 * h / max(t, 1e-7));
-    t += clamp(h, min_t * 0.5, max_t * 0.22);
+    t += clamp(h, min_t * 0.5, max_t * 0.25);
     if (t > max_t) { break; }
   }
   return clamp(sh, 0.22, 1.0);
@@ -446,14 +445,14 @@ fn optics_frag(in: FullscreenOut) -> @location(0) vec4f {
     base_eps = max(6.0e-7, 0.00022 * scale_unit);
   }
 
-  // Sub-pixel 4K Cone-Tracing Raymarch
+  // Sub-pixel 4K Cone-Tracing Raymarch (tuned for smooth 60fps pacing)
   let pixel_rad = 1.0 / max(frame.screen_wh.y, 800.0);
   var t = 0.0;
   var hit = false;
   var res = FractalHit(0.0, vec4f(0.0));
   var steps = 0;
-  let max_steps = 164;
-  let step_mult = select(0.86, 0.62, ftype == 3);
+  let max_steps = 148;
+  let step_mult = select(0.86, 0.64, ftype == 3);
   let z_eval = max(total_zoom, 0.0);
 
   for (var i = 0; i < max_steps; i++) {
@@ -496,7 +495,7 @@ fn optics_frag(in: FullscreenOut) -> @location(0) vec4f {
       var rt = n_eps * 4.0;
       var rhit = false;
       var rres = FractalHit(0.0, vec4f(0.0));
-      for (var j = 0; j < 34; j++) {
+      for (var j = 0; j < 26; j++) {
         let rp = hp + refl_dir * rt;
         rres = eval_fractal(rp, ftype, morph, z_eval);
         if (rres.dist < n_eps * 1.8) {

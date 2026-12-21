@@ -235,6 +235,10 @@ export async function renderOfflineWebCodecsVideo({
   try {
     for (let i = 0; i < totalFrames; i++) {
       if (encodeError) throw encodeError;
+      const timestampUs = Math.round((i * 1_000_000) / fps);
+      const nextTimestampUs = Math.round(((i + 1) * 1_000_000) / fps);
+      const exactDurationUs = nextTimestampUs - timestampUs;
+
       if (stepFn) stepFn(dt, i * dt);
       else if (typeof window !== "undefined" && window.__lagopusStepFrame) {
         window.__lagopusStepFrame(dt, i * dt);
@@ -242,18 +246,20 @@ export async function renderOfflineWebCodecsVideo({
         paintLagopusTree();
       }
 
+      // MUST capture VideoFrame synchronously in the same JS turn before microtask/compositor clears swapchain!
       const frame = new VideoFrame(canvas, {
-        timestamp: i * frameDurationUs,
-        duration: frameDurationUs,
+        timestamp: timestampUs,
+        duration: exactDurationUs,
       });
       encoder.encode(frame, { keyFrame: i % fps === 0 });
       frame.close();
 
-      // Keep encoder queue bounded (especially important at 4K UHD) and yield for UI progress updates
-      if (encoder.encodeQueueSize > 4) {
+      // Now pace GPU queue & encoder queue cleanly before rendering the next 4K frame
+      if (typeof window !== "undefined" && typeof window.__lagopusWaitGpuIdle === "function") {
+        await window.__lagopusWaitGpuIdle();
+      }
+      if (encoder.encodeQueueSize > 3) {
         await encoder.flush();
-      } else if (i % 2 === 0) {
-        await new Promise((r) => setTimeout(r, 0));
       }
       if (onProgress) onProgress(i + 1, totalFrames);
     }

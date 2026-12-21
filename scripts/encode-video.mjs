@@ -55,7 +55,10 @@ const parsed = path.parse(input);
 const output = positional[1] || path.join(parsed.dir || ".", `${parsed.name}-encoded.mp4`);
 const isImageSeq = /%\d*d/.test(input);
 
-const vfParts = [];
+const vfParts = [
+  // Normalize every frame's PTS strictly by frame index N -> 100% jitter-free CFR!
+  `setpts=N/(${fps}*TB)`,
+];
 if (scale) {
   vfParts.push(`scale=${scale}:flags=lanczos`);
 } else {
@@ -63,17 +66,25 @@ if (scale) {
   vfParts.push("pad=ceil(iw/2)*2:ceil(ih/2)*2");
 }
 
+const gop = String(Math.max(24, Math.round(Number(fps) || 60)));
 const ffmpegArgs = ["-y"];
 if (isImageSeq) {
   ffmpegArgs.push("-framerate", fps);
 }
 ffmpegArgs.push("-i", input);
 ffmpegArgs.push(
+  "-fps_mode", "cfr",
   "-r", fps,
   "-vf", vfParts.join(","),
   "-c:v", "libx264",
+  "-profile:v", "high",
+  "-level:v", "5.2",
   "-preset", "slow",
   "-crf", crf,
+  // Cap VBV peak bitrate to 48Mbps / 96M buffer so 4K60 hardware decoders never stall!
+  "-maxrate", "48M",
+  "-bufsize", "96M",
+  "-g", gop,
   "-pix_fmt", "yuv420p",
   "-movflags", "+faststart",
   output

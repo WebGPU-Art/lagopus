@@ -48,6 +48,13 @@ export function stopAnimationLoop() {
   }
 }
 
+export async function waitGpuIdle() {
+  const device = atomDevice.deref();
+  if (device && device.queue && typeof device.queue.onSubmittedWorkDone === "function") {
+    await device.queue.onSubmittedWorkDone();
+  }
+}
+
 export function stepDeterministicFrame(dtSec = 1 / 60, timeSec = 0) {
   fixedClockOverride = { dtSec, timeSec };
   try {
@@ -1193,6 +1200,7 @@ function ensureGlobalMeshDropListener(onMeshUpdated) {
 if (typeof window !== "undefined") {
   window.__lagopusStepFrame = stepDeterministicFrame;
   window.__lagopusSetExportSize = setOfflineExportSize;
+  window.__lagopusWaitGpuIdle = waitGpuIdle;
 }
 
 export function syncShowcaseHud(tabsList, activeTab, activeRenderObj, onSelect) {
