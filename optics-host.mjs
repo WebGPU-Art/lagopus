@@ -429,6 +429,7 @@ function ensureSharedResources(device, mipShaderCode, meshGbufferShaderCode, pos
 // ============================================================================
 export function createOpticalSceneV2(options) {
   const {
+    demoId = "",
     label = "optics-scene",
     shader,
     mipShader,
@@ -488,9 +489,14 @@ export function createOpticalSceneV2(options) {
   // PostFxUniforms (12 floats = 48 bytes:
   // feedback, grain, lens_ca, vignette, palette_mode, time, frame_index,
   // bloom_intensity, bloom_threshold, bloom_radius, bloom_anamorphic, pad)
-  const opaqueParticles = label === "lorenz-attractor";
+  const isLorenz =
+    demoId === "lorenz-attractor" ||
+    demoId === ":lorenz-attractor" ||
+    label === "lorenz-attractor" ||
+    label === "洛伦兹吸引子";
+  const opaqueParticles = isLorenz;
   const postFxArray = opaqueParticles
-    ? new Float32Array([0.0, 0.002, 0.0, 0.12, 0.0, 0.0, 0.0, 0.0, 1.5, 0.90, 0.0, 0.0])
+    ? new Float32Array([0.0, 0.0, 0.0, 0.10, 0.0, 0.0, 0.0, 0.0, 1.5, 0.90, 0.0, 0.0])
     : new Float32Array([0.0, 0.008, 0.06, 0.18, 0.0, 0.0, 0.0, 0.85, 0.72, 1.20, 0.32, 0.0]);
   const urlFx = readUrlFloatList("fx");
   if (urlFx) {
@@ -763,6 +769,7 @@ export function createOpticalSceneV2(options) {
       depthWriteEnabled: true,
       depthCompare: "less",
     };
+    particlePipelineDesc.multisample = { count: 4 };
   }
   const particlePipeline = device.createRenderPipeline(particlePipelineDesc);
 
@@ -797,6 +804,7 @@ export function createOpticalSceneV2(options) {
   let meshBackTex = null;
   let meshIdTex = null;
   let meshDepthTex = null;
+  let particleMsaaTex = null;
   let particleDepthTex = null;
   let sceneTexBindGroup = null;
   let texW = 0;
@@ -815,6 +823,7 @@ export function createOpticalSceneV2(options) {
     if (meshBackTex) { meshBackTex.destroy(); meshBackTex = null; }
     if (meshIdTex) { meshIdTex.destroy(); meshIdTex = null; }
     if (meshDepthTex) { meshDepthTex.destroy(); meshDepthTex = null; }
+    if (particleMsaaTex) { particleMsaaTex.destroy(); particleMsaaTex = null; }
     if (particleDepthTex) { particleDepthTex.destroy(); particleDepthTex = null; }
   }
 
@@ -970,9 +979,17 @@ export function createOpticalSceneV2(options) {
       });
     }
     if (opaqueParticles) {
+      particleMsaaTex = device.createTexture({
+        label: `${label}@particle-msaa`,
+        size: [texW, texH],
+        sampleCount: 4,
+        format: hdrFormat,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT,
+      });
       particleDepthTex = device.createTexture({
         label: `${label}@particle-depth`,
         size: [texW, texH],
+        sampleCount: 4,
         format: "depth24plus",
         usage: GPUTextureUsage.RENDER_ATTACHMENT,
       });
@@ -1090,7 +1107,7 @@ export function createOpticalSceneV2(options) {
   activeSceneHandles.add(sceneHandle);
 
   // Automatically start calm, steady giant-scale camera fly-through for the Lorenz Attractor demo
-  if (label === "lorenz-attractor") {
+  if (isLorenz) {
     startLorenzFlythrough();
   } else {
     setAutopilotEnabled(false);
@@ -1246,11 +1263,24 @@ export function createOpticalSceneV2(options) {
         frontPass.end();
       }
 
-      // STAGE 3: HDR Particles + 4-Level Mipmap
+      // STAGE 3: HDR Particles (4x MSAA hardware resolve for opaque geometric strips) + 4-Level Mipmap
       const particlePassDesc = {
         label: `${label}@particles-hdr`,
         colorAttachments: [
-          { view: sceneMipViews[0], clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: "clear", storeOp: "store" },
+          opaqueParticles && particleMsaaTex
+            ? {
+                view: particleMsaaTex.createView(),
+                resolveTarget: sceneMipViews[0],
+                clearValue: { r: 0, g: 0, b: 0, a: 0 },
+                loadOp: "clear",
+                storeOp: "discard",
+              }
+            : {
+                view: sceneMipViews[0],
+                clearValue: { r: 0, g: 0, b: 0, a: 0 },
+                loadOp: "clear",
+                storeOp: "store",
+              },
         ],
       };
       if (opaqueParticles && particleDepthTex) {
@@ -1258,7 +1288,7 @@ export function createOpticalSceneV2(options) {
           view: particleDepthTex.createView(),
           depthClearValue: 1.0,
           depthLoadOp: "clear",
-          depthStoreOp: "store",
+          depthStoreOp: "discard",
         };
       }
       const particlePass = commandEncoder.beginRenderPass(particlePassDesc);

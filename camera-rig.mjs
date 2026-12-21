@@ -102,26 +102,26 @@ export function setAutopilotEnabled(enabled) {
  */
 export function startLorenzFlythrough() {
   keyframes = [
-    // 1. Slow approach entering the towering outer left wing arches (already dwarfing the viewport)
-    { pos: [-380, 40, 1480], target: [-260, 80, -120], up: [0, 1, 0], scale: 1.0 },
-    // 2. Descending calmly deep into the vast left vortex canyon (ribbons towering overhead & below)
-    { pos: [-560, 130, 740], target: [-280, 100, -480], up: [-0.015, 0.9999, 0], scale: 1.0 },
-    // 3. Drifting slowly right through the colossal central saddle bridge
-    { pos: [-160, 30, 60], target: [340, 90, -420], up: [0.012, 0.9999, 0], scale: 1.0 },
-    // 4. Gliding deep inside the towering right-wing core
-    { pos: [420, 120, -280], target: [680, 70, -760], up: [0.018, 0.9998, 0], scale: 1.0 },
-    // 5. Emerging slowly out the far-right flank while the giant wing arches loom beside us
-    { pos: [980, 190, -780], target: [260, 90, -420], up: [0.015, 0.9999, 0], scale: 1.0 },
-    // 6. Very wide, ultra-slow sweeping curve behind the structure — gently glancing back
-    { pos: [780, 260, -1580], target: [-120, 60, -80], up: [0.01, 0.9999, 0], scale: 1.0 },
-    // 7. Distant rear cathedral vista showing the sheer monumental scale of both wings
-    { pos: [-260, 240, -1680], target: [40, 60, 160], up: [0, 1, 0], scale: 1.0 },
-    // 8. Slowly curving back toward the upper-left canyon
-    { pos: [-1020, 180, -980], target: [-300, 70, 340], up: [-0.015, 0.9999, 0], scale: 1.0 },
-    // 9. Cruising calmly along the towering outer arches on the return leg
-    { pos: [-960, 80, 260], target: [-100, 40, 720], up: [-0.012, 0.9999, 0], scale: 1.0 },
-    // 10. Settling gently back onto the front approach corridor
-    { pos: [-680, 35, 1140], target: [-260, 60, 120], up: [-0.008, 0.9999, 0], scale: 1.0 },
+    // 1. Immersive front-left approach framing the towering left wing arches at balanced cathedral distance
+    { pos: [-440, 50, 1180], target: [-240, 70, -80], up: [0, 1, 0], scale: 1.0 },
+    // 2. Gliding smoothly along the inner left vortex corridor without colliding into the core
+    { pos: [-680, 140, 680], target: [-180, 80, -320], up: [-0.012, 0.9999, 0], scale: 1.0 },
+    // 3. Drifting through the broad central saddle gallery with comfortable clearance on both flanks
+    { pos: [-180, 110, 260], target: [320, 70, -360], up: [0.010, 0.9999, 0], scale: 1.0 },
+    // 4. Sweeping smoothly beside the colossal right-wing spiral arches
+    { pos: [480, 140, -120], target: [420, 60, -680], up: [0.014, 0.9999, 0], scale: 1.0 },
+    // 5. Emerging gracefully around the outer right flank while keeping the wing grand in frame
+    { pos: [920, 180, -640], target: [220, 70, -280], up: [0.012, 0.9999, 0], scale: 1.0 },
+    // 6. Calm sweeping curve behind the structure at balanced vista distance (never drifting too far away)
+    { pos: [640, 210, -1140], target: [-80, 60, -40], up: [0.008, 0.9999, 0], scale: 1.0 },
+    // 7. Rear cathedral vista showcasing both luminous wings filling the viewport
+    { pos: [-220, 190, -1180], target: [40, 60, 140], up: [0, 1, 0], scale: 1.0 },
+    // 8. Gently curving back along the upper-left canyon arches
+    { pos: [-880, 160, -760], target: [-240, 70, 280], up: [-0.012, 0.9999, 0], scale: 1.0 },
+    // 9. Cruising calmly along the towering outer-left arches on the return leg
+    { pos: [-900, 90, 220], target: [-120, 50, 520], up: [-0.010, 0.9999, 0], scale: 1.0 },
+    // 10. Settling smoothly back onto the front approach corridor
+    { pos: [-660, 45, 920], target: [-240, 65, 80], up: [-0.006, 0.9999, 0], scale: 1.0 },
   ];
   autopilotMode = "forward-glide";
   autopilotPhase = 0;
