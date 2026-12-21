@@ -2237,6 +2237,7 @@
               dsl-demo :dsl-kaleido-prism "|算子万花筒" 40000 $ recipe :kaleido-fold :apollonian-attract :dual-refract :prism-fire
               optical-demo :ribbon-prism "|立体光丝" wgsl-ribbon-prism 49152 $ [] (param-spec :ribbon_width "|丝带宽度" 1.15 0.3 2.8 0.05) (param-spec :turbulence "|湍流" 1.0 0.0 2.5 0.05) (param-spec :ior "|折射率" 1.48 1.05 2.2 0.02) (param-spec :dispersion "|色散" 1.35 0.0 2.8 0.05) (param-spec :speed "|流速" 1.0 0.0 2.5 0.05)
               optical-demo :lorenz-attractor "|洛伦兹吸引子" wgsl-lorenz-attractor 49152 $ [] (param-spec :sigma |Sigma 10.0 4.0 20.0 0.2) (param-spec :rho |Rho 28.0 14.0 42.0 0.5) (param-spec :beta |Beta 2.67 1.0 6.0 0.05) (param-spec :ribbon_width "|丝带宽度" 0.62 0.2 2.5 0.05) (param-spec :speed "|流速" 0.55 0.0 2.0 0.05)
+              optical-demo :fractal-zoom "|无限分形" wgsl-fractal-zoom 16384 $ [] (param-spec :fractal_type "|分形类型" 0.0 0.0 3.0 1.0) (param-spec :zoom_depth "|缩放深度" 0.0 -2.0 120.0 0.05) (param-spec :auto_dive "|自动深潜" 0.18 -1.0 1.0 0.02) (param-spec :fold_morph "|折叠形变" 0.25 0.0 1.0 0.02) (param-spec :reflectivity "|镜面反射" 0.55 0.0 1.0 0.05) (param-spec :color_shift "|色谱偏移" 0.12 0.0 1.0 0.02)
           :examples $ []
           :schema $ quote $ List OpticalDemoSpec
         'optical-tab? $ %{} 'CodeEntry (:doc |)
@@ -2252,6 +2253,10 @@
           :schema $ quote String
         'wgsl-cyclone-sphere $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-cyclone-sphere (inline-shader |demo-cyclone-sphere)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-fractal-zoom $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-fractal-zoom (inline-shader |demo-fractal-zoom)
           :examples $ []
           :schema $ quote String
         'wgsl-lorenz-attractor $ %{} 'CodeEntry (:doc |)

@@ -29,6 +29,7 @@ const ASCII_DEMO_NAMES = {
   "dsl-kaleido-prism": "DSL KALEIDO",
   "ribbon-prism": "3D RIBBONS",
   "lorenz-attractor": "LORENZ FLYTHROUGH",
+  "fractal-zoom": "FRACTAL INFINITE",
 };
 
 const PALETTE_NAMES = [
@@ -612,14 +613,30 @@ export class LagopusCanvasUI {
     window.addEventListener(
       "wheel",
       (e) => {
-        if (!this.open || !this.hitTestRect(this.panelRect, e.clientX, e.clientY)) return;
-        e.stopPropagation();
-        e.preventDefault();
-        const items = this.getActiveItems();
-        const maxRows = this.getVisibleRowCount();
-        const maxScroll = Math.max(0, items.length - maxRows);
-        const dir = e.deltaY > 0 ? 1 : -1;
-        this.scrollOffset = Math.max(0, Math.min(maxScroll, this.scrollOffset + dir));
+        if (this.open && this.hitTestRect(this.panelRect, e.clientX, e.clientY)) {
+          e.stopPropagation();
+          e.preventDefault();
+          const items = this.getActiveItems();
+          const maxRows = this.getVisibleRowCount();
+          const maxScroll = Math.max(0, items.length - maxRows);
+          const dir = e.deltaY > 0 ? 1 : -1;
+          this.scrollOffset = Math.max(0, Math.min(maxScroll, this.scrollOffset + dir));
+          return;
+        }
+        // Infinite continuous wheel zoom when viewing 3D fractal explorer!
+        if (this.handle && this.activeTab === "fractal-zoom") {
+          const zIdx = this.handle.paramsSpec.findIndex((p) => p.key === "zoom_depth");
+          if (zIdx >= 0) {
+            e.stopPropagation();
+            e.preventDefault();
+            const cur = this.handle.getParamValues()[zIdx];
+            const delta = -e.deltaY * 0.0032;
+            const next = Math.max(-2.0, Math.min(120.0, cur + delta));
+            this.handle.setParam(zIdx, next);
+            const magPow = (next * 0.30103).toFixed(1);
+            this.setStatus(`INFINITE ZOOM: 10^${magPow}X`, "#7dd3fc");
+          }
+        }
       },
       { capture: true, passive: false }
     );
@@ -630,6 +647,20 @@ export class LagopusCanvasUI {
       if (e.key === "m" || e.key === "M") {
         this.open = !this.open;
         return;
+      }
+      // +/- quick zoom for 3D infinite fractal explorer
+      if (this.handle && this.activeTab === "fractal-zoom" && (e.key === "=" || e.key === "+" || e.key === "-")) {
+        const zIdx = this.handle.paramsSpec.findIndex((p) => p.key === "zoom_depth");
+        if (zIdx >= 0) {
+          e.preventDefault();
+          const cur = this.handle.getParamValues()[zIdx];
+          const step = e.key === "-" ? -0.35 : 0.35;
+          const next = Math.max(-2.0, Math.min(120.0, cur + step));
+          this.handle.setParam(zIdx, next);
+          const magPow = (next * 0.30103).toFixed(1);
+          this.setStatus(`INFINITE ZOOM: 10^${magPow}X`, "#7dd3fc");
+          return;
+        }
       }
       if (!this.open) return;
       if (e.key === "Escape") {

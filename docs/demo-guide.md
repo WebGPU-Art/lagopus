@@ -34,7 +34,8 @@ yarn build
 | `mesh-nebula` | **雕塑星云流** | 48,000 | **GPU 表面面积 CDF 粒子撒点**：48,000 颗粒子通过 16 步二分查找均匀锚定在导入/程序化雕塑表面，沿切向旋度场流淌并周期性剥离成带 Mipmap 辉光的星云，支持拖拽模型实时重吸附 | [demo-mesh-nebula.wgsl](../shaders/demo-mesh-nebula.wgsl) |
 | `dsl-kaleido-prism` | **算子万花筒** | 40,000 | **纯 Calcit DSL 零手写 WGSL 组合生成**：由 `lagopus.dsl/dsl-demo` 组合 `:kaleido-fold` + `:apollonian-attract` + `:dual-refract` + `:prism-fire` 实时编译生成 | `lagopus.dsl` (动态生成) |
 | `ribbon-prism` | **立体光丝** | 49,152 (2048×24) | **3D 历史轨迹丝带 + `64³` 3D Radiance Volume 全向反射**：2,048 条连续 3D 发光丝带环绕中心晶体球，光线折射/反射直接采样 3D 辐射体素场，镜头背面粒子也可清晰映射 | [demo-ribbon-prism.wgsl](../shaders/demo-ribbon-prism.wgsl) |
-| `lorenz-attractor` | **Lorenz 穿梭** | 49,152 (2048×24) | **GPU 实时 RK2 Lorenz 奇异吸引子双翼丝带 + 6 关键帧 Catmull-Rom 闭环多视角穿梭**：2,048 条连续 3D 丝带沿混沌流形演化，自动触发 6 秒无缝多角度穿行轨迹，支持一键 WebCodecs 60fps 零掉帧离线成片 | [demo-lorenz-attractor.wgsl](../shaders/demo-lorenz-attractor.wgsl) |
+| `lorenz-attractor` | **Lorenz 穿梭** | 49,152 (2048×24) | **GPU 实时 RK2 Lorenz 奇异吸引子双翼丝带 + 6 关键帧 Catmull-Rom 闭环多视角穿梭**：2,048 条连续 3D 丝带沿混沌流形演化，自动触发 12 秒慢节奏无缝多角度穿行轨迹，支持一键 WebCodecs 4K 离线成片 | [demo-lorenz-attractor.wgsl](../shaders/demo-lorenz-attractor.wgsl) |
+| `fractal-zoom` | **无限 3D 分形** | 16,384 | **对数周期尺度重归一化真无限缩放 + 4 种 3D 分形族**：支持 Menger 晶雕圣殿（`3^n` 无缝无限缩放）、Apollonian 镜面球阵（`2^n` 无限球面反演）、Mandelbox 递归尖塔、Mandelbulb 八次球，配二次光学镜面反射、轨道陷阱多色相着色与鼠标滚轮 / `+`/`-` / 手柄 L2-R2 实时无限深潜 | [demo-fractal-zoom.wgsl](../shaders/demo-fractal-zoom.wgsl) |
 
 ---
 
@@ -52,7 +53,7 @@ yarn build
 
 * **菜单开关**：点击左上角 `[-] MENU` 胶囊、按键盘 `M`、或按手柄 **`Start` / `Select`** 键展开/收起；按 `Esc` 或手柄 **`B`** 键快速收起。
 * **三个功能分栏**（鼠标点击顶部分栏、键盘 `[` / `]`、或手柄 **`L1` / `R1`** 切换）：
-  1. **`DEMOS`**：9 个光学/Mesh/DSL/吸引子 Demo + 14 个经典 3D Demo（支持滚轮或 `D-Pad Up/Down` 滚动切换，`A` / `Enter` 确认）。
+  1. **`DEMOS`**：10 个光学/Mesh/DSL/吸引子/无限分形 Demo + 14 个经典 3D Demo（支持滚轮或 `D-Pad Up/Down` 滚动切换，`A` / `Enter` 确认）。
   2. **`PARAMS`**：当前 Demo 的实时 Canvas 滑块（鼠标直接拖拽或 `D-Pad Left/Right` / 左摇杆微调），以及 `[ MUTATE PARAMS ]`、`[ RESET PARAMS ]`、`[ RESET PARTICLES ]`、`[ COPY SHARE URL ]`、`[ EXPORT PRESET JSON ]`、`[ IMPORT MESH ]`。
   3. **`FX & REC`**：`FEEDBACK`（尾迹反馈）、`LENS CA`、`FILM GRAIN`、`VIGNETTE`、`PALETTE` 配色切换、`[ START AUTOPILOT ]` / `[ + CAM BOOKMARK ]` 相机巡航，以及 `[ REC MP4 60FPS ]` 与 `[ SNAPSHOT PNG ]`。
 * **3D 相机漫游（原样保留）**：
