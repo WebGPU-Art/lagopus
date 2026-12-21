@@ -44,10 +44,18 @@ yarn build
 
 ---
 
-## 4. 控制方式（原样保留）
+## 4. 控制方式与 Canvas 悬浮菜单（支持鼠标、手柄与键盘）
 
-* **Gamepad 手柄**：左摇杆前后/偏航、右摇杆平移、方向键俯仰/滚转、L1/R1 加速、L2/R2 缩放（详见根目录 README 中的手柄图）。
-* **触控 / 鼠标**：支持原 `@triadica/touch-control` 虚拟摇杆与 3D 按钮点击。
+页面采用全 **Canvas 渲染的悬浮菜单（`canvas-ui.mjs` / `#lagopus-ui-canvas`）**，无 DOM 按钮遮挡，画布录制时保持画面纯净：
+
+* **菜单开关**：点击左上角 `[-] MENU` 胶囊、按键盘 `M`、或按手柄 **`Start` / `Select`** 键展开/收起；按 `Esc` 或手柄 **`B`** 键快速收起。
+* **三个功能分栏**（鼠标点击顶部分栏、键盘 `[` / `]`、或手柄 **`L1` / `R1`** 切换）：
+  1. **`DEMOS`**：7 个光学/Mesh/DSL Demo + 14 个经典 3D Demo（支持滚轮或 `D-Pad Up/Down` 滚动切换，`A` / `Enter` 确认）。
+  2. **`PARAMS`**：当前 Demo 的实时 Canvas 滑块（鼠标直接拖拽或 `D-Pad Left/Right` / 左摇杆微调），以及 `[ MUTATE PARAMS ]`、`[ RESET PARAMS ]`、`[ RESET PARTICLES ]`、`[ COPY SHARE URL ]`、`[ EXPORT PRESET JSON ]`、`[ IMPORT MESH ]`。
+  3. **`FX & REC`**：`FEEDBACK`（尾迹反馈）、`LENS CA`、`FILM GRAIN`、`VIGNETTE`、`PALETTE` 配色切换、`[ START AUTOPILOT ]` / `[ + CAM BOOKMARK ]` 相机巡航，以及 `[ REC MP4 60FPS ]` 与 `[ SNAPSHOT PNG ]`。
+* **3D 相机漫游（原样保留）**：
+  * **Gamepad 手柄**：左摇杆前后/偏航、右摇杆平移、方向键俯仰/滚转、L1/R1 加速、L2/R2 缩放（菜单收起时专注相机漫游，展开时可操作菜单）。
+  * **触控 / 鼠标**：在悬浮菜单外拖拽直接操控 3D 视角与原有 3D 按钮。
 
 ---
 

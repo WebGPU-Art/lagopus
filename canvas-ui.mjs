@@ -1,0 +1,912 @@
+// Lagopus Canvas Floating Menu UI (Zero DOM clutter, HiDPI Canvas 2D overlay)
+// Crisp ASCII/English typography + Mouse hover/click/drag + Full Gamepad & Keyboard navigation.
+
+import {
+  startCanvasRecording,
+  stopCanvasRecording,
+  captureCanvasPng,
+  isRecording,
+  pickSupportedVideoFormat,
+} from "./video-recorder.mjs";
+import {
+  captureCameraBookmark,
+  clearCameraBookmarks,
+  getCameraBookmarkCount,
+  isAutopilotEnabled,
+  setAutopilotEnabled,
+} from "./camera-rig.mjs";
+
+const ASCII_DEMO_NAMES = {
+  "water-scatter": "WATER SCATTER",
+  "cyclone-sphere": "CYCLONE SPHERE",
+  "tyndall-beams": "TYNDALL BEAMS",
+  "prism-chamber": "PRISM CHAMBER",
+  "crystal-sculpture": "CRYSTAL MESH",
+  "mesh-nebula": "MESH NEBULA",
+  "dsl-kaleido-prism": "DSL KALEIDO",
+};
+
+const PALETTE_NAMES = [
+  "ORIGINAL",
+  "CYBER SUNSET",
+  "DEEP ABYSS",
+  "CATHEDRAL GOLD",
+  "PRISM RAINBOW",
+];
+
+const SECTIONS = ["DEMOS", "PARAMS", "FX & REC"];
+
+function toAsciiLabel(id, fallback) {
+  if (ASCII_DEMO_NAMES[id]) return ASCII_DEMO_NAMES[id];
+  const src = String(id || fallback || "ITEM");
+  return src.replace(/[_-]+/g, " ").toUpperCase();
+}
+
+function formatSec(sec) {
+  const m = String(Math.floor(sec / 60)).padStart(2, "0");
+  const s = String(sec % 60).padStart(2, "0");
+  return `${m}:${s}`;
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+export class LagopusCanvasUI {
+  constructor() {
+    this.canvas = null;
+    this.ctx = null;
+    this.open = true;
+    this.sectionIdx = 0; // 0: DEMOS, 1: PARAMS, 2: FX & REC
+    this.focusIdx = 0;
+    this.scrollOffset = 0;
+    this.hoverItemIdx = -1;
+    this.draggingSlider = null; // { item, rect }
+
+    this.tabsList = [];
+    this.activeTab = "";
+    this.handle = null;
+    this.onSelectTab = null;
+    this.statusMsg = "";
+    this.statusColor = "#7dd3fc";
+    this.recElapsedSec = 0;
+
+    // Layout geometry (CSS pixels)
+    this.pillRect = { x: 14, y: 14, w: 290, h: 32 };
+    this.panelRect = { x: 14, y: 54, w: 296, h: 468 };
+    this.tabRects = [];
+    this.itemRects = [];
+
+    // Gamepad edge-detection state
+    this.prevButtons = [];
+    this.lastRepeatMs = 0;
+    this.rafId = null;
+    this.hiddenFileInput = null;
+    this.initialized = false;
+  }
+
+  ensureMounted() {
+    if (this.initialized) return;
+    this.initialized = true;
+
+    // Remove legacy DOM HUDs if present
+    const oldNav = document.getElementById("lagopus-optics-hud");
+    if (oldNav) oldNav.remove();
+    const oldPanel = document.getElementById("lagopus-params-hud");
+    if (oldPanel) oldPanel.remove();
+
+    const canvas = document.createElement("canvas");
+    canvas.id = "lagopus-ui-canvas";
+    Object.assign(canvas.style, {
+      position: "fixed",
+      inset: "0",
+      width: "100vw",
+      height: "100vh",
+      zIndex: "30",
+      pointerEvents: "none",
+    });
+    document.body.appendChild(canvas);
+    this.canvas = canvas;
+    this.ctx = canvas.getContext("2d");
+
+    // Hidden file input triggered by [ IMPORT MESH ] canvas button
+    const fileInput = document.createElement("input");
+    fileInput.type = "file";
+    fileInput.accept = ".glb,.gltf,.obj,.stl,.ply";
+    fileInput.style.display = "none";
+    fileInput.onchange = async () => {
+      const f = fileInput.files && fileInput.files[0];
+      if (!f || !this.handle || !this.handle.hasMesh) return;
+      try {
+        const meshLabel = await this.handle.replaceMeshFromFile(f);
+        this.setStatus(`LOADED: ${meshLabel}`, "#86efac");
+      } catch (err) {
+        this.setStatus(`ERR: ${err.message}`, "#fca5a5");
+      }
+      fileInput.value = "";
+    };
+    document.body.appendChild(fileInput);
+    this.hiddenFileInput = fileInput;
+
+    this.resize();
+    window.addEventListener("resize", () => this.resize());
+    this.bindInputEvents();
+    this.startLoop();
+
+    // Expose programmatic hook for testing / scripting
+    window.__lagopusCanvasUI = this;
+  }
+
+  resize() {
+    if (!this.canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.canvas.width = Math.max(1, Math.floor(w * dpr));
+    this.canvas.height = Math.max(1, Math.floor(h * dpr));
+    this.panelRect.h = Math.min(486, Math.max(280, h - 72));
+  }
+
+  setStatus(msg, color = "#7dd3fc") {
+    this.statusMsg = String(msg).slice(0, 40);
+    this.statusColor = color;
+  }
+
+  sync(tabsList, activeTab, activeRenderObj, onSelect) {
+    this.ensureMounted();
+    this.tabsList = Array.isArray(tabsList) ? tabsList : [];
+    const tabChanged = this.activeTab !== activeTab;
+    this.activeTab = activeTab;
+    this.handle = activeRenderObj && activeRenderObj.opticsHandle ? activeRenderObj.opticsHandle : null;
+    this.onSelectTab = onSelect;
+    if (tabChanged) {
+      this.statusMsg = "";
+      if (!this.handle && this.sectionIdx > 0) {
+        this.sectionIdx = 0;
+        this.focusIdx = 0;
+      }
+    }
+  }
+
+  getActiveItems() {
+    if (this.sectionIdx === 0) {
+      return this.tabsList.map((t) => ({
+        kind: "demo",
+        id: t.id,
+        label: toAsciiLabel(t.id, t.label),
+        group: t.group,
+        active: t.id === this.activeTab,
+      }));
+    }
+
+    if (this.sectionIdx === 1) {
+      if (!this.handle) {
+        return [{ kind: "info", label: "SELECT AN OPTICS DEMO FOR PARAMS" }];
+      }
+      const vals = this.handle.getParamValues();
+      const items = this.handle.paramsSpec.map((spec, idx) => ({
+        kind: "slider",
+        label: toAsciiLabel(spec.key, spec.label),
+        min: spec.min,
+        max: spec.max,
+        step: spec.step || 0.01,
+        get: () => vals[idx],
+        set: (v) => this.handle.setParam(idx, v),
+      }));
+      items.push({
+        kind: "action",
+        label: "[ MUTATE PARAMS ]",
+        accent: "#fbbf24",
+        run: () => {
+          this.handle.mutateParams();
+          this.setStatus("PARAMS MUTATED", "#fde68a");
+        },
+      });
+      items.push({
+        kind: "action",
+        label: "[ RESET PARAMS ]",
+        run: () => {
+          this.handle.resetParams();
+          this.setStatus("PARAMS RESET", "#7dd3fc");
+        },
+      });
+      items.push({
+        kind: "action",
+        label: "[ RESET PARTICLES ]",
+        run: () => {
+          this.handle.resetParticles();
+          this.setStatus("PARTICLES RE-INITIALIZED", "#99f6e4");
+        },
+      });
+      items.push({
+        kind: "action",
+        label: "[ COPY SHARE URL ]",
+        run: () => this.copyShareUrl(),
+      });
+      items.push({
+        kind: "action",
+        label: "[ EXPORT PRESET JSON ]",
+        run: () => {
+          const blob = new Blob([this.handle.exportPresetJson(this.activeTab)], {
+            type: "application/json",
+          });
+          const u = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = u;
+          a.download = `lagopus-preset-${this.activeTab}.json`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(u), 2000);
+          this.setStatus("EXPORTED PRESET JSON", "#86efac");
+        },
+      });
+      if (this.handle.hasMesh) {
+        items.push({
+          kind: "action",
+          label: "[ IMPORT MESH .GLB/.OBJ/.STL/.PLY ]",
+          accent: "#f472b6",
+          run: () => this.hiddenFileInput && this.hiddenFileInput.click(),
+        });
+      }
+      return items;
+    }
+
+    // Section 2: FX & REC
+    const items = [];
+    if (this.handle) {
+      const fx = this.handle.getPostFxValues();
+      items.push({
+        kind: "slider",
+        label: "FEEDBACK",
+        min: 0,
+        max: 0.94,
+        step: 0.02,
+        get: () => fx[0],
+        set: (v) => this.handle.setPostFx(0, v),
+      });
+      items.push({
+        kind: "slider",
+        label: "LENS CA",
+        min: 0,
+        max: 2.2,
+        step: 0.05,
+        get: () => fx[2],
+        set: (v) => this.handle.setPostFx(2, v),
+      });
+      items.push({
+        kind: "slider",
+        label: "FILM GRAIN",
+        min: 0,
+        max: 0.12,
+        step: 0.005,
+        get: () => fx[1],
+        set: (v) => this.handle.setPostFx(1, v),
+      });
+      items.push({
+        kind: "slider",
+        label: "VIGNETTE",
+        min: 0,
+        max: 1.0,
+        step: 0.02,
+        get: () => fx[3],
+        set: (v) => this.handle.setPostFx(3, v),
+      });
+      items.push({
+        kind: "cycle",
+        label: "PALETTE",
+        getLabel: () => PALETTE_NAMES[Math.round(fx[4])] || "ORIGINAL",
+        stepBy: (delta) => {
+          const next = (Math.round(fx[4]) + delta + PALETTE_NAMES.length) % PALETTE_NAMES.length;
+          this.handle.setPostFx(4, next);
+        },
+      });
+    }
+
+    items.push({
+      kind: "action",
+      label: isAutopilotEnabled() ? "[ STOP AUTOPILOT ]" : "[ START AUTOPILOT ]",
+      accent: isAutopilotEnabled() ? "#38bdf8" : null,
+      run: () => {
+        const on = setAutopilotEnabled(!isAutopilotEnabled());
+        this.setStatus(on ? "AUTOPILOT ACTIVE" : "AUTOPILOT STOPPED", "#7dd3fc");
+      },
+    });
+    items.push({
+      kind: "action",
+      label: `[ + CAM BOOKMARK (${getCameraBookmarkCount()}) ]`,
+      run: () => {
+        const n = captureCameraBookmark();
+        this.setStatus(`BOOKMARK #${n} SAVED`, "#99f6e4");
+      },
+    });
+    items.push({
+      kind: "action",
+      label: "[ CLEAR BOOKMARKS ]",
+      run: () => {
+        clearCameraBookmarks();
+        this.setStatus("BOOKMARKS CLEARED", "#94a3b8");
+      },
+    });
+    const fmt = pickSupportedVideoFormat();
+    items.push({
+      kind: "action",
+      label: isRecording()
+        ? `[ STOP REC ${formatSec(this.recElapsedSec)} ]`
+        : `[ REC ${fmt ? fmt.ext.toUpperCase() : "VIDEO"} 60FPS ]`,
+      accent: isRecording() ? "#fb7185" : "#34d399",
+      run: () => this.toggleRecording(),
+    });
+    items.push({
+      kind: "action",
+      label: "[ SNAPSHOT PNG ]",
+      run: () => {
+        captureCanvasPng(`lagopus-${this.activeTab}`);
+        this.setStatus("SAVED PNG SNAPSHOT", "#7dd3fc");
+      },
+    });
+    return items;
+  }
+
+  async copyShareUrl() {
+    if (!this.handle) return;
+    const vals = this.handle.getParamValues();
+    const pVals = [];
+    for (let i = 0; i < this.handle.paramsSpec.length; i++) {
+      pVals.push(Number(vals[i].toFixed(3)));
+    }
+    const fxVals = Array.from(this.handle.getPostFxValues().subarray(0, 5)).map((v) =>
+      Number(v.toFixed(3))
+    );
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", this.activeTab);
+    url.searchParams.set("p", pVals.join(","));
+    url.searchParams.set("fx", fxVals.join(","));
+    window.history.replaceState(null, "", url.toString());
+    try {
+      await navigator.clipboard.writeText(url.toString());
+      this.setStatus("COPIED SHARE URL", "#86efac");
+    } catch (_e) {
+      this.setStatus("URL UPDATED", "#86efac");
+    }
+  }
+
+  toggleRecording() {
+    if (isRecording()) {
+      stopCanvasRecording();
+      return;
+    }
+    try {
+      startCanvasRecording({
+        fps: 60,
+        bitrateMbps: 16,
+        prefix: `lagopus-${this.activeTab}`,
+        onTick: (sec) => {
+          this.recElapsedSec = sec;
+          this.setStatus(`REC ${formatSec(sec)} @ 16MBPS`, "#fda4af");
+        },
+        onStop: (filename, bytes) => {
+          const mb = (bytes / (1024 * 1024)).toFixed(1);
+          this.setStatus(`SAVED ${mb}MB (${filename.slice(-8)})`, "#86efac");
+        },
+      });
+    } catch (err) {
+      this.setStatus(`REC ERR: ${err.message}`, "#fca5a5");
+    }
+  }
+
+  selectDemo(tabId) {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set("tab", tabId);
+      url.searchParams.delete("p");
+      url.searchParams.delete("fx");
+      window.history.replaceState(null, "", url.toString());
+    } catch (_e) {}
+    if (this.onSelectTab) this.onSelectTab(tabId);
+  }
+
+  activateItem(item) {
+    if (!item) return;
+    if (item.kind === "demo") {
+      this.selectDemo(item.id);
+    } else if (item.kind === "action" && item.run) {
+      item.run();
+    } else if (item.kind === "cycle" && item.stepBy) {
+      item.stepBy(1);
+    }
+  }
+
+  nudgeItem(item, dir) {
+    if (!item) return;
+    if (item.kind === "slider") {
+      const span = item.max - item.min;
+      const step = Math.max(item.step || 0.01, span * 0.04);
+      const next = Math.min(item.max, Math.max(item.min, item.get() + dir * step));
+      const snapped = item.step >= 1 ? Math.round(next / item.step) * item.step : next;
+      item.set(snapped);
+    } else if (item.kind === "cycle") {
+      item.stepBy(dir);
+    }
+  }
+
+  switchSection(delta) {
+    this.sectionIdx = (this.sectionIdx + delta + SECTIONS.length) % SECTIONS.length;
+    this.focusIdx = 0;
+    this.scrollOffset = 0;
+  }
+
+  moveFocus(delta) {
+    const items = this.getActiveItems();
+    if (items.length === 0) return;
+    this.focusIdx = (this.focusIdx + delta + items.length) % items.length;
+    this.ensureFocusVisible(items.length);
+  }
+
+  ensureFocusVisible(total) {
+    const maxRows = this.getVisibleRowCount();
+    if (this.focusIdx < this.scrollOffset) {
+      this.scrollOffset = this.focusIdx;
+    } else if (this.focusIdx >= this.scrollOffset + maxRows) {
+      this.scrollOffset = this.focusIdx - maxRows + 1;
+    }
+    this.scrollOffset = Math.max(0, Math.min(this.scrollOffset, Math.max(0, total - maxRows)));
+  }
+
+  getVisibleRowCount() {
+    const listH = this.panelRect.h - 102;
+    return Math.max(4, Math.floor(listH / 32));
+  }
+
+  hitTestRect(r, x, y) {
+    return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+  }
+
+  isPointOverUI(x, y) {
+    if (this.hitTestRect(this.pillRect, x, y)) return true;
+    if (this.open && this.hitTestRect(this.panelRect, x, y)) return true;
+    return false;
+  }
+
+  applySliderPointer(sliderRef, clientX) {
+    const { item, barX, barW } = sliderRef;
+    const t = Math.min(1, Math.max(0, (clientX - barX) / Math.max(1, barW)));
+    let val = item.min + t * (item.max - item.min);
+    if (item.step) {
+      val = Math.round(val / item.step) * item.step;
+    }
+    val = Math.min(item.max, Math.max(item.min, val));
+    item.set(val);
+  }
+
+  bindInputEvents() {
+    // Pointer events in capture phase: intercept ONLY when over the floating canvas UI!
+    window.addEventListener(
+      "pointerdown",
+      (e) => {
+        const x = e.clientX;
+        const y = e.clientY;
+        if (!this.isPointOverUI(x, y)) return;
+
+        e.stopPropagation();
+        e.preventDefault();
+
+        // Top-left menu pill toggles menu open/close
+        if (this.hitTestRect(this.pillRect, x, y)) {
+          this.open = !this.open;
+          return;
+        }
+
+        if (!this.open) return;
+
+        // Section tabs (DEMOS / PARAMS / FX & REC)
+        for (let i = 0; i < this.tabRects.length; i++) {
+          if (this.hitTestRect(this.tabRects[i], x, y)) {
+            this.sectionIdx = i;
+            this.focusIdx = 0;
+            this.scrollOffset = 0;
+            return;
+          }
+        }
+
+        // Menu items
+        for (const entry of this.itemRects) {
+          if (this.hitTestRect(entry.rect, x, y)) {
+            this.focusIdx = entry.idx;
+            if (entry.item.kind === "slider") {
+              this.draggingSlider = entry;
+              this.applySliderPointer(entry, x);
+            } else {
+              this.activateItem(entry.item);
+            }
+            return;
+          }
+        }
+      },
+      { capture: true }
+    );
+
+    window.addEventListener(
+      "pointermove",
+      (e) => {
+        const x = e.clientX;
+        const y = e.clientY;
+        if (this.draggingSlider) {
+          e.stopPropagation();
+          this.applySliderPointer(this.draggingSlider, x);
+          return;
+        }
+        if (!this.open) {
+          this.hoverItemIdx = -1;
+          return;
+        }
+        let found = -1;
+        for (const entry of this.itemRects) {
+          if (this.hitTestRect(entry.rect, x, y)) {
+            found = entry.idx;
+            break;
+          }
+        }
+        this.hoverItemIdx = found;
+      },
+      { capture: true }
+    );
+
+    window.addEventListener(
+      "pointerup",
+      () => {
+        this.draggingSlider = null;
+      },
+      { capture: true }
+    );
+
+    window.addEventListener(
+      "wheel",
+      (e) => {
+        if (!this.open || !this.hitTestRect(this.panelRect, e.clientX, e.clientY)) return;
+        e.stopPropagation();
+        e.preventDefault();
+        const items = this.getActiveItems();
+        const maxRows = this.getVisibleRowCount();
+        const maxScroll = Math.max(0, items.length - maxRows);
+        const dir = e.deltaY > 0 ? 1 : -1;
+        this.scrollOffset = Math.max(0, Math.min(maxScroll, this.scrollOffset + dir));
+      },
+      { capture: true, passive: false }
+    );
+
+    // Keyboard mirrors Gamepad controls (M: toggle, Arrows: nav/adjust, Enter: select, [ / ]: tabs, Esc: close)
+    window.addEventListener("keydown", (e) => {
+      if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+      if (e.key === "m" || e.key === "M") {
+        this.open = !this.open;
+        return;
+      }
+      if (!this.open) return;
+      if (e.key === "Escape") {
+        this.open = false;
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        this.moveFocus(1);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        this.moveFocus(-1);
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        this.nudgeItem(this.getActiveItems()[this.focusIdx], -1);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        this.nudgeItem(this.getActiveItems()[this.focusIdx], 1);
+      } else if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        this.activateItem(this.getActiveItems()[this.focusIdx]);
+      } else if (e.key === "[") {
+        this.switchSection(-1);
+      } else if (e.key === "]") {
+        this.switchSection(1);
+      }
+    });
+  }
+
+  pollGamepad() {
+    if (typeof navigator === "undefined" || !navigator.getGamepads) return;
+    const pads = navigator.getGamepads();
+    let pad = null;
+    for (let i = 0; i < pads.length; i++) {
+      if (pads[i] && pads[i].connected) {
+        pad = pads[i];
+        break;
+      }
+    }
+    if (!pad) return;
+
+    const now = performance.now();
+    const pressed = (idx) => Boolean(pad.buttons[idx] && pad.buttons[idx].pressed);
+    const justPressed = (idx) => pressed(idx) && !this.prevButtons[idx];
+
+    // Start (9) or Select/Share (8) toggles Canvas Menu
+    if (justPressed(9) || justPressed(8)) {
+      this.open = !this.open;
+    }
+
+    if (this.open) {
+      // B / Circle (1) closes menu
+      if (justPressed(1)) {
+        this.open = false;
+      }
+      // L1 (4) / R1 (5) switch menu section tabs
+      if (justPressed(4)) this.switchSection(-1);
+      if (justPressed(5)) this.switchSection(1);
+
+      // A / Cross (0) activates focused item
+      if (justPressed(0)) {
+        this.activateItem(this.getActiveItems()[this.focusIdx]);
+      }
+
+      // D-Pad Up (12) / Down (13) or Left Stick Y
+      const stickY = pad.axes[1] || 0;
+      const stickX = pad.axes[0] || 0;
+      const canRepeat = now - this.lastRepeatMs > 150;
+
+      if (justPressed(12) || (canRepeat && (pressed(12) || stickY < -0.55))) {
+        this.moveFocus(-1);
+        this.lastRepeatMs = now;
+      } else if (justPressed(13) || (canRepeat && (pressed(13) || stickY > 0.55))) {
+        this.moveFocus(1);
+        this.lastRepeatMs = now;
+      }
+
+      // D-Pad Left (14) / Right (15) or Left Stick X adjusts sliders/cycles
+      const curItem = this.getActiveItems()[this.focusIdx];
+      if (justPressed(14) || (now - this.lastRepeatMs > 80 && (pressed(14) || stickX < -0.55))) {
+        this.nudgeItem(curItem, -1);
+        this.lastRepeatMs = now;
+      } else if (justPressed(15) || (now - this.lastRepeatMs > 80 && (pressed(15) || stickX > 0.55))) {
+        this.nudgeItem(curItem, 1);
+        this.lastRepeatMs = now;
+      }
+    }
+
+    this.prevButtons = pad.buttons.map((b) => Boolean(b && b.pressed));
+  }
+
+  render() {
+    const ctx = this.ctx;
+    if (!ctx || !this.canvas) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    const w = this.canvas.width / dpr;
+    const h = this.canvas.height / dpr;
+
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, w, h);
+    ctx.textBaseline = "middle";
+
+    // 1) Top-Left Floating Toggle Pill (always visible)
+    const pr = this.pillRect;
+    roundRect(ctx, pr.x, pr.y, pr.w, pr.h, 8);
+    ctx.fillStyle = "rgba(8, 12, 24, 0.78)";
+    ctx.fill();
+    ctx.strokeStyle = this.open ? "rgba(125, 211, 252, 0.75)" : "rgba(255, 255, 255, 0.22)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.font = "600 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.fillStyle = this.open ? "#7dd3fc" : "#e2e8f0";
+    ctx.fillText(this.open ? "[-] MENU" : "[+] MENU", pr.x + 10, pr.y + pr.h * 0.5);
+
+    ctx.fillStyle = "#94a3b8";
+    ctx.fillText("|", pr.x + 76, pr.y + pr.h * 0.5);
+
+    ctx.fillStyle = isRecording() ? "#fb7185" : "#99f6e4";
+    const activeName = isRecording()
+      ? `REC ${formatSec(this.recElapsedSec)}`
+      : toAsciiLabel(this.activeTab, "LAGOPUS");
+    ctx.fillText(activeName.slice(0, 18), pr.x + 88, pr.y + pr.h * 0.5);
+
+    ctx.fillStyle = "#64748b";
+    ctx.font = "500 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.fillText("M / START", pr.x + pr.w - 64, pr.y + pr.h * 0.5);
+
+    if (!this.open) {
+      ctx.restore();
+      return;
+    }
+
+    // 2) Main Floating Menu Panel
+    const mr = this.panelRect;
+    roundRect(ctx, mr.x, mr.y, mr.w, mr.h, 12);
+    ctx.fillStyle = "rgba(8, 12, 24, 0.84)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.28)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // 3) Section Tabs Row (DEMOS | PARAMS | FX & REC)
+    this.tabRects = [];
+    const tabY = mr.y + 10;
+    const tabW = (mr.w - 28) / SECTIONS.length;
+    SECTIONS.forEach((name, idx) => {
+      const tx = mr.x + 10 + idx * (tabW + 4);
+      const rect = { x: tx, y: tabY, w: tabW, h: 26 };
+      this.tabRects.push(rect);
+      const isCur = idx === this.sectionIdx;
+
+      roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 6);
+      ctx.fillStyle = isCur ? "rgba(56, 189, 248, 0.24)" : "rgba(255, 255, 255, 0.04)";
+      ctx.fill();
+      ctx.strokeStyle = isCur ? "rgba(125, 211, 252, 0.85)" : "rgba(255, 255, 255, 0.12)";
+      ctx.stroke();
+
+      ctx.font = "600 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.fillStyle = isCur ? "#7dd3fc" : "#94a3b8";
+      ctx.textAlign = "center";
+      ctx.fillText(name, rect.x + rect.w * 0.5, rect.y + rect.h * 0.5);
+      ctx.textAlign = "left";
+    });
+
+    // 4) Scrollable Item List
+    const items = this.getActiveItems();
+    const maxRows = this.getVisibleRowCount();
+    const startIdx = Math.min(this.scrollOffset, Math.max(0, items.length - maxRows));
+    const endIdx = Math.min(items.length, startIdx + maxRows);
+    this.itemRects = [];
+
+    let yCursor = mr.y + 46;
+    for (let i = startIdx; i < endIdx; i++) {
+      const item = items[i];
+      const rowRect = { x: mr.x + 10, y: yCursor, w: mr.w - 20, h: 28 };
+      const isFocused = i === this.focusIdx;
+      const isHovered = i === this.hoverItemIdx;
+
+      roundRect(ctx, rowRect.x, rowRect.y, rowRect.w, rowRect.h, 6);
+      if (item.kind === "demo" && item.active) {
+        ctx.fillStyle = "rgba(56, 189, 248, 0.22)";
+      } else if (isFocused || isHovered) {
+        ctx.fillStyle = "rgba(255, 255, 255, 0.10)";
+      } else {
+        ctx.fillStyle = "rgba(255, 255, 255, 0.03)";
+      }
+      ctx.fill();
+
+      if (isFocused) {
+        ctx.strokeStyle = "rgba(125, 211, 252, 0.85)";
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+
+      const midY = rowRect.y + rowRect.h * 0.5;
+      ctx.font = "500 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+
+      if (item.kind === "demo") {
+        const badgeColor =
+          item.group === "dsl-optics"
+            ? "#fbbf24"
+            : item.group === "mesh-optics"
+              ? "#f472b6"
+              : item.group === "optics"
+                ? "#2dd4bf"
+                : "#64748b";
+        ctx.fillStyle = badgeColor;
+        ctx.fillText(item.active ? ">" : "*", rowRect.x + 8, midY);
+
+        ctx.fillStyle = item.active ? "#f0f9ff" : "#cbd5e1";
+        ctx.fillText(item.label, rowRect.x + 22, midY);
+
+        ctx.font = "500 9px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.fillStyle = badgeColor;
+        ctx.textAlign = "right";
+        const tag =
+          item.group === "dsl-optics"
+            ? "DSL"
+            : item.group === "mesh-optics"
+              ? "MESH"
+              : item.group === "optics"
+                ? "OPTICS"
+                : "3D";
+        ctx.fillText(tag, rowRect.x + rowRect.w - 8, midY);
+        ctx.textAlign = "left";
+        this.itemRects.push({ idx: i, item, rect: rowRect });
+      } else if (item.kind === "slider") {
+        const val = item.get();
+        const ratio = Math.min(1, Math.max(0, (val - item.min) / Math.max(1e-5, item.max - item.min)));
+
+        ctx.fillStyle = "#cbd5e1";
+        ctx.fillText(item.label.slice(0, 11), rowRect.x + 8, midY);
+
+        const barX = rowRect.x + 96;
+        const barW = rowRect.w - 148;
+        const barY = midY - 3;
+        roundRect(ctx, barX, barY, barW, 6, 3);
+        ctx.fillStyle = "rgba(148, 163, 184, 0.25)";
+        ctx.fill();
+
+        roundRect(ctx, barX, barY, Math.max(4, barW * ratio), 6, 3);
+        ctx.fillStyle = isFocused ? "#38bdf8" : "#2dd4bf";
+        ctx.fill();
+
+        ctx.fillStyle = "#99f6e4";
+        ctx.textAlign = "right";
+        ctx.fillText(Number(val).toFixed(2), rowRect.x + rowRect.w - 8, midY);
+        ctx.textAlign = "left";
+
+        this.itemRects.push({ idx: i, item, rect: rowRect, barX, barW });
+      } else if (item.kind === "cycle") {
+        ctx.fillStyle = "#cbd5e1";
+        ctx.fillText(item.label, rowRect.x + 8, midY);
+        ctx.fillStyle = "#c4b5fd";
+        ctx.textAlign = "right";
+        ctx.fillText(`< ${item.getLabel()} >`, rowRect.x + rowRect.w - 8, midY);
+        ctx.textAlign = "left";
+        this.itemRects.push({ idx: i, item, rect: rowRect });
+      } else if (item.kind === "action") {
+        ctx.fillStyle = item.accent || "#e2e8f0";
+        ctx.textAlign = "center";
+        ctx.fillText(item.label, rowRect.x + rowRect.w * 0.5, midY);
+        ctx.textAlign = "left";
+        this.itemRects.push({ idx: i, item, rect: rowRect });
+      } else {
+        ctx.fillStyle = "#64748b";
+        ctx.textAlign = "center";
+        ctx.fillText(item.label, rowRect.x + rowRect.w * 0.5, midY);
+        ctx.textAlign = "left";
+      }
+
+      yCursor += 32;
+    }
+
+    // Scroll indicator when list overflows
+    if (items.length > maxRows) {
+      const trackX = mr.x + mr.w - 6;
+      const trackY = mr.y + 46;
+      const trackH = maxRows * 32 - 4;
+      const thumbH = Math.max(20, (maxRows / items.length) * trackH);
+      const thumbY =
+        trackY + (startIdx / Math.max(1, items.length - maxRows)) * (trackH - thumbH);
+      roundRect(ctx, trackX, thumbY, 3, thumbH, 2);
+      ctx.fillStyle = "rgba(125, 211, 252, 0.55)";
+      ctx.fill();
+    }
+
+    // 5) Status & Control Legend Footer
+    const footerY = mr.y + mr.h - 44;
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.10)";
+    ctx.beginPath();
+    ctx.moveTo(mr.x + 10, footerY);
+    ctx.lineTo(mr.x + mr.w - 10, footerY);
+    ctx.stroke();
+
+    ctx.font = "500 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+    if (this.statusMsg) {
+      ctx.fillStyle = this.statusColor;
+      ctx.fillText(this.statusMsg, mr.x + 12, footerY + 14);
+    } else if (this.handle && this.handle.hasMesh) {
+      ctx.fillStyle = "#fbcfe8";
+      ctx.fillText(`MESH: ${String(this.handle.getMeshName() || "").slice(0, 32)}`, mr.x + 12, footerY + 14);
+    } else {
+      ctx.fillStyle = "#64748b";
+      ctx.fillText("L1/R1:TABS  DPAD:NAV  A:OK  B:HIDE", mr.x + 12, footerY + 14);
+    }
+
+    ctx.fillStyle = "#475569";
+    ctx.fillText("MOUSE: CLICK/DRAG/WHEEL  |  KEY: M/ARROWS", mr.x + 12, footerY + 30);
+
+    ctx.restore();
+  }
+
+  startLoop() {
+    const frame = () => {
+      this.pollGamepad();
+      this.render();
+      this.rafId = window.requestAnimationFrame(frame);
+    };
+    this.rafId = window.requestAnimationFrame(frame);
+  }
+}
+
+export const sharedCanvasUI = new LagopusCanvasUI();
