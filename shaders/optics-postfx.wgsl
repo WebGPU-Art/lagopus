@@ -103,8 +103,8 @@ fn post_frag(in: QuadOut) -> @location(0) vec4f {
   let centered = in.uv - vec2f(0.5);
   let r2 = dot(centered, centered);
 
-  // Radial lens chromatic aberration
-  let ca_shift = centered * (fx.lens_ca * 0.0075 * (0.35 + r2 * 2.2));
+  // Radial lens chromatic aberration (restrained for tack-sharp 4K micro-detail)
+  let ca_shift = centered * (fx.lens_ca * 0.0028 * (0.30 + r2 * 2.0));
   let uv_r = clamp(in.uv + ca_shift, vec2f(0.001), vec2f(0.999));
   let uv_g = in.uv;
   let uv_b = clamp(in.uv - ca_shift, vec2f(0.001), vec2f(0.999));

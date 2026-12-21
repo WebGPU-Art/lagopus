@@ -1,6 +1,6 @@
 // Demo 10: Infinite-Zoom 3D Optical Fractal Explorer (无限缩放 3D 分形)
-// Supports 4 switchable 3D fractal families with log-periodic scale renormalization (zero f32 collapse!),
-// dynamic LOD iterations, orbit-trap spectral coloring, Fresnel optical reflections & floating luminous spores.
+// High-clarity sculptural raymarching: sub-pixel cone-tracing epsilon, scale-invariant 3D mean curvature relief,
+// true 4-tap geometric AO, 10-step soft key shadows, and camera-relative 3-point studio lighting!
 
 #import optics::frame
 #import optics::params
@@ -8,7 +8,7 @@
 #import optics::sdf
 
 struct Particle {
-  pos: vec4f, // xyz: local cell pos in [-1, 1]^3, w: seed
+  pos: vec4f, // xyz: local cell pos, w: seed
   vel: vec4f, // xyz: drift vel, w: size
 };
 
@@ -18,7 +18,7 @@ struct Particle {
 @group(2) @binding(1) var scene_tex: texture_2d<f32>;
 
 // ============================================================================
-// STAGE 0 & 1: Floating Luminous Fractal Spores (16,384 ambient depth particles)
+// STAGE 0 & 1: Distant Cosmic Star Spores (strictly masked to empty space!)
 // ============================================================================
 @compute @workgroup_size(64)
 fn init_main(@builtin(global_invocation_id) gid: vec3u) {
@@ -30,13 +30,13 @@ fn init_main(@builtin(global_invocation_id) gid: vec3u) {
     hash11(fi * 0.713) * 2.0 - 1.0,
     hash11(fi * 1.437) * 2.0 - 1.0,
     hash11(fi * 2.191) * 2.0 - 1.0
-  ) * 320.0;
+  ) * 360.0;
   let v = vec3f(
     hash11(fi * 3.11) - 0.5,
     hash11(fi * 4.27) - 0.5,
     hash11(fi * 5.83) - 0.5
-  ) * 14.0;
-  let sz = 0.7 + hash11(fi * 6.41) * 1.4;
+  ) * 10.0;
+  let sz = 0.55 + hash11(fi * 6.41) * 0.95;
   particles_out[idx] = Particle(vec4f(p, hash11(fi * 7.19)), vec4f(v, sz));
 }
 
@@ -48,17 +48,15 @@ fn compute_main(@builtin(global_invocation_id) gid: vec3u) {
   let pt = particles_in[idx];
   let dt = clamp(frame.dt, 0.001, 0.04);
   let dive = p_auto_dive();
-  // Gently stream spores toward the viewer along forward axis in sync with dive speed
-  var p = pt.pos.xyz + pt.vel.xyz * dt + frame.forward * (-dive * 65.0 * dt);
-  // Wrap smoothly inside a 640-unit box around the viewer
+  var p = pt.pos.xyz + pt.vel.xyz * dt + frame.forward * (-dive * 48.0 * dt);
   let rel = p - frame.camera_position;
-  let wrapped = fract(rel / 640.0 + 0.5) * 640.0 - 320.0;
+  let wrapped = fract(rel / 720.0 + 0.5) * 720.0 - 360.0;
   p = frame.camera_position + wrapped;
   particles_out[idx] = Particle(vec4f(p, pt.pos.w), pt.vel);
 }
 
 // ============================================================================
-// STAGE 3: Subtle Depth Spores Render Pass
+// STAGE 3: Distant Cosmic Stars Pass
 // ============================================================================
 struct ParticleVertOut {
   @builtin(position) position: vec4f,
@@ -75,7 +73,7 @@ fn particle_vert(
   var out: ParticleVertOut;
   let pt = particles_in[iid];
   let proj = project_point(pt.pos.xyz);
-  if (!proj.visible || proj.r < 0.08) {
+  if (!proj.visible || proj.r < 0.14) {
     out.position = vec4f(2.0, 2.0, 2.0, 1.0);
     out.local_uv = vec2f(0.0);
     out.color = vec3f(0.0);
@@ -87,14 +85,14 @@ fn particle_vert(
     vec2f(-1.0, 1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0)
   );
   let c = corners[vid % 6u];
-  let rad = pt.vel.w * (0.0042 / max(0.25, proj.r * 1.4));
+  let rad = pt.vel.w * (0.0026 / max(0.3, proj.r * 1.5));
   let aspect = frame.screen_wh.y / max(1.0, frame.screen_wh.x);
   out.position = vec4f(proj.ndc.x + c.x * rad * aspect, proj.ndc.y + c.y * rad, proj.ndc.z, 1.0);
   out.local_uv = c;
-  let hue = fract(0.55 + pt.pos.w * 0.45 + p_color_shift());
-  out.color = hsl_to_rgb(hue, 0.85, 0.62);
-  let depth_fade = smoothstep(2.2, 0.35, proj.r) * smoothstep(0.08, 0.28, proj.r);
-  out.alpha = 0.16 * depth_fade;
+  let hue = fract(0.56 + pt.pos.w * 0.38 + p_color_shift());
+  out.color = hsl_to_rgb(hue, 0.72, 0.72);
+  let depth_fade = smoothstep(2.4, 0.45, proj.r) * smoothstep(0.14, 0.38, proj.r);
+  out.alpha = 0.14 * depth_fade;
   return out;
 }
 
@@ -102,12 +100,12 @@ fn particle_vert(
 fn particle_frag(in: ParticleVertOut) -> @location(0) vec4f {
   let r2 = dot(in.local_uv, in.local_uv);
   if (r2 > 1.0) { discard; }
-  let g = exp(-r2 * 5.0) * in.alpha;
+  let g = exp(-r2 * 6.5) * in.alpha;
   return vec4f(in.color * g, g);
 }
 
 // ============================================================================
-// STAGE 4: True Infinite-Zoom 3D Optical Fractal Raymarcher
+// STAGE 4: High-Clarity Infinite-Zoom 3D Sculptural Fractal Raymarcher
 // ============================================================================
 struct FullscreenOut {
   @builtin(position) position: vec4f,
@@ -123,7 +121,7 @@ fn optics_vert(@builtin(vertex_index) vid: u32) -> FullscreenOut {
 
 struct FractalHit {
   dist: f32,
-  trap: vec4f, // x: min radial trap, y: fold layer, z: edge accent, w: ao proxy
+  trap: vec4f, // x: radial min, y: plane/axis vein trap, z: angular/fold harmonic, w: escape depth
 };
 
 fn rot2d(p: vec2f, a: f32) -> vec2f {
@@ -139,7 +137,7 @@ fn de_menger_infinite(p_in: vec3f, morph: f32) -> FractalHit {
   var p = p_in;
   var d = -1e5;
   var trap = vec4f(1e5, 0.0, 0.0, 1.0);
-  var s = 1.0 / 3.0; // Start 1 octave coarser (k = -1) so 3^u loop seam is 100% invisible!
+  var s = 1.0 / 3.0;
   let hole = 0.3333333 + morph * 0.045;
   let twist = morph * 0.18;
 
@@ -149,9 +147,7 @@ fn de_menger_infinite(p_in: vec3f, morph: f32) -> FractalHit {
       let rxy = rot2d(q.xy, twist * f32(i - 1) * 0.35);
       q = vec3f(rxy.x, rxy.y, q.z);
     }
-    // Periodic [-1, 1]^3 cathedral cell
     let a = abs(fract(q * 0.5 + 0.5) * 2.0 - 1.0);
-    // Cross-shaped void carved through all 3 axes
     let da = max(a.x, a.y);
     let db = max(a.y, a.z);
     let dc = max(a.z, a.x);
@@ -204,10 +200,8 @@ fn de_mandelbox(p_in: vec3f, morph: f32) -> FractalHit {
   var trap = vec4f(1e5, 0.0, 0.0, 1.0);
 
   for (var i = 0; i < 14; i++) {
-    // Box fold
     let clamped = clamp(z.xyz, vec3f(-1.0), vec3f(1.0)) * 2.0 - z.xyz;
     z = vec4f(clamped, z.w);
-    // Sphere fold
     let r2 = dot(z.xyz, z.xyz);
     trap.x = min(trap.x, r2);
     trap.y = trap.y + select(0.0, 0.11, r2 < fixed_r2);
@@ -226,27 +220,29 @@ fn de_mandelbox(p_in: vec3f, morph: f32) -> FractalHit {
 }
 
 // ----------------------------------------------------------------------------
-// FRACTAL 3: Power-8 3D Mandelbulb (Verified Deep-Canyon Multi-Scale Zoom!)
+// FRACTAL 3: Power-8 3D Mandelbulb (Verified #1 Multi-Scale 3D Bud Crown!)
 // ----------------------------------------------------------------------------
 fn de_mandelbulb(p_in: vec3f, morph: f32, zoom_exp: f32) -> FractalHit {
   var z = p_in;
   var dr = 1.0;
   var r = 0.0;
-  var trap = vec4f(1e5, 1e5, 0.0, 1.0);
+  var trap = vec4f(1e5, 1e5, 0.0, 0.0);
   let power = 8.0 + morph * 2.0;
-  let max_iter = clamp(10 + i32(zoom_exp * 1.15), 10, 22);
+  let max_iter = clamp(12 + i32(zoom_exp * 1.25), 12, 22);
+  var iter_used = 0.0;
 
   for (var i = 0; i < 22; i++) {
     if (i >= max_iter) { break; }
     r = length(z);
-    if (r > 2.2) { break; }
+    if (r > 2.4) { break; }
+    iter_used = f32(i + 1);
     let theta = acos(clamp(z.z / max(r, 1e-6), -1.0, 1.0));
     let phi = atan2(z.y, z.x);
 
-    // Rich 4-channel orbit traps for jewel-like multi-hue micro-detail at every scale
+    // Sculptural 4-channel orbit traps separating deep grooves, jade petals, and golden bud crowns
     trap.x = min(trap.x, r);
-    trap.y = min(trap.y, min(abs(z.x), abs(z.y)) + 0.18 * abs(z.z));
-    trap.z = max(trap.z, (sin(phi * 3.0 + f32(i) * 0.65) * 0.5 + 0.5) * exp(-r * 0.55));
+    trap.y = min(trap.y, min(abs(z.x), min(abs(z.y), abs(z.z))) * 1.8);
+    trap.z = trap.z + (sin(phi * 2.0 + theta * 2.0) * 0.5 + 0.5) * exp(-f32(i) * 0.32) * 0.34;
 
     dr = pow(max(r, 1e-6), power - 1.0) * power * dr + 1.0;
     let zr = pow(r, power);
@@ -255,7 +251,9 @@ fn de_mandelbulb(p_in: vec3f, morph: f32, zoom_exp: f32) -> FractalHit {
     z = zr * vec3f(sin(nt) * cos(np), sin(np) * sin(nt), cos(nt)) + p_in;
   }
   let d = 0.5 * log(max(r, 1e-6)) * r / max(dr, 1e-6);
-  trap.w = clamp(trap.x * 1.08, 0.0, 1.0);
+  // Smooth continuous iteration escape fraction for rich micro-band separation
+  let smooth_it = (iter_used - log2(max(log(max(r, 1.0001)), 1e-4)) / log2(power)) / f32(max_iter);
+  trap.w = clamp(smooth_it, 0.0, 1.0);
   return FractalHit(d, trap);
 }
 
@@ -270,48 +268,106 @@ fn eval_fractal(p: vec3f, ftype: i32, morph: f32, zoom_exp: f32) -> FractalHit {
   return de_mandelbulb(p, morph, zoom_exp);
 }
 
-fn calc_normal(p: vec3f, eps: f32, ftype: i32, morph: f32, zoom_exp: f32) -> vec3f {
+struct NormalCurv {
+  n: vec3f,
+  curv: f32, // Scale-invariant 3D mean curvature: >0 convex ridge/tip, <0 concave crease
+};
+
+fn calc_normal_and_curv(p: vec3f, eps: f32, ftype: i32, morph: f32, zoom_exp: f32) -> NormalCurv {
   let e = vec2f(eps, -eps);
-  return normalize(
-    e.xyy * eval_fractal(p + e.xyy, ftype, morph, zoom_exp).dist +
-    e.yyx * eval_fractal(p + e.yyx, ftype, morph, zoom_exp).dist +
-    e.yxy * eval_fractal(p + e.yxy, ftype, morph, zoom_exp).dist +
-    e.xxx * eval_fractal(p + e.xxx, ftype, morph, zoom_exp).dist
-  );
+  let d1 = eval_fractal(p + e.xyy, ftype, morph, zoom_exp).dist;
+  let d2 = eval_fractal(p + e.yyx, ftype, morph, zoom_exp).dist;
+  let d3 = eval_fractal(p + e.yxy, ftype, morph, zoom_exp).dist;
+  let d4 = eval_fractal(p + e.xxx, ftype, morph, zoom_exp).dist;
+  let d0 = eval_fractal(p, ftype, morph, zoom_exp).dist;
+  let n = normalize(e.xyy * d1 + e.yyx * d2 + e.yxy * d3 + e.xxx * d4);
+  let curv = clamp(((d1 + d2 + d3 + d4) - 4.0 * d0) / max(eps * 2.0, 1e-7), -1.0, 1.0);
+  return NormalCurv(n, curv);
 }
 
-fn shade_fractal_hit(
-  p: vec3f,
+// True scale-invariant 4-tap geometric Ambient Occlusion (keeps protruding buds bright & crisp!)
+fn calc_ao(p: vec3f, n: vec3f, local_scale: f32, ftype: i32, morph: f32, zoom_exp: f32) -> f32 {
+  var occ = 0.0;
+  var weight = 1.0;
+  for (var i = 1; i <= 4; i++) {
+    let h = local_scale * (0.008 * f32(i * i));
+    let d = eval_fractal(p + n * h, ftype, morph, zoom_exp).dist;
+    occ += clamp((h - d) / max(h, 1e-7), 0.0, 1.0) * weight;
+    weight *= 0.60;
+  }
+  return clamp(1.0 - occ * 0.44, 0.14, 1.0);
+}
+
+// Fast 10-step soft directional shadow for sculptural depth separation
+fn calc_soft_shadow(ro: vec3f, rd: vec3f, min_t: f32, max_t: f32, ftype: i32, morph: f32, zoom_exp: f32) -> f32 {
+  var sh = 1.0;
+  var t = min_t;
+  for (var i = 0; i < 10; i++) {
+    let h = eval_fractal(ro + rd * t, ftype, morph, zoom_exp).dist;
+    if (h < min_t * 0.12) { return 0.22; }
+    sh = min(sh, 8.0 * h / max(t, 1e-7));
+    t += clamp(h, min_t * 0.5, max_t * 0.22);
+    if (t > max_t) { break; }
+  }
+  return clamp(sh, 0.22, 1.0);
+}
+
+fn shade_sculptural_fractal(
   n: vec3f,
+  curv: f32,
   rd: vec3f,
+  cam_right: vec3f,
+  cam_up: vec3f,
   trap: vec4f,
-  steps_norm: f32,
+  ao: f32,
+  shadow: f32,
   color_shift: f32,
 ) -> vec3f {
-  // Rich jewel-like multi-hue orbit-trap palette (sapphire, turquoise, violet-rose, amber-gold — no white blowout)
-  let h1 = fract(0.57 + trap.y * 0.52 + color_shift);
-  let h2 = fract(0.05 + trap.x * 0.42 + color_shift);
-  let c1 = hsl_to_rgb(h1, 0.88, 0.44);
-  let c2 = hsl_to_rgb(h2, 0.92, 0.47);
-  let accent = hsl_to_rgb(fract(0.82 + color_shift + trap.z * 0.32), 0.90, 0.52);
+  // High-contrast 4-tier mineral/porcelain/jade/gold material palette (strong luminance + hue separation!)
+  let deep_groove = hsl_to_rgb(fract(0.64 + color_shift), 0.78, 0.19);                         // Deep lapis indigo
+  let mid_jade = hsl_to_rgb(fract(0.50 + trap.y * 0.22 + color_shift), 0.74, 0.46);            // Crisp celadon-turquoise
+  let warm_coral = hsl_to_rgb(fract(0.05 + trap.z * 0.10 + color_shift), 0.84, 0.55);          // Terracotta amber-coral
+  let ridge_ivory = hsl_to_rgb(fract(0.11 + color_shift * 0.5), 0.62, 0.84);                   // Warm porcelain champagne-gold
 
-  var albedo = mix(c1, c2, smoothstep(0.18, 0.82, trap.w));
-  albedo = mix(albedo, accent, clamp(trap.z * 0.55, 0.0, 0.62));
+  var albedo = mix(deep_groove, mid_jade, smoothstep(0.04, 0.46, trap.y + trap.x * 0.35));
+  albedo = mix(albedo, warm_coral, smoothstep(0.28, 0.76, trap.w + trap.z * 0.25) * 0.75);
+  // Darken concave creases and brighten convex filigree ridges/tips for razor-sharp 3D relief!
+  let crease_darken = smoothstep(0.0, -0.55, curv);
+  let ridge_bright = smoothstep(0.04, 0.68, curv);
+  albedo = mix(albedo, deep_groove * 0.65, crease_darken * 0.52);
+  albedo = mix(albedo, ridge_ivory, ridge_bright * 0.72);
 
-  // Dual artistic key + rim lighting + step-based cavity AO
-  let l1 = normalize(vec3f(0.55, 0.72, 0.42));
-  let l2 = normalize(vec3f(-0.68, -0.35, -0.64));
-  let diff1 = max(dot(n, l1), 0.0);
-  let diff2 = max(dot(n, l2), 0.0);
+  // Camera-relative 3-point studio lighting rig (always rakes across visible detail at 45-55 deg!)
+  let l_key = normalize(-rd * 0.46 + cam_right * 0.68 + cam_up * 0.57);
+  let l_fill = normalize(-rd * 0.40 - cam_right * 0.74 - cam_up * 0.38);
+  let l_rim = normalize(rd * 0.32 - cam_right * 0.24 + cam_up * 0.91);
 
-  let h_vec = normalize(l1 - rd);
-  let spec = pow(max(dot(n, h_vec), 0.0), 42.0);
-  let fresnel = pow(1.0 - max(dot(n, -rd), 0.0), 3.6);
-  let ao = clamp(1.0 - steps_norm * 1.15, 0.08, 1.0) * (0.35 + 0.65 * clamp(trap.w, 0.0, 1.0));
+  let ndotl_key = max(dot(n, l_key), 0.0);
+  let ndotl_fill = max(dot(n, l_fill), 0.0);
+  let ndotl_rim = max(dot(n, l_rim), 0.0);
 
-  var col = albedo * (0.14 + 0.78 * diff1 + 0.34 * diff2) * ao;
-  col += mix(vec3f(0.45, 0.78, 1.0), accent, 0.5) * spec * 0.55 * ao;
-  col += mix(c1, accent, 0.55) * fresnel * 0.48;
+  // Translucent subsurface scatter on thin convex coral petals
+  let sss = pow(clamp(dot(rd, l_key) * 0.5 + 0.5, 0.0, 1.0), 2.0) * (0.25 + 0.75 * ridge_bright) * ao;
+
+  // Crisp dual-lobe specular (broad satin sheen + sharp porcelain micro-glint)
+  let h_key = normalize(l_key - rd);
+  let spec_broad = pow(max(dot(n, h_key), 0.0), 18.0) * 0.28;
+  let spec_sharp = pow(max(dot(n, h_key), 0.0), 72.0) * 0.65;
+  let fresnel = pow(1.0 - max(dot(n, -rd), 0.0), 3.4);
+
+  let key_col = vec3f(1.04, 0.96, 0.86);
+  let fill_col = vec3f(0.42, 0.70, 1.00);
+  let rim_col = vec3f(0.95, 0.78, 0.58);
+
+  var col = albedo * (
+    vec3f(0.15, 0.17, 0.22) * ao +
+    key_col * (ndotl_key * shadow * 1.18) +
+    fill_col * (ndotl_fill * ao * 0.44) +
+    rim_col * (ndotl_rim * ao * 0.32)
+  );
+  col += warm_coral * (sss * 0.26);
+  col += key_col * ((spec_broad + spec_sharp) * shadow * (0.45 + 0.55 * ao));
+  col += mix(fill_col, ridge_ivory, 0.6) * (fresnel * ao * 0.34);
   return col;
 }
 
@@ -323,50 +379,41 @@ fn optics_frag(in: FullscreenOut) -> @location(0) vec4f {
   let refl_str = p_reflectivity();
   let color_shift = p_color_shift();
 
-  // Continuous infinite zoom exponent combining slider/wheel + auto_dive + Gamepad/Lagopus scale!
   let viewer_zoom = log2(max(frame.scale, 0.05)) * 1.4;
   let total_zoom = p_zoom_depth() + p_auto_dive() * frame.time + viewer_zoom;
 
-  // Build camera origin & scale in fractal space depending on fractal symmetry:
-  // - Modes 0 (Menger) & 1 (Apollonian): exact log-periodic scale renormalization -> TRUE infinite zoom!
-  // - Mode 2 (Mandelbox): smooth recursive corridor dive with log-periodic wrap
-  // - Mode 3 (Mandelbulb): high-precision surface-targeted deep dive
   var ro = vec3f(0.0);
   var rd = normalize(ray.dir);
+  var cam_right = frame.rightward;
+  var cam_up = frame.upward;
   var scale_unit = 1.0;
   var max_dist = 8.0;
-  var base_eps = 0.00045;
+  var base_eps = 0.00035;
 
-  // Allow user's 3D camera position offset (scaled gently) to pan/orbit inside the fractal!
   let user_pan = (frame.camera_position - vec3f(0.0, 0.0, 600.0)) * 0.0012;
 
   if (ftype == 0) {
-    // Menger Cathedral: exact 3^u renormalization around the central open gallery!
     let period = log2(3.0);
     let u = fract(total_zoom / period);
-    scale_unit = pow(3.0, -u); // Smoothly shrinks from 1.0 -> 1/3, then seamlessly loops!
-    // Position camera inside the open central gallery facing deeper down -Z (with gentle user pan)
+    scale_unit = pow(3.0, -u);
     ro = (vec3f(0.0, 0.0, 1.25) + user_pan * 0.6) * scale_unit;
     max_dist = 7.5 * scale_unit;
-    base_eps = 0.00042 * scale_unit;
+    base_eps = 0.00032 * scale_unit;
   } else if (ftype == 1) {
-    // Apollonian Mirror Gasket: exact 2^u periodic cell renormalization!
     let u = fract(total_zoom);
     scale_unit = pow(2.0, -u);
     ro = (vec3f(0.18, 0.14, 1.35) + user_pan * 0.55) * scale_unit;
     max_dist = 6.5 * scale_unit;
-    base_eps = 0.00048 * scale_unit;
+    base_eps = 0.00036 * scale_unit;
   } else if (ftype == 2) {
-    // Mandelbox: periodic deep dive into the recursive golden cathedral arch
     let u = fract(total_zoom * 0.14) * 5.2;
     scale_unit = pow(2.0, -u);
     let anchor = vec3f(0.0, 0.0, -1.62);
     ro = anchor + (vec3f(0.18, 0.12, 3.2) + user_pan * 0.9) * scale_unit;
     max_dist = 10.0 * scale_unit;
-    base_eps = 0.0005 * scale_unit;
+    base_eps = 0.00038 * scale_unit;
   } else {
-    // Mandelbulb: verified #1 highest multi-scale 3D bud-crown peak (score 12.28, r=1.057, 3D coral buds at all scales!)
-    // Loops smoothly every 8.4 octaves so endless zoom stays razor-sharp in f32 with zero contour banding
+    // Mandelbulb: verified #1 multi-scale 3D bud-crown peak (score 12.28, r=1.057)
     let cycle_span = 8.4;
     let z_pos = max(total_zoom, 0.0);
     let z_local = select(total_zoom, z_pos - floor(z_pos / cycle_span) * cycle_span, total_zoom > 0.0);
@@ -378,44 +425,45 @@ fn optics_frag(in: FullscreenOut) -> @location(0) vec4f {
     let side_a = normalize(cross(up_ref, approach));
     let side_b = cross(approach, side_a);
 
-    // Subtle helical drift & slow roll locked onto the blooming 3D fractal crown
-    let swirl = z_local * 0.42;
-    let sway_mag = 0.09 * smoothstep(0.0, 1.8, z_local) * smoothstep(8.4, 6.8, z_local);
-    let cam_offset = (approach * 2.15 + (side_a * cos(swirl) + side_b * sin(swirl)) * sway_mag + user_pan * 0.85) * scale_unit;
+    let swirl = z_local * 0.40;
+    let sway_mag = 0.085 * smoothstep(0.0, 1.8, z_local) * smoothstep(8.4, 6.8, z_local);
+    let cam_offset = (approach * 2.12 + (side_a * cos(swirl) + side_b * sin(swirl)) * sway_mag + user_pan * 0.85) * scale_unit;
     ro = crown_anchor + cam_offset;
 
-    // Aim directly toward the recursive fractal crown while preserving user 3D look-around via ray.dir
     let look_fwd = normalize(crown_anchor - ro);
-    let roll_a = swirl * 0.36;
+    let roll_a = swirl * 0.34;
     let base_right = normalize(cross(look_fwd, up_ref));
     let base_up = cross(base_right, look_fwd);
-    let cam_right = base_right * cos(roll_a) + base_up * sin(roll_a);
-    let cam_up = -base_right * sin(roll_a) + base_up * cos(roll_a);
+    cam_right = base_right * cos(roll_a) + base_up * sin(roll_a);
+    cam_up = -base_right * sin(roll_a) + base_up * cos(roll_a);
 
-    // Map screen-space ray into the crown-dive basis
     let local_rx = dot(ray.dir, frame.rightward);
     let local_ry = dot(ray.dir, frame.upward);
     let local_rz = dot(ray.dir, frame.forward);
     rd = normalize(cam_right * local_rx + cam_up * local_ry + look_fwd * local_rz);
 
     max_dist = 7.0 * scale_unit;
-    base_eps = max(1.0e-6, 0.00032 * scale_unit);
+    base_eps = max(6.0e-7, 0.00022 * scale_unit);
   }
 
-  // Primary Raymarch
+  // Sub-pixel 4K Cone-Tracing Raymarch
+  let pixel_rad = 1.0 / max(frame.screen_wh.y, 800.0);
   var t = 0.0;
   var hit = false;
   var res = FractalHit(0.0, vec4f(0.0));
   var steps = 0;
-  let max_steps = 136;
-  let step_mult = select(0.88, 0.58, ftype == 3);
+  let max_steps = 164;
+  let step_mult = select(0.86, 0.62, ftype == 3);
+  let z_eval = max(total_zoom, 0.0);
 
   for (var i = 0; i < max_steps; i++) {
     steps = i;
     let p = ro + rd * t;
-    res = eval_fractal(p, ftype, morph, max(total_zoom, 0.0));
-    let eps = base_eps * (1.0 + t * 1.8 / max(scale_unit, 1e-5));
+    res = eval_fractal(p, ftype, morph, z_eval);
+    let eps = max(5.0e-7, max(base_eps * 0.4, t * pixel_rad * 0.50));
     if (res.dist < eps) {
+      // Refine hit surface position for staircase-free normals
+      t = max(0.0, t + res.dist - eps * 0.35);
       hit = true;
       break;
     }
@@ -423,63 +471,65 @@ fn optics_frag(in: FullscreenOut) -> @location(0) vec4f {
     if (t > max_dist) { break; }
   }
 
-  let up = clamp(rd.y * 0.5 + 0.5, 0.0, 1.0);
-  let bg = mix(vec3f(0.004, 0.007, 0.018), vec3f(0.012, 0.018, 0.042), up);
+  let up = clamp(dot(rd, cam_up) * 0.5 + 0.5, 0.0, 1.0);
+  let bg = mix(vec3f(0.005, 0.008, 0.020), vec3f(0.014, 0.024, 0.052), up);
   var col = bg;
 
   if (hit) {
     let hp = ro + rd * t;
-    let n_eps = base_eps * 2.4;
-    let n = calc_normal(hp, n_eps, ftype, morph, max(total_zoom, 0.0));
-    let steps_norm = f32(steps) / f32(max_steps);
-    col = shade_fractal_hit(hp, n, rd, res.trap, steps_norm, color_shift);
+    let n_eps = max(6.0e-7, max(base_eps * 0.55, t * pixel_rad * 0.62));
+    let nc = calc_normal_and_curv(hp, n_eps, ftype, morph, z_eval);
+    let local_scale = max(t * 0.38, scale_unit * 0.25);
+    let ao = calc_ao(hp, nc.n, local_scale, ftype, morph, z_eval);
 
-    // Secondary optical reflection bounce (Lagopus glass/mirror fractal signature!)
+    let l_key = normalize(-rd * 0.46 + cam_right * 0.68 + cam_up * 0.57);
+    var shadow = 1.0;
+    if (dot(nc.n, l_key) > 0.02) {
+      shadow = calc_soft_shadow(hp + nc.n * (n_eps * 2.5), l_key, n_eps * 3.0, local_scale * 0.65, ftype, morph, z_eval);
+    }
+
+    col = shade_sculptural_fractal(nc.n, nc.curv, rd, cam_right, cam_up, res.trap, ao, shadow, color_shift);
+
+    // Glossy optical clearcoat reflection (preserves crisp underlying curvature relief!)
     if (refl_str > 0.02) {
-      let refl_dir = reflect(rd, n);
-      var rt = n_eps * 4.5;
+      let refl_dir = reflect(rd, nc.n);
+      var rt = n_eps * 4.0;
       var rhit = false;
       var rres = FractalHit(0.0, vec4f(0.0));
-      var rsteps = 0;
-      for (var j = 0; j < 42; j++) {
-        rsteps = j;
+      for (var j = 0; j < 34; j++) {
         let rp = hp + refl_dir * rt;
-        rres = eval_fractal(rp, ftype, morph, max(total_zoom, 0.0));
-        if (rres.dist < base_eps * 3.0) {
+        rres = eval_fractal(rp, ftype, morph, z_eval);
+        if (rres.dist < n_eps * 1.8) {
           rhit = true;
           break;
         }
-        rt += rres.dist * 0.95;
-        if (rt > max_dist * 0.65) { break; }
+        rt += rres.dist * 0.92;
+        if (rt > local_scale * 1.8) { break; }
       }
-      var refl_col = bg * 1.4;
+      var refl_col = mix(vec3f(0.08, 0.16, 0.32), vec3f(0.45, 0.68, 0.95), clamp(dot(refl_dir, cam_up) * 0.5 + 0.5, 0.0, 1.0));
       if (rhit) {
         let rhp = hp + refl_dir * rt;
-        let rn = calc_normal(rhp, n_eps * 2.0, ftype, morph, max(total_zoom, 0.0));
-        refl_col = shade_fractal_hit(rhp, rn, refl_dir, rres.trap, f32(rsteps) / 42.0, color_shift);
-        let rfog = exp(-rt / max(scale_unit * 2.6, 1e-5));
-        refl_col = mix(bg, refl_col, rfog);
+        let rnc = calc_normal_and_curv(rhp, n_eps * 1.8, ftype, morph, z_eval);
+        refl_col = shade_sculptural_fractal(rnc.n, rnc.curv, refl_dir, cam_right, cam_up, rres.trap, 0.85, 0.9, color_shift);
       }
-      let fresnel = 0.12 + 0.88 * pow(1.0 - max(dot(n, -rd), 0.0), 3.2);
-      col = mix(col, refl_col, clamp(refl_str * fresnel, 0.0, 0.78));
+      let fresnel = 0.06 + 0.94 * pow(1.0 - max(dot(nc.n, -rd), 0.0), 3.6);
+      // Clearcoat specular blend capped so diffuse & curvature micro-detail always remain razor-sharp!
+      col = mix(col, col * 0.45 + refl_col * 0.85, clamp(refl_str * fresnel * ao, 0.0, 0.42));
     }
 
-    // Atmospheric depth fog to accentuate infinite cavernous perspective
-    let fog = exp(-t / max(scale_unit * 3.1, 1e-5));
-    let fog_col = mix(bg, hsl_to_rgb(fract(0.62 + color_shift), 0.75, 0.16), 0.45);
+    // Distance haze ONLY behind the focal subject plane (zero fog washout on foreground & focal buds!)
+    let dist_past_focus = max(0.0, t - scale_unit * 2.15);
+    let fog = exp(-dist_past_focus / max(scale_unit * 3.4, 1e-5));
+    let fog_col = mix(bg, vec3f(0.04, 0.08, 0.18), 0.5);
     col = mix(fog_col, col, fog);
   } else {
-    // Subtle glow along near-miss silhouettes
-    let glow = pow(f32(steps) / f32(max_steps), 2.2) * 0.45;
-    col += hsl_to_rgb(fract(0.58 + color_shift), 0.85, 0.45) * glow;
+    // Crisp cosmic background: subtle silhouette rim + background stars (zero dust clutter on the fractal itself!)
+    let rim_glow = pow(f32(steps) / f32(max_steps), 2.8) * 0.42;
+    let stars = textureSampleLevel(scene_tex, scene_sampler, in.uv, 0.0).rgb * 0.85
+      + textureSampleLevel(scene_tex, scene_sampler, in.uv, 1.5).rgb * 0.25;
+    col += hsl_to_rgb(fract(0.56 + color_shift), 0.78, 0.52) * rim_glow + stars;
   }
 
-  // Composite luminous depth spores + restrained mipmap bloom
-  let spores = textureSampleLevel(scene_tex, scene_sampler, in.uv, 0.0).rgb * 0.75
-    + textureSampleLevel(scene_tex, scene_sampler, in.uv, 2.0).rgb * 0.28;
-
-  let raw = col + spores;
-  let lum = dot(raw, vec3f(0.2126, 0.7152, 0.0722));
-  let compressed = raw / (1.0 + lum * 0.42);
-  return vec4f(aces_tonemap(compressed * 1.15), 1.0);
+  // Clean high-clarity tone mapping (preserves crisp micro-contrast without muddying midtones)
+  return vec4f(aces_tonemap(col * 1.18), 1.0);
 }

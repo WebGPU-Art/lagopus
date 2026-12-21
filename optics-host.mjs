@@ -429,7 +429,7 @@ export function createOpticalSceneV2(options) {
   device.queue.writeBuffer(paramsUniformBuffer, 0, paramsArray);
 
   // PostFxUniforms (8 floats = 32 bytes: feedback, grain, lens_ca, vignette, palette_mode, time, frame_index, pad)
-  const postFxArray = new Float32Array([0.0, 0.022, 0.30, 0.22, 0.0, 0.0, 0.0, 0.0]);
+  const postFxArray = new Float32Array([0.0, 0.008, 0.06, 0.18, 0.0, 0.0, 0.0, 0.0]);
   const urlFx = readUrlFloatList("fx");
   if (urlFx) {
     for (let i = 0; i < Math.min(urlFx.length, 5); i++) {
