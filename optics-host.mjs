@@ -7,9 +7,6 @@ import {
   get_depth_texture as getDepthTexture,
   set_depth_texture_$x_ as setDepthTexture,
   set_buffer_need_clear_$x_ as setBufferNeedClear,
-  get_canvas_texture as getCanvasTexture,
-  set_canvas_texture_$x_ as setCanvasTexture,
-  get_bloom_enabled as getBloomEnabled,
   cone_back_scale as coneBackScale,
 } from "./js-out/lagopus.core.state.mjs";
 import {
@@ -96,7 +93,6 @@ export function setOfflineExportSize(width, height) {
     const origW = canvas.width;
     const origH = canvas.height;
     const origDepth = getDepthTexture();
-    const origCanvasTex = getCanvasTexture();
 
     canvas.width = width;
     canvas.height = height;
@@ -109,26 +105,13 @@ export function setOfflineExportSize(width, height) {
     });
     setDepthTexture(exportDepth);
 
-    let exportCanvasTex = null;
-    if (getBloomEnabled() && origCanvasTex) {
-      exportCanvasTex = device.createTexture({
-        label: "optics@offline-export-canvas",
-        size: [width, height],
-        format: origCanvasTex.format,
-        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
-      });
-      setCanvasTexture(exportCanvasTex);
-    }
-
     exportSizeOverride = { width, height };
     savedExportState = {
       canvas,
       origW,
       origH,
       origDepth,
-      origCanvasTex,
       exportDepth,
-      exportCanvasTex,
       wasRunning,
     };
   } else if (savedExportState) {
@@ -138,10 +121,6 @@ export function setOfflineExportSize(width, height) {
     s.canvas.width = s.origW;
     s.canvas.height = s.origH;
     setDepthTexture(s.origDepth);
-    if (s.exportCanvasTex) {
-      setCanvasTexture(s.origCanvasTex);
-      try { s.exportCanvasTex.destroy(); } catch (_e) {}
-    }
     try { s.exportDepth.destroy(); } catch (_e) {}
     if (s.wasRunning) {
       startAnimationLoop();
@@ -392,11 +371,6 @@ function ensureSharedResources(device, mipShaderCode, meshGbufferShaderCode, pos
     primitive: { topology: "triangle-list" },
   });
 
-  const postTargetFormat =
-    getBloomEnabled() && getCanvasTexture()
-      ? getCanvasTexture().format
-      : presentationFormat;
-
   sharedPostFxPipeline = device.createRenderPipeline({
     label: "optics@postfx-pipeline",
     layout: postPipeLayout,
@@ -404,7 +378,7 @@ function ensureSharedResources(device, mipShaderCode, meshGbufferShaderCode, pos
     fragment: {
       module: postMod,
       entryPoint: "post_frag",
-      targets: [{ format: postTargetFormat }],
+      targets: [{ format: presentationFormat }],
     },
     primitive: { topology: "triangle-list" },
     depthStencil: {
@@ -1331,9 +1305,7 @@ export function createOpticalSceneV2(options) {
       }
 
       // STAGE 5C: Film Post-FX + HDR Bloom Composite -> Swapchain Canvas
-      const targetView = getBloomEnabled()
-        ? getCanvasTexture().createView()
-        : context.getCurrentTexture().createView();
+      const targetView = context.getCurrentTexture().createView();
       const depthTexture = getDepthTexture();
 
       const postPass = commandEncoder.beginRenderPass({

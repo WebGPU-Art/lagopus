@@ -3226,7 +3226,8 @@
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsObject (-> Unit) (:features :js-ffi :state)
         'setup-remote-control! $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn setup-remote-control! () &unit
+          :code $ quote $ defn setup-remote-control! ()
+            raise "|Remote control has been removed in pure Calcit Lagopus core; use Gamepad or mouse controls instead."
           :examples $ []
           :schema $ quote $ Fn (-> Unit)
         'traverse-hit-tree! $ %{} 'CodeEntry (:doc |)
