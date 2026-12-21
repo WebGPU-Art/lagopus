@@ -100,10 +100,12 @@ fn soft_knee_extract(c: vec3f, threshold: f32) -> vec3f {
 // Pass 5A: Temporal Feedback Blend -> writes to feedbackTex[(ping+1)%2]
 @fragment
 fn feedback_frag(in: QuadOut) -> @location(0) vec4f {
-  let curr = textureSampleLevel(current_hdr_tex, post_sampler, in.uv, 0.0).rgb;
   if (fx.feedback <= 0.005) {
-    return vec4f(curr, 1.0);
+    let dims = vec2i(textureDimensions(current_hdr_tex, 0));
+    let px = clamp(vec2i(in.position.xy), vec2i(0), max(dims - vec2i(1), vec2i(0)));
+    return vec4f(textureLoad(current_hdr_tex, px, 0).rgb, 1.0);
   }
+  let curr = textureSampleLevel(current_hdr_tex, post_sampler, in.uv, 0.0).rgb;
   let centered = in.uv - vec2f(0.5);
   let angle = 0.0035 * fx.feedback;
   let ca = cos(angle);
@@ -206,16 +208,23 @@ fn post_frag(in: QuadOut) -> @location(0) vec4f {
   let centered = in.uv - vec2f(0.5);
   let r2 = dot(centered, centered);
 
-  // Radial lens chromatic aberration (restrained for tack-sharp 4K micro-detail)
-  let ca_shift = centered * (fx.lens_ca * 0.0028 * (0.30 + r2 * 2.0));
-  let uv_r = clamp(in.uv + ca_shift, vec2f(0.001), vec2f(0.999));
-  let uv_g = in.uv;
-  let uv_b = clamp(in.uv - ca_shift, vec2f(0.001), vec2f(0.999));
+  // Radial lens chromatic aberration (exact pixel load when CA == 0 for zero resampling softness)
+  var col: vec3f;
+  if (abs(fx.lens_ca) <= 0.001) {
+    let dims = vec2i(textureDimensions(current_hdr_tex, 0));
+    let px = clamp(vec2i(in.position.xy), vec2i(0), max(dims - vec2i(1), vec2i(0)));
+    col = textureLoad(current_hdr_tex, px, 0).rgb;
+  } else {
+    let ca_shift = centered * (fx.lens_ca * 0.0028 * (0.30 + r2 * 2.0));
+    let uv_r = clamp(in.uv + ca_shift, vec2f(0.001), vec2f(0.999));
+    let uv_g = in.uv;
+    let uv_b = clamp(in.uv - ca_shift, vec2f(0.001), vec2f(0.999));
 
-  let col_r = textureSampleLevel(current_hdr_tex, post_sampler, uv_r, 0.0).r;
-  let col_g = textureSampleLevel(current_hdr_tex, post_sampler, uv_g, 0.0).g;
-  let col_b = textureSampleLevel(current_hdr_tex, post_sampler, uv_b, 0.0).b;
-  var col = vec3f(col_r, col_g, col_b);
+    let col_r = textureSampleLevel(current_hdr_tex, post_sampler, uv_r, 0.0).r;
+    let col_g = textureSampleLevel(current_hdr_tex, post_sampler, uv_g, 0.0).g;
+    let col_b = textureSampleLevel(current_hdr_tex, post_sampler, uv_b, 0.0).b;
+    col = vec3f(col_r, col_g, col_b);
+  }
 
   // Add 5-level physically-based game-engine HDR bloom halo from aux_tex (bloomTex[0])
   if (fx.bloom_intensity > 0.005) {

@@ -17,7 +17,13 @@ import {
 } from "./js-out/lagopus.core.perspective.mjs";
 import { paint_lagopus_tree_$x_ as paintLagopusTree } from "./js-out/lagopus.core.gpu.mjs";
 import { buildProceduralTorusKnot, loadMeshFromFile } from "./mesh-loader.mjs";
-import { getCameraState, applyCameraState, tickCameraAutopilot } from "./camera-rig.mjs";
+import {
+  getCameraState,
+  applyCameraState,
+  tickCameraAutopilot,
+  startLorenzFlythrough,
+  setAutopilotEnabled,
+} from "./camera-rig.mjs";
 import { sharedCanvasUI } from "./canvas-ui.mjs";
 
 function vLength(v) {
@@ -423,6 +429,7 @@ function ensureSharedResources(device, mipShaderCode, meshGbufferShaderCode, pos
 // ============================================================================
 export function createOpticalSceneV2(options) {
   const {
+    demoId = "",
     label = "optics-scene",
     shader,
     mipShader,
@@ -482,7 +489,15 @@ export function createOpticalSceneV2(options) {
   // PostFxUniforms (12 floats = 48 bytes:
   // feedback, grain, lens_ca, vignette, palette_mode, time, frame_index,
   // bloom_intensity, bloom_threshold, bloom_radius, bloom_anamorphic, pad)
-  const postFxArray = new Float32Array([0.0, 0.008, 0.06, 0.18, 0.0, 0.0, 0.0, 0.85, 0.72, 1.20, 0.32, 0.0]);
+  const isLorenz =
+    demoId === "lorenz-attractor" ||
+    demoId === ":lorenz-attractor" ||
+    label === "lorenz-attractor" ||
+    label === "洛伦兹吸引子";
+  const opaqueParticles = isLorenz;
+  const postFxArray = opaqueParticles
+    ? new Float32Array([0.0, 0.0, 0.0, 0.10, 0.0, 0.0, 0.0, 0.0, 1.5, 0.90, 0.0, 0.0])
+    : new Float32Array([0.0, 0.008, 0.06, 0.18, 0.0, 0.0, 0.0, 0.85, 0.72, 1.20, 0.32, 0.0]);
   const urlFx = readUrlFloatList("fx");
   if (urlFx) {
     for (let i = 0; i < Math.min(urlFx.length, 5); i++) {
@@ -725,7 +740,7 @@ export function createOpticalSceneV2(options) {
     compute: { module: shaderModule, entryPoint: "compute_main" },
   });
 
-  const particlePipeline = device.createRenderPipeline({
+  const particlePipelineDesc = {
     label: `${label}@particle-pipeline`,
     layout: device.createPipelineLayout({
       bindGroupLayouts: [uniformLayout, readParticleLayout],
@@ -735,17 +750,28 @@ export function createOpticalSceneV2(options) {
       module: shaderModule,
       entryPoint: "particle_frag",
       targets: [
-        {
-          format: hdrFormat,
-          blend: {
-            color: { srcFactor: "one", dstFactor: "one", operation: "add" },
-            alpha: { srcFactor: "one", dstFactor: "one", operation: "add" },
-          },
-        },
+        opaqueParticles
+          ? { format: hdrFormat }
+          : {
+              format: hdrFormat,
+              blend: {
+                color: { srcFactor: "one", dstFactor: "one", operation: "add" },
+                alpha: { srcFactor: "one", dstFactor: "one", operation: "add" },
+              },
+            },
       ],
     },
     primitive: { topology: "triangle-list" },
-  });
+  };
+  if (opaqueParticles) {
+    particlePipelineDesc.depthStencil = {
+      format: "depth24plus",
+      depthWriteEnabled: true,
+      depthCompare: "less",
+    };
+    particlePipelineDesc.multisample = { count: 4 };
+  }
+  const particlePipeline = device.createRenderPipeline(particlePipelineDesc);
 
   // Stage 4 Optics Pipeline now renders to HDR `opticsOutTex` so Stage 5 can apply Temporal Feedback + Film Post-FX!
   const opticsPipeline = device.createRenderPipeline({
@@ -778,6 +804,8 @@ export function createOpticalSceneV2(options) {
   let meshBackTex = null;
   let meshIdTex = null;
   let meshDepthTex = null;
+  let particleMsaaTex = null;
+  let particleDepthTex = null;
   let sceneTexBindGroup = null;
   let texW = 0;
   let texH = 0;
@@ -795,6 +823,8 @@ export function createOpticalSceneV2(options) {
     if (meshBackTex) { meshBackTex.destroy(); meshBackTex = null; }
     if (meshIdTex) { meshIdTex.destroy(); meshIdTex = null; }
     if (meshDepthTex) { meshDepthTex.destroy(); meshDepthTex = null; }
+    if (particleMsaaTex) { particleMsaaTex.destroy(); particleMsaaTex = null; }
+    if (particleDepthTex) { particleDepthTex.destroy(); particleDepthTex = null; }
   }
 
   function ensureOffscreenTextures(w, h) {
@@ -948,6 +978,22 @@ export function createOpticalSceneV2(options) {
         usage: GPUTextureUsage.RENDER_ATTACHMENT,
       });
     }
+    if (opaqueParticles) {
+      particleMsaaTex = device.createTexture({
+        label: `${label}@particle-msaa`,
+        size: [texW, texH],
+        sampleCount: 4,
+        format: hdrFormat,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT,
+      });
+      particleDepthTex = device.createTexture({
+        label: `${label}@particle-depth`,
+        size: [texW, texH],
+        sampleCount: 4,
+        format: "depth24plus",
+        usage: GPUTextureUsage.RENDER_ATTACHMENT,
+      });
+    }
 
     sceneTexBindGroup = device.createBindGroup({
       layout: sceneTexLayout,
@@ -1059,6 +1105,13 @@ export function createOpticalSceneV2(options) {
     },
   };
   activeSceneHandles.add(sceneHandle);
+
+  // Automatically start calm, steady giant-scale camera fly-through for the Lorenz Attractor demo
+  if (isLorenz) {
+    startLorenzFlythrough();
+  } else {
+    setAutopilotEnabled(false);
+  }
 
   return {
     type: "object",
@@ -1210,13 +1263,35 @@ export function createOpticalSceneV2(options) {
         frontPass.end();
       }
 
-      // STAGE 3: HDR Particles + 4-Level Mipmap
-      const particlePass = commandEncoder.beginRenderPass({
+      // STAGE 3: HDR Particles (4x MSAA hardware resolve for opaque geometric strips) + 4-Level Mipmap
+      const particlePassDesc = {
         label: `${label}@particles-hdr`,
         colorAttachments: [
-          { view: sceneMipViews[0], clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: "clear", storeOp: "store" },
+          opaqueParticles && particleMsaaTex
+            ? {
+                view: particleMsaaTex.createView(),
+                resolveTarget: sceneMipViews[0],
+                clearValue: { r: 0, g: 0, b: 0, a: 0 },
+                loadOp: "clear",
+                storeOp: "discard",
+              }
+            : {
+                view: sceneMipViews[0],
+                clearValue: { r: 0, g: 0, b: 0, a: 0 },
+                loadOp: "clear",
+                storeOp: "store",
+              },
         ],
-      });
+      };
+      if (opaqueParticles && particleDepthTex) {
+        particlePassDesc.depthStencilAttachment = {
+          view: particleDepthTex.createView(),
+          depthClearValue: 1.0,
+          depthLoadOp: "clear",
+          depthStoreOp: "discard",
+        };
+      }
+      const particlePass = commandEncoder.beginRenderPass(particlePassDesc);
       particlePass.setPipeline(particlePipeline);
       particlePass.setBindGroup(0, uniformBindGroup);
       particlePass.setBindGroup(1, readParticleBindGroups[ping]);
