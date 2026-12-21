@@ -5,7 +5,7 @@
   :entries $ {} $ :default
     {} (:description |) (:init-fn 'lagopus.main/main!) (:mode :js) (:reload-fn 'lagopus.main/reload!) (:target :browser)
       :feature-policy $ {}
-      :modules $ [] |quaternion/ |js-ffi/
+      :modules $ [] |quaternion/ |js-ffi/ |webgpu-ffi.calcit/
       :type-slots $ {}
   :files $ {}
     'lagopus.alias $ %{} 'FileEntry
@@ -3031,7 +3031,7 @@
           :code $ quote $ defn handle-screen-click! (event)
             let
                 ev $ js-cast event PointerEventHost
-                win $ js-cast js/window core-gpu/WindowHost
+                win $ js-cast js/window WindowHost
                 win-w $ win :inner-width
                 win-h $ win :inner-height
                 x $ - (ev :client-x) (* win-w 0.5)
@@ -3044,10 +3044,10 @@
                 fn (node _coord)
                   fn-type $ Fn JsValue (List Number) (-> Unit) (:features :js-ffi :state)
                   let
-                      reg-val $ core-gpu/js-prop node |hitRegion
+                      reg-val $ js-prop node |hitRegion
                     if (js-nullish? reg-val) &unit $ let
                         reg $ js-cast reg-val HitRegionHost
-                        cb-val $ core-gpu/js-prop (js-value:from reg-val) |onHit
+                        cb-val $ js-prop (js-value:from reg-val) |onHit
                       if (js-nullish? cb-val) &unit $ let
                           pos-list $ decode-map-as
                             calcit.js/to-calcit-data $ reg :position
@@ -3081,7 +3081,7 @@
           :code $ quote $ defn handle-screen-mousedown! (event)
             let
                 ev $ js-cast event PointerEventHost
-                win $ js-cast js/window core-gpu/WindowHost
+                win $ js-cast js/window WindowHost
                 win-w $ win :inner-width
                 win-h $ win :inner-height
                 x $ - (ev :client-x) (* win-w 0.5)
@@ -3095,10 +3095,10 @@
                 fn (node coord)
                   fn-type $ Fn JsValue (List Number) (-> Unit) (:features :js-ffi :state)
                   let
-                      reg-val $ core-gpu/js-prop node |hitRegion
+                      reg-val $ js-prop node |hitRegion
                     if (js-nullish? reg-val) &unit $ let
                         reg $ js-cast reg-val HitRegionHost
-                        cb-val $ core-gpu/js-prop (js-value:from reg-val) |onMousedown
+                        cb-val $ js-prop (js-value:from reg-val) |onMousedown
                       if (js-nullish? cb-val) &unit $ let
                           pos-list $ decode-map-as
                             calcit.js/to-calcit-data $ reg :position
@@ -3143,9 +3143,9 @@
                     let
                         node-val $ load-tree-node (state/get-lagopus-tree) p
                       if (js-nullish? node-val) &unit $ let
-                          reg-val $ core-gpu/js-prop (js-value:from node-val) |hitRegion
+                          reg-val $ js-prop (js-value:from node-val) |hitRegion
                         if (js-nullish? reg-val) &unit $ let
-                            cb-val $ core-gpu/js-prop (js-value:from reg-val) |onMousemove
+                            cb-val $ js-prop (js-value:from reg-val) |onMousemove
                           if (js-nullish? cb-val) &unit $ let
                               cb! $ js-cast cb-val $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
                             cb! event $ state/get-proxied-dispatch
@@ -3166,9 +3166,9 @@
                     let
                         node-val $ load-tree-node (state/get-lagopus-tree) p
                       if (js-nullish? node-val) &unit $ let
-                          reg-val $ core-gpu/js-prop (js-value:from node-val) |hitRegion
+                          reg-val $ js-prop (js-value:from node-val) |hitRegion
                         if (js-nullish? reg-val) &unit $ let
-                            cb-val $ core-gpu/js-prop (js-value:from reg-val) |onMouseup
+                            cb-val $ js-prop (js-value:from reg-val) |onMouseup
                           if (js-nullish? cb-val) &unit $ let
                               cb! $ js-cast cb-val $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
                             cb! event $ state/get-proxied-dispatch
@@ -3191,7 +3191,7 @@
                 = (count path) 0
               , tree $ let
                   node $ js-cast tree HitTreeNode
-                  children-val $ core-gpu/js-prop tree |children
+                  children-val $ js-prop tree |children
                 if
                   or
                     not= (node :type) |group
@@ -3240,9 +3240,9 @@
                 if
                   = (node :type) |group
                   let
-                      children-val $ core-gpu/js-prop tree |children
+                      children-val $ js-prop tree |children
                     if (js-nullish? children-val) &unit $ let
-                        n $ core-gpu/js-arr-len $ js-value:from children-val
+                        n $ js-arr-len $ js-value:from children-val
                       loop
                           idx 0
                         if (< idx n)
@@ -3263,25 +3263,14 @@
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns lagopus.core.events
           :require (lagopus.core.state :as state) (lagopus.core.perspective :as persp) (lagopus.core.gpu :as core-gpu) (js-ffi.contract :as contract) (js-ffi.shared :as js-shared)
+            webgpu-ffi.types :refer $ WindowHost
+            webgpu-ffi.interop :refer $ js-arr-len js-prop
     'lagopus.core.gpu $ %{} 'FileEntry
       :defs $ {}
         'AttrHost $ %{} 'CodeEntry (:doc |)
           :code $ quote $ deftrait AttrHost (:format String)
           :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
-          :schema $ quote Trait
-        'CanvasElement $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ deftrait CanvasElement (:width Number) (:height Number) (:style JsObject)
-            .get-context $ Fn CanvasElement String $ -> (JsNullish JsObject)
-          :examples $ []
-          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
-            :writable $ #{} :height :width
-          :schema $ quote Trait
-        'CanvasStyle $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ deftrait CanvasStyle (:width String) (:height String)
-          :examples $ []
-          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
-            :writable $ #{} :height :width
           :schema $ quote Trait
         'ComputeOptsHost $ %{} 'CodeEntry (:doc |)
           :code $ quote $ deftrait ComputeOptsHost (:initial-buffer JsObject) (:particle-count Number)
@@ -3293,121 +3282,8 @@
           :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'DocumentHost $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ deftrait DocumentHost
-            .get-element-by-id $ Fn DocumentHost String $ -> (JsNullish JsObject)
-          :examples $ []
-          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
-          :schema $ quote Trait
-        'GpuAdapter $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ deftrait GpuAdapter
-            .request-device $ Fn GpuAdapter (-> JsObject) (:async)
-          :examples $ []
-          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
-          :schema $ quote Trait
-        'GpuApi $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ deftrait GpuApi
-            .request-adapter $ Fn GpuApi
-              -> $ JsNullish JsObject
-              :async
-            .get-preferred-canvas-format $ Fn GpuApi $ -> String
-          :examples $ []
-          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
-          :schema $ quote Trait
-        'GpuBuffer $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ deftrait GpuBuffer
-            .get-mapped-range $ Fn GpuBuffer $ -> JsObject
-            .unmap $ Fn GpuBuffer $ -> Unit
-          :examples $ []
-          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
-          :schema $ quote Trait
-        'GpuCanvasContext $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ deftrait GpuCanvasContext
-            .configure $ Fn GpuCanvasContext JsObject $ -> Unit
-            .get-current-texture $ Fn GpuCanvasContext $ -> JsObject
-          :examples $ []
-          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
-          :schema $ quote Trait
-        'GpuCommandEncoder $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ deftrait GpuCommandEncoder
-            .begin-render-pass $ Fn GpuCommandEncoder JsObject $ -> JsObject
-            .begin-compute-pass $ Fn GpuCommandEncoder $ -> JsObject
-            .finish $ Fn GpuCommandEncoder $ -> JsObject
-          :examples $ []
-          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
-          :schema $ quote Trait
-        'GpuComputePassEncoder $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ deftrait GpuComputePassEncoder
-            .set-pipeline $ Fn GpuComputePassEncoder JsObject $ -> Unit
-            .set-bind-group $ Fn GpuComputePassEncoder Number JsObject $ -> Unit
-            .dispatch-workgroups $ Fn GpuComputePassEncoder Number $ -> Unit
-            .end $ Fn GpuComputePassEncoder $ -> Unit
-          :examples $ []
-          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
-          :schema $ quote Trait
-        'GpuDevice $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ deftrait GpuDevice (:queue JsObject) (:lost JsObject)
-            .create-buffer $ Fn GpuDevice JsObject $ -> JsObject
-            .create-texture $ Fn GpuDevice JsObject $ -> JsObject
-            .create-shader-module $ Fn GpuDevice JsObject $ -> JsObject
-            .create-bind-group-layout $ Fn GpuDevice JsObject $ -> JsObject
-            .create-pipeline-layout $ Fn GpuDevice JsObject $ -> JsObject
-            .create-render-pipeline $ Fn GpuDevice JsObject $ -> JsObject
-            .create-compute-pipeline $ Fn GpuDevice JsObject $ -> JsObject
-            .create-bind-group $ Fn GpuDevice JsObject $ -> JsObject
-            .create-sampler $ Fn GpuDevice JsObject $ -> JsObject
-            .create-command-encoder $ Fn GpuDevice JsObject $ -> JsObject
-          :examples $ []
-          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
-          :schema $ quote Trait
-        'GpuQueue $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ deftrait GpuQueue
-            .submit $ Fn GpuQueue JsObject $ -> Unit
-            .write-buffer $ Fn GpuQueue JsObject Number JsObject $ -> Unit
-            .copy-external-image-to-texture $ Fn GpuQueue JsObject JsObject JsObject $ -> Unit
-          :examples $ []
-          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
-          :schema $ quote Trait
-        'GpuRenderPassEncoder $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ deftrait GpuRenderPassEncoder
-            .set-pipeline $ Fn GpuRenderPassEncoder JsObject $ -> Unit
-            .set-bind-group $ Fn GpuRenderPassEncoder Number JsObject $ -> Unit
-            .set-vertex-buffer $ Fn GpuRenderPassEncoder Number JsObject $ -> Unit
-            .set-index-buffer $ Fn GpuRenderPassEncoder JsObject String $ -> Unit
-            .draw $ Fn GpuRenderPassEncoder Number $ -> Unit
-            .draw-indexed $ Fn GpuRenderPassEncoder Number $ -> Unit
-            .end $ Fn GpuRenderPassEncoder $ -> Unit
-          :examples $ []
-          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
-          :schema $ quote Trait
-        'GpuShaderModule $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ deftrait GpuShaderModule
-            .get-compilation-info $ Fn GpuShaderModule $ -> JsObject
-          :examples $ []
-          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
-          :schema $ quote Trait
-        'GpuTexture $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ deftrait GpuTexture
-            .create-view $ Fn GpuTexture $ -> JsObject
-          :examples $ []
-          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
-          :schema $ quote Trait
-        'NavigatorHost $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ deftrait NavigatorHost
-            :gpu $ JsNullish JsObject
-          :examples $ []
-          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
-          :schema $ quote Trait
         'PainterInfoHost $ %{} 'CodeEntry (:doc |)
           :code $ quote $ deftrait PainterInfoHost (:label String) (:topology String) (:shader-module JsObject) (:vertex-buffers-descriptors JsObject) (:vertex-buffers JsObject) (:vertices-length Number) (:indices JsValue) (:indices-count Number) (:get-params JsValue) (:textures JsValue) (:compute-options JsValue)
-          :examples $ []
-          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
-          :schema $ quote Trait
-        'PromiseHost $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ deftrait PromiseHost
-            .then $ Fn PromiseHost
-              Fn JsValue (-> Unit) (:features :js-ffi)
-              -> JsObject
           :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
@@ -3423,18 +3299,6 @@
           :schema $ quote Trait
         'TreeNodeHost $ %{} 'CodeEntry (:doc |)
           :code $ quote $ deftrait TreeNodeHost (:type String)
-          :examples $ []
-          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
-          :schema $ quote Trait
-        'TypedArrayHost $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ deftrait TypedArrayHost (:length Number) (:byte-length Number)
-            .set $ Fn TypedArrayHost JsObject $ -> Unit
-          :examples $ []
-          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
-          :schema $ quote Trait
-        'WindowHost $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ deftrait WindowHost (:inner-width Number) (:inner-height Number)
-            :device-pixel-ratio $ JsNullish Number
           :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
@@ -3687,27 +3551,6 @@
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> JsValue) (:features :js-ffi :state) (:async)
-        'js-arr-len $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn js-arr-len (arr)
-            contract/expect-number |array.length $ js-prop arr |length
-          :examples $ []
-          :ffi $ {} (:backend :js) (:target :browser)
-          :schema $ quote $ Fn JsValue (-> Number) (:features :js-ffi)
-        'js-arr-push! $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn js-arr-push! (arr val)
-            let
-                n $ js-arr-len $ js-value:from arr
-              calcit.js/aset arr n val
-              , &unit
-          :examples $ []
-          :ffi $ {} (:backend :js) (:target :browser)
-          :schema $ quote $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
-        'js-prop $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn js-prop (obj key)
-            js-value:from $ calcit.js/js-get obj key
-          :examples $ []
-          :ffi $ {} (:backend :js) (:target :browser)
-          :schema $ quote $ Fn JsValue String (-> JsValue) (:features :js-ffi)
         'make-aligned-params-f32 $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn make-aligned-params-f32 (params-val)
             if (js-nullish? params-val) (calcit.js/new js/Float32Array 4)
@@ -4054,21 +3897,6 @@
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> Unit) (:features :js-ffi :state)
-        'read-format-size $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn read-format-size (fmt)
-            cond
-                = fmt |float32
-                , 4
-              (= fmt |float32x2) 8
-              (= fmt |float32x3) 12
-              (= fmt |float32x4) 16
-              (= fmt |uint32) 4
-              (= fmt |uint32x2) 8
-              (= fmt |uint32x3) 12
-              (= fmt |uint32x4) 16
-              true $ raise $ str "|Unimplemented format size for: " fmt
-          :examples $ []
-          :schema $ quote $ Fn String (-> Number)
         'render-lagopus-tree! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn render-lagopus-tree! (tree dispatch) (state/set-proxied-dispatch! dispatch)
             state/set-lagopus-tree! $ js-value:from tree
@@ -4103,6 +3931,9 @@
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns lagopus.core.gpu
           :require (lagopus.core.state :as state) (lagopus.core.perspective :as persp) (js-ffi.contract :as contract) (js-ffi.shared :as js-shared)
+            webgpu-ffi.types :refer $ CanvasElement CanvasStyle DocumentHost GpuAdapter GpuApi GpuBuffer GpuCanvasContext GpuCommandEncoder GpuComputePassEncoder GpuDevice GpuQueue GpuRenderPassEncoder GpuShaderModule GpuTexture NavigatorHost PromiseHost TypedArrayHost WindowHost
+            webgpu-ffi.constants :refer $ align-byte-size read-format-size
+            webgpu-ffi.interop :refer $ js-arr-len js-arr-push! js-prop
     'lagopus.core.perspective $ %{} 'FileEntry
       :defs $ {}
         '*viewer-forward $ %{} 'CodeEntry (:doc |)
@@ -4623,7 +4454,7 @@
             let
                 diff $ persp/v-sub pos-list @persp/*viewer-position
                 r $ / (persp/v-dot diff look-dist) (persp/v-square look-dist)
-                win $ js-cast js/window core-gpu/WindowHost
+                win $ js-cast js/window WindowHost
                 scale-radio $ * (win :inner-width) 0.002 0.5
                 screen-scale $ / (+ r s) (+ s 1)
               * (/ screen-scale scale-radio) (/ 1 @persp/*viewer-scale)
@@ -4634,11 +4465,11 @@
           :code $ quote $ defn comp-button (props on-click)
             let
                 pv $ js-value:from props
-                pos-js $ core-gpu/js-prop pv |position
+                pos-js $ js-prop pv |position
                 pos-list $ decode-map-as (calcit.js/to-calcit-data pos-js) (List Number)
-                size-val $ core-gpu/js-prop pv |size
+                size-val $ js-prop pv |size
                 size $ if (js-nullish? size-val) 20 $ contract/expect-number |size size-val
-                color-val $ core-gpu/js-prop pv |color
+                color-val $ js-prop pv |color
                 color-list $ if (js-nullish? color-val) ([] 0.6 1 0.56 1)
                   decode-map-as (calcit.js/to-calcit-data color-val) (List Number)
                 cb! $ js-cast on-click $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
@@ -4654,13 +4485,13 @@
           :code $ quote $ defn comp-drag-point (props on-move)
             let
                 pv $ js-value:from props
-                pos-js $ core-gpu/js-prop pv |position
+                pos-js $ js-prop pv |position
                 pos-list $ decode-map-as (calcit.js/to-calcit-data pos-js) (List Number)
-                size-val $ core-gpu/js-prop pv |size
+                size-val $ js-prop pv |size
                 size $ if (js-nullish? size-val) 20 $ contract/expect-number |size size-val
-                ign-val $ core-gpu/js-prop pv |ignoreMoving
+                ign-val $ js-prop pv |ignoreMoving
                 ignore-moving? $ if (js-nullish? ign-val) false $ contract/expect-bool |ignoreMoving ign-val
-                color-val $ core-gpu/js-prop pv |color
+                color-val $ js-prop pv |color
                 color-list $ if (js-nullish? color-val) ([] 0.6 1 0.56 1)
                   decode-map-as (calcit.js/to-calcit-data color-val) (List Number)
                 cb! $ js-cast on-move $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
@@ -4711,11 +4542,11 @@
           :code $ quote $ defn comp-flat-button (props on-click)
             let
                 pv $ js-value:from props
-                pos-js $ core-gpu/js-prop pv |position
+                pos-js $ js-prop pv |position
                 pos-list $ decode-map-as (calcit.js/to-calcit-data pos-js) (List Number)
-                size-val $ core-gpu/js-prop pv |size
+                size-val $ js-prop pv |size
                 size $ if (js-nullish? size-val) 20 $ contract/expect-number |size size-val
-                color-val $ core-gpu/js-prop pv |color
+                color-val $ js-prop pv |color
                 color-list $ if (js-nullish? color-val) ([] 0.6 1 0.56 1)
                   decode-map-as (calcit.js/to-calcit-data color-val) (List Number)
                 cb! $ js-cast on-click $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
@@ -4768,11 +4599,11 @@
           :code $ quote $ defn comp-slider (props on-move)
             let
                 pv $ js-value:from props
-                pos-js $ core-gpu/js-prop pv |position
+                pos-js $ js-prop pv |position
                 pos-list $ decode-map-as (calcit.js/to-calcit-data pos-js) (List Number)
-                size-val $ core-gpu/js-prop pv |size
+                size-val $ js-prop pv |size
                 size $ if (js-nullish? size-val) 20 $ contract/expect-number |size size-val
-                color-val $ core-gpu/js-prop pv |color
+                color-val $ js-prop pv |color
                 color-list $ if (js-nullish? color-val) ([] 0.6 1 0.56 1)
                   decode-map-as (calcit.js/to-calcit-data color-val) (List Number)
                 cb! $ js-cast on-move $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
@@ -4821,6 +4652,8 @@
           :require (lagopus.core.state :as state) (lagopus.core.perspective :as persp) (lagopus.core.gpu :as core-gpu)
             lagopus.config :refer $ inline-shader
             js-ffi.contract :as contract
+            webgpu-ffi.types :refer $ WindowHost
+            webgpu-ffi.interop :refer $ js-prop
     'lagopus.cursor $ %{} 'FileEntry
       :defs $ {}
         '>> $ %{} 'CodeEntry (:doc |)
