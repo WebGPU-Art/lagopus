@@ -15,6 +15,7 @@ import {
   getCameraBookmarkCount,
   isAutopilotEnabled,
   setAutopilotEnabled,
+  startLorenzFlythrough,
   pollCameraGamepad,
 } from "./camera-rig.mjs";
 
@@ -27,6 +28,7 @@ const ASCII_DEMO_NAMES = {
   "mesh-nebula": "MESH NEBULA",
   "dsl-kaleido-prism": "DSL KALEIDO",
   "ribbon-prism": "3D RIBBONS",
+  "lorenz-attractor": "LORENZ FLYTHROUGH",
 };
 
 const PALETTE_NAMES = [
@@ -170,6 +172,9 @@ export class LagopusCanvasUI {
     this.onSelectTab = onSelect;
     if (tabChanged) {
       this.statusMsg = "";
+      if (activeTab === "lorenz-attractor") {
+        startLorenzFlythrough();
+      }
       if (!this.handle && this.sectionIdx > 0) {
         this.sectionIdx = 0;
         this.focusIdx = 0;
@@ -346,7 +351,7 @@ export class LagopusCanvasUI {
     });
     items.push({
       kind: "action",
-      label: "[ OFFLINE 60FPS 3S (WEBCODECS) ]",
+      label: "[ OFFLINE 60FPS 6S (WEBCODECS) ]",
       accent: "#a78bfa",
       run: () => this.runOfflineExport(),
     });
@@ -364,15 +369,20 @@ export class LagopusCanvasUI {
   async runOfflineExport() {
     if (this.offlineBusy) return;
     this.offlineBusy = true;
-    this.setStatus("OFFLINE RENDERING 0/180...", "#c4b5fd");
+    const durationSec = 6;
+    const total = durationSec * 60;
+    if (this.activeTab === "lorenz-attractor") {
+      startLorenzFlythrough();
+    }
+    this.setStatus(`OFFLINE RENDERING 0/${total}...`, "#c4b5fd");
     try {
       const res = await renderOfflineWebCodecsVideo({
-        durationSec: 3,
+        durationSec,
         fps: 60,
-        bitrateMbps: 18,
+        bitrateMbps: 20,
         prefix: `lagopus-${this.activeTab}-60fps`,
-        onProgress: (cur, total) => {
-          this.setStatus(`OFFLINE ${cur}/${total} (60FPS)`, "#c4b5fd");
+        onProgress: (cur, tot) => {
+          this.setStatus(`OFFLINE ${cur}/${tot} (60FPS)`, "#c4b5fd");
         },
       });
       const mb = (res.bytes / (1024 * 1024)).toFixed(2);

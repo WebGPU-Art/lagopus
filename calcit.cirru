@@ -2236,6 +2236,7 @@
               mesh-demo :mesh-nebula "|雕塑星云流" wgsl-mesh-nebula 48000 140.0 $ [] (param-spec :disperse "|飘散度" 0.85 0.0 2.0 0.05) (param-spec :adhesion "|吸附力" 2.2 0.4 5.0 0.1) (param-spec :bloom "|星云辉光" 1.15 0.0 2.5 0.05) (param-spec :speed "|流速" 1.0 0.0 2.5 0.05)
               dsl-demo :dsl-kaleido-prism "|算子万花筒" 40000 $ recipe :kaleido-fold :apollonian-attract :dual-refract :prism-fire
               optical-demo :ribbon-prism "|立体光丝" wgsl-ribbon-prism 49152 $ [] (param-spec :ribbon_width "|丝带宽度" 1.15 0.3 2.8 0.05) (param-spec :turbulence "|湍流" 1.0 0.0 2.5 0.05) (param-spec :ior "|折射率" 1.48 1.05 2.2 0.02) (param-spec :dispersion "|色散" 1.35 0.0 2.8 0.05) (param-spec :speed "|流速" 1.0 0.0 2.5 0.05)
+              optical-demo :lorenz-attractor "|洛伦兹吸引子" wgsl-lorenz-attractor 49152 $ [] (param-spec :sigma |Sigma 10.0 4.0 20.0 0.2) (param-spec :rho |Rho 28.0 14.0 42.0 0.5) (param-spec :beta |Beta 2.67 1.0 6.0 0.05) (param-spec :ribbon_width "|丝带宽度" 1.10 0.3 2.5 0.05) (param-spec :speed "|流速" 1.0 0.0 2.5 0.05)
           :examples $ []
           :schema $ quote $ List OpticalDemoSpec
         'optical-tab? $ %{} 'CodeEntry (:doc |)
@@ -2251,6 +2252,10 @@
           :schema $ quote String
         'wgsl-cyclone-sphere $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-cyclone-sphere (inline-shader |demo-cyclone-sphere)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-lorenz-attractor $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-lorenz-attractor (inline-shader |demo-lorenz-attractor)
           :examples $ []
           :schema $ quote String
         'wgsl-mesh-nebula $ %{} 'CodeEntry (:doc |)

@@ -89,6 +89,35 @@ export function setAutopilotEnabled(enabled) {
   return autopilotEnabled;
 }
 
+/**
+ * 6-keyframe cinematic multi-angle fly-through around & right through the Lorenz Attractor:
+ * Front establishing -> Close saddle dive -> High top-down figure-8 -> Rear-right swoop -> Low underbelly -> Side profile
+ */
+export function startLorenzFlythrough() {
+  const lookAtCenter = (pos, target = [0, 0, 0]) =>
+    vNorm([target[0] - pos[0], target[1] - pos[1], target[2] - pos[2]]);
+
+  keyframes = [
+    // 1. Wide front butterfly establishing view
+    { pos: [0, 30, 440], fwd: lookAtCenter([0, 30, 440]), up: [0, 1, 0], scale: 1.05 },
+    // 2. Swoop right through the glowing saddle between the twin wings!
+    { pos: [45, 18, 125], fwd: lookAtCenter([45, 18, 125], [-30, 15, -80]), up: [0.12, 0.99, 0], scale: 1.18 },
+    // 3. Climb high above for a sweeping top-down figure-8 overview
+    { pos: [210, 330, -190], fwd: lookAtCenter([210, 330, -190]), up: [0, 0.35, 0.94], scale: 1.0 },
+    // 4. Sweeping rear-side view of both glowing vortices
+    { pos: [-290, 95, -310], fwd: lookAtCenter([-290, 95, -310]), up: [-0.1, 0.99, 0], scale: 1.06 },
+    // 5. Dive underneath looking upward through the luminous butterfly wings
+    { pos: [-160, -245, 140], fwd: lookAtCenter([-160, -245, 140]), up: [0, 0.5, -0.86], scale: 1.08 },
+    // 6. Side profile banking smoothly back toward front
+    { pos: [380, -40, 210], fwd: lookAtCenter([380, -40, 210]), up: [0.08, 0.99, 0], scale: 1.04 },
+  ];
+  autopilotPhase = 0;
+  autopilotSpeed = 1.0; // 6 keyframes / 1.0 = exact 6.0-second seamless full-angle tour!
+  autopilotEnabled = true;
+  tickCameraAutopilot(0);
+  return true;
+}
+
 export function getCameraState() {
   return {
     pos: atomViewerPosition.deref().slice(),
