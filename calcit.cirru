@@ -3012,11 +3012,6 @@
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
             :writable $ #{} :onclick :onpointerdown :onpointerleave :onpointermove :onpointerup
           :schema $ quote Trait
-        'ControlStateHost $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ deftrait ControlStateHost (:left-move JsObject) (:right-move JsObject) (:right-a Bool) (:shift Bool) (:right-b Bool)
-          :examples $ []
-          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
-          :schema $ quote Trait
         'HitRegionHost $ %{} 'CodeEntry (:doc |)
           :code $ quote $ deftrait HitRegionHost (:position JsObject) (:radius Number)
           :examples $ []
@@ -3210,55 +3205,6 @@
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsValue (List Number) (-> JsValue) (:features :js-ffi)
-        'on-control-event! $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn on-control-event! (elapsed states _delta)
-            let
-                st $ js-cast states ControlStateHost
-                lm-raw $ decode-map-as
-                  calcit.js/to-calcit-data $ st :left-move
-                  List Number
-                rm-raw $ decode-map-as
-                  calcit.js/to-calcit-data $ st :right-move
-                  List Number
-                lm0 $ refine-strength $ persp/v-at lm-raw 0
-                lm1 $ refine-strength $ persp/v-at lm-raw 1
-                rm0 $ refine-strength $ persp/v-at rm-raw 0
-                rm1 $ refine-strength $ persp/v-at rm-raw 1
-                right-a $ or (st :right-a) (st :shift)
-                right-b $ st :right-b
-                l-nonzero? $ or (not= lm0 0) (not= lm1 0)
-                r-nonzero? $ or (not= rm0 0) (not= rm1 0)
-              if (not= lm1 0)
-                persp/move-viewer-by! 0 0 $ * -2 elapsed lm1
-                , &unit
-              if (not= lm0 0)
-                persp/rotate-glance-by! (* -0.05 elapsed lm0) 0
-                , &unit
-              if
-                and (not right-a) (not right-b) r-nonzero?
-                persp/move-viewer-by! (* 2 elapsed rm0) (* 2 elapsed rm1) 0
-                , &unit
-              if
-                and right-a (not right-b) (not= rm1 0)
-                persp/rotate-glance-by! 0 $ * 0.05 elapsed rm1
-                , &unit
-              if
-                and right-a (not right-b) (not= rm0 0)
-                persp/spin-glance-by! $ * -0.05 elapsed rm0
-                , &unit
-              if
-                and (not right-a) right-b $ not= rm0 0
-                persp/change-scale-by! $ * 0.01 elapsed rm0
-                , &unit
-              if (or l-nonzero? r-nonzero?) (core-gpu/paint-lagopus-tree!) &unit
-          :examples $ []
-          :ffi $ {} (:backend :js) (:target :browser)
-          :schema $ quote $ Fn Number JsObject JsObject (-> Unit) (:features :js-ffi :state)
-        'refine-strength $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn refine-strength (x)
-            * x $ sqrt $ abs (* x 0.02)
-          :examples $ []
-          :schema $ quote $ Fn Number (-> Number)
         'register-shader-result! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn register-shader-result! (handler)
             calcit.js/js-set js/globalThis |__lagopusHandleCompilationInfo $ js-value:from handler
@@ -5606,20 +5552,14 @@
           :schema $ quote $ Fn (-> Unit) (:features :js-ffi)
         'start-controls! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn start-controls! ()
-            let
-                render! $ js-cast renderControl $ Fn (-> Unit)
-                start! $ js-cast startControlLoop $ Fn Number
-                  Fn Number JsObject JsObject (-> Unit) (:features :js-ffi :state)
-                  -> Unit
-              render!
-              start! 10 core-events/on-control-event!
+            ; Touch-screen joystick overlay removed; camera & UI are controlled via Gamepad + mouse click/drag.
+            , &unit
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> Unit) (:features :js-ffi :state)
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns lagopus.runtime
           :require (lagopus.core.gpu :as core-gpu) (lagopus.core.events :as core-events)
-            |@triadica/touch-control :refer $ renderControl startControlLoop
             lagopus.browser :refer $ Canvas
             js-ffi.contract :as contract
             lagopus.util :refer $ CompilationInfo

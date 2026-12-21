@@ -19,10 +19,26 @@ import {
   new_lookat_point_js as newLookatPoint,
 } from "./js-out/lagopus.core.perspective.mjs";
 import { paint_lagopus_tree_$x_ as paintLagopusTree } from "./js-out/lagopus.core.gpu.mjs";
-import { vNormalize, vCross, vLength } from "@triadica/touch-control";
 import { buildProceduralTorusKnot, loadMeshFromFile } from "./mesh-loader.mjs";
 import { getCameraState, applyCameraState, tickCameraAutopilot } from "./camera-rig.mjs";
 import { sharedCanvasUI } from "./canvas-ui.mjs";
+
+function vLength(v) {
+  return Math.hypot(v[0], v[1], v[2]);
+}
+
+function vNormalize(v) {
+  const l = Math.hypot(v[0], v[1], v[2]) || 1;
+  return [v[0] / l, v[1] / l, v[2] / l];
+}
+
+function vCross(a, b) {
+  return [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+}
 
 let animRafId = null;
 let animRunning = false;
