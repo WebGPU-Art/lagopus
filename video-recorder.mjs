@@ -165,11 +165,13 @@ export async function captureDeterministicFrames({
   return { prefix, fps, blobs };
 }
 
-// WebCodecs Offline Frame-Exact 60fps Video Renderer (Zero Dropped Frames!)
+// WebCodecs Offline Frame-Exact Video Renderer (Supports Native 4K UHD 3840x2160, Zero Dropped Frames!)
 export async function renderOfflineWebCodecsVideo({
-  durationSec = 3,
+  durationSec = 6,
   fps = 60,
-  bitrateMbps = 18,
+  width: targetWidth = null,
+  height: targetHeight = null,
+  bitrateMbps = 24,
   prefix = "lagopus-offline",
   stepFn = null,
   onProgress = null,
@@ -180,12 +182,36 @@ export async function renderOfflineWebCodecsVideo({
   const canvas = document.querySelector("canvas");
   if (!canvas) throw new Error("Canvas not found");
 
-  // Ensure even dimensions for VP9 encoding
-  const width = canvas.width & ~1;
-  const height = canvas.height & ~1;
+  const useResize =
+    targetWidth &&
+    targetHeight &&
+    typeof window !== "undefined" &&
+    typeof window.__lagopusSetExportSize === "function";
+
+  const width = (useResize ? targetWidth : canvas.width) & ~1;
+  const height = (useResize ? targetHeight : canvas.height) & ~1;
   const totalFrames = Math.max(1, Math.round(durationSec * fps));
   const frameDurationUs = Math.round(1_000_000 / fps);
   const dt = 1.0 / fps;
+
+  // Pick highest supported VP9 level for requested resolution (Level 5.1 supports 4K 3840x2160@60fps)
+  const vp9Candidates = ["vp09.00.51.08", "vp09.00.50.08", "vp09.00.41.08", "vp09.00.31.08", "vp09.00.10.08"];
+  let chosenCodec = "vp09.00.51.08";
+  const baseCfg = {
+    width,
+    height,
+    bitrate: Math.round(bitrateMbps * 1_000_000),
+    framerate: fps,
+  };
+  for (const codec of vp9Candidates) {
+    try {
+      const support = await VideoEncoder.isConfigSupported({ ...baseCfg, codec });
+      if (support && support.supported) {
+        chosenCodec = codec;
+        break;
+      }
+    } catch (_e) {}
+  }
 
   const muxer = new MiniWebmMuxer({ width, height, fps, codecId: "V_VP9" });
 
@@ -201,48 +227,51 @@ export async function renderOfflineWebCodecsVideo({
     },
   });
 
-  encoder.configure({
-    codec: "vp09.00.10.08",
-    width,
-    height,
-    bitrate: Math.round(bitrateMbps * 1_000_000),
-    framerate: fps,
-  });
+  encoder.configure({ ...baseCfg, codec: chosenCodec });
 
-  for (let i = 0; i < totalFrames; i++) {
-    if (encodeError) throw encodeError;
-    if (stepFn) stepFn(dt, i * dt);
-    else if (typeof window !== "undefined" && window.__lagopusStepFrame) {
-      window.__lagopusStepFrame(dt, i * dt);
-    } else {
-      paintLagopusTree();
-    }
-
-    const frame = new VideoFrame(canvas, {
-      timestamp: i * frameDurationUs,
-      duration: frameDurationUs,
-    });
-    encoder.encode(frame, { keyFrame: i % fps === 0 });
-    frame.close();
-
-    // Yield periodically so UI progress updates smoothly and encoder queue drains
-    if (encoder.encodeQueueSize > 8) {
-      await encoder.flush();
-    } else if (i % 4 === 0) {
-      await new Promise((r) => setTimeout(r, 0));
-    }
-    if (onProgress) onProgress(i + 1, totalFrames);
+  if (useResize) {
+    window.__lagopusSetExportSize(width, height);
   }
+  try {
+    for (let i = 0; i < totalFrames; i++) {
+      if (encodeError) throw encodeError;
+      if (stepFn) stepFn(dt, i * dt);
+      else if (typeof window !== "undefined" && window.__lagopusStepFrame) {
+        window.__lagopusStepFrame(dt, i * dt);
+      } else {
+        paintLagopusTree();
+      }
 
-  await encoder.flush();
-  encoder.close();
-  if (encodeError) throw encodeError;
+      const frame = new VideoFrame(canvas, {
+        timestamp: i * frameDurationUs,
+        duration: frameDurationUs,
+      });
+      encoder.encode(frame, { keyFrame: i % fps === 0 });
+      frame.close();
+
+      // Keep encoder queue bounded (especially important at 4K UHD) and yield for UI progress updates
+      if (encoder.encodeQueueSize > 4) {
+        await encoder.flush();
+      } else if (i % 2 === 0) {
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      if (onProgress) onProgress(i + 1, totalFrames);
+    }
+
+    await encoder.flush();
+    encoder.close();
+    if (encodeError) throw encodeError;
+  } finally {
+    if (useResize) {
+      window.__lagopusSetExportSize(null);
+    }
+  }
 
   const webmBytes = muxer.finalize();
   const blob = new Blob([webmBytes], { type: "video/webm" });
   const filename = `${prefix}-${formatTimestamp()}.webm`;
   triggerDownload(blob, filename);
-  return { filename, bytes: blob.size, frames: totalFrames };
+  return { filename, bytes: blob.size, frames: totalFrames, width, height, fps };
 }
 
 if (typeof window !== "undefined") {

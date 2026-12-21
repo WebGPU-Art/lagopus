@@ -25,6 +25,8 @@ import { sharedCanvasUI } from "./canvas-ui.mjs";
 let animRafId = null;
 let animRunning = false;
 let fixedClockOverride = null; // { timeSec, dtSec } when doing deterministic offline capture
+let exportSizeOverride = null; // { width, height } when rendering native 4K offline video
+let savedExportState = null;
 const activeSceneHandles = new Set();
 
 export function startAnimationLoop() {
@@ -52,6 +54,75 @@ export function stepDeterministicFrame(dtSec = 1 / 60, timeSec = 0) {
     paintLagopusTree();
   } finally {
     fixedClockOverride = null;
+  }
+}
+
+export function setOfflineExportSize(width, height) {
+  const device = atomDevice.deref();
+  const context = atomContext.deref();
+  if (!device || !context) return;
+  const canvas = context.canvas || document.querySelector("canvas");
+  if (!canvas) return;
+
+  if (width && height) {
+    if (savedExportState) setOfflineExportSize(null);
+    const wasRunning = animRunning;
+    stopAnimationLoop();
+    const origW = canvas.width;
+    const origH = canvas.height;
+    const origDepth = atomDepthTexture.deref();
+    const origCanvasTex = atomCanvasTexture.deref();
+
+    canvas.width = width;
+    canvas.height = height;
+
+    const exportDepth = device.createTexture({
+      label: "optics@offline-export-depth",
+      size: [width, height],
+      format: "depth24plus-stencil8",
+      usage: GPUTextureUsage.RENDER_ATTACHMENT,
+    });
+    atomDepthTexture.reset(exportDepth);
+
+    let exportCanvasTex = null;
+    if (atomBloomEnabled.deref() && origCanvasTex) {
+      exportCanvasTex = device.createTexture({
+        label: "optics@offline-export-canvas",
+        size: [width, height],
+        format: origCanvasTex.format,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      });
+      atomCanvasTexture.reset(exportCanvasTex);
+    }
+
+    exportSizeOverride = { width, height };
+    savedExportState = {
+      canvas,
+      origW,
+      origH,
+      origDepth,
+      origCanvasTex,
+      exportDepth,
+      exportCanvasTex,
+      wasRunning,
+    };
+  } else if (savedExportState) {
+    const s = savedExportState;
+    savedExportState = null;
+    exportSizeOverride = null;
+    s.canvas.width = s.origW;
+    s.canvas.height = s.origH;
+    atomDepthTexture.reset(s.origDepth);
+    if (s.exportCanvasTex) {
+      atomCanvasTexture.reset(s.origCanvasTex);
+      try { s.exportCanvasTex.destroy(); } catch (_e) {}
+    }
+    try { s.exportDepth.destroy(); } catch (_e) {}
+    if (s.wasRunning) {
+      startAnimationLoop();
+    } else {
+      paintLagopusTree();
+    }
   }
 }
 
@@ -878,9 +949,13 @@ export function createOpticalSceneV2(options) {
       // Advance Catmull-Rom camera spline when autopilot is active
       tickCameraAutopilot(dtSec);
 
-      const dpr = window.devicePixelRatio || 1;
-      const canvasW = Math.max(16, Math.floor(window.innerWidth * dpr));
-      const canvasH = Math.max(16, Math.floor(window.innerHeight * dpr));
+      const dpr = exportSizeOverride ? 1 : (window.devicePixelRatio || 1);
+      const canvasW = exportSizeOverride
+        ? exportSizeOverride.width
+        : Math.max(16, Math.floor(window.innerWidth * dpr));
+      const canvasH = exportSizeOverride
+        ? exportSizeOverride.height
+        : Math.max(16, Math.floor(window.innerHeight * dpr));
       ensureOffscreenTextures(canvasW, canvasH);
 
       const lookAt = newLookatPoint();
@@ -888,7 +963,7 @@ export function createOpticalSceneV2(options) {
       const forward = vNormalize(lookAt);
       const upward = atomViewerUpward.deref();
       const rightward = vCross(forward, upward);
-      const viewportRatio = window.innerHeight / Math.max(1, window.innerWidth);
+      const viewportRatio = canvasH / Math.max(1, canvasW);
       const viewerScale = atomViewerScale.deref();
       const viewerPos = atomViewerPosition.deref();
 
@@ -1117,6 +1192,7 @@ function ensureGlobalMeshDropListener(onMeshUpdated) {
 
 if (typeof window !== "undefined") {
   window.__lagopusStepFrame = stepDeterministicFrame;
+  window.__lagopusSetExportSize = setOfflineExportSize;
 }
 
 export function syncShowcaseHud(tabsList, activeTab, activeRenderObj, onSelect) {

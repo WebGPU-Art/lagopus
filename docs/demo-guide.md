@@ -67,7 +67,7 @@ yarn build
 
 ### 5.1 浏览器直接录制与截图（推荐日常使用）
 * **浏览器实时录制**：在 Canvas 菜单 `FX & REC` 中点击 `[ REC MP4 60FPS ]`（自动优选 MP4 H.264 / WebM VP9，16Mbps），点击 `[ SNAPSHOT PNG ]` 导出高清帧。
-* **浏览器 WebCodecs 离线零掉帧渲染**：在 `FX & REC` 中点击 `[ OFFLINE 60FPS 6S (WEBCODECS) ]`，锁定固定 `dt = 1/60` 逐帧渲染并通过内置无依赖 EBML Muxer（`webm-muxer.mjs`）直接封装导出零掉帧 60fps VP9 `.webm`。
+* **浏览器 WebCodecs 离线零掉帧 4K 渲染**：在 `FX & REC` 中点击 `[ OFFLINE 4K 12S (WEBCODECS) ]`，自动将 WebGPU 渲染管线临时切换至原生 **4K UHD (`3840×2160`)**，锁定固定 `dt` 逐帧渲染并通过内置无依赖 EBML Muxer（`webm-muxer.mjs`）直接封装导出零掉帧 VP9 4K `.webm`（完成后自动恢复窗口分辨率）。
 * 控制台 / 自动化脚本也可直接调用全局钩子 `window.__lagopusRecorder.start({ fps: 60, bitrateMbps: 20, prefix: "my-art" })`、`stop()` 与 `snapshot()`。
 
 ### 5.2 Node.js + FFmpeg 高画质压制（适合发布/转码/导出 GIF）

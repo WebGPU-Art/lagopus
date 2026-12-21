@@ -98,21 +98,21 @@ export function startLorenzFlythrough() {
     vNorm([target[0] - pos[0], target[1] - pos[1], target[2] - pos[2]]);
 
   keyframes = [
-    // 1. Wide front butterfly establishing view
-    { pos: [0, 30, 440], fwd: lookAtCenter([0, 30, 440]), up: [0, 1, 0], scale: 1.05 },
-    // 2. Swoop right through the glowing saddle between the twin wings!
-    { pos: [45, 18, 125], fwd: lookAtCenter([45, 18, 125], [-30, 15, -80]), up: [0.12, 0.99, 0], scale: 1.18 },
-    // 3. Climb high above for a sweeping top-down figure-8 overview
-    { pos: [210, 330, -190], fwd: lookAtCenter([210, 330, -190]), up: [0, 0.35, 0.94], scale: 1.0 },
-    // 4. Sweeping rear-side view of both glowing vortices
-    { pos: [-290, 95, -310], fwd: lookAtCenter([-290, 95, -310]), up: [-0.1, 0.99, 0], scale: 1.06 },
-    // 5. Dive underneath looking upward through the luminous butterfly wings
-    { pos: [-160, -245, 140], fwd: lookAtCenter([-160, -245, 140]), up: [0, 0.5, -0.86], scale: 1.08 },
-    // 6. Side profile banking smoothly back toward front
-    { pos: [380, -40, 210], fwd: lookAtCenter([380, -40, 210]), up: [0.08, 0.99, 0], scale: 1.04 },
+    // 1. Wide front butterfly establishing view (full twin wings framed in 16:9 4K)
+    { pos: [0, 32, 490], fwd: lookAtCenter([0, 32, 490]), up: [0, 1, 0], scale: 1.02 },
+    // 2. Gentle slow glide near the luminous violet saddle bridge between the twin wings
+    { pos: [78, 26, 215], fwd: lookAtCenter([78, 26, 215], [-20, 10, -40]), up: [0.08, 0.996, 0], scale: 1.12 },
+    // 3. Elevated three-quarter top-down figure-8 view revealing layered orbital coils
+    { pos: [240, 360, -210], fwd: lookAtCenter([240, 360, -210]), up: [0, 0.42, 0.91], scale: 0.98 },
+    // 4. Slow sweeping rear-side vista across both sapphire and amber vortices
+    { pos: [-330, 110, -340], fwd: lookAtCenter([-330, 110, -340]), up: [-0.07, 0.997, 0], scale: 1.02 },
+    // 5. Calm low-angle underbelly drift looking upward through the glowing wings
+    { pos: [-190, -265, 185], fwd: lookAtCenter([-190, -265, 185]), up: [0, 0.52, -0.85], scale: 1.04 },
+    // 6. Graceful side profile banking slowly back to the front establishing shot
+    { pos: [410, -35, 240], fwd: lookAtCenter([410, -35, 240]), up: [0.05, 0.998, 0], scale: 1.02 },
   ];
   autopilotPhase = 0;
-  autopilotSpeed = 1.0; // 6 keyframes / 1.0 = exact 6.0-second seamless full-angle tour!
+  autopilotSpeed = 0.5; // 6 keyframes / 0.5 = exact 12.0-second slow, meditative full-angle tour!
   autopilotEnabled = true;
   tickCameraAutopilot(0);
   return true;

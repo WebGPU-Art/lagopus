@@ -351,7 +351,7 @@ export class LagopusCanvasUI {
     });
     items.push({
       kind: "action",
-      label: "[ OFFLINE 60FPS 6S (WEBCODECS) ]",
+      label: "[ OFFLINE 4K 12S (WEBCODECS) ]",
       accent: "#a78bfa",
       run: () => this.runOfflineExport(),
     });
@@ -369,24 +369,27 @@ export class LagopusCanvasUI {
   async runOfflineExport() {
     if (this.offlineBusy) return;
     this.offlineBusy = true;
-    const durationSec = 6;
-    const total = durationSec * 60;
+    const durationSec = 12;
+    const fps = 30;
+    const total = durationSec * fps;
     if (this.activeTab === "lorenz-attractor") {
       startLorenzFlythrough();
     }
-    this.setStatus(`OFFLINE RENDERING 0/${total}...`, "#c4b5fd");
+    this.setStatus(`OFFLINE 4K 0/${total}...`, "#c4b5fd");
     try {
       const res = await renderOfflineWebCodecsVideo({
         durationSec,
-        fps: 60,
-        bitrateMbps: 20,
-        prefix: `lagopus-${this.activeTab}-60fps`,
+        fps,
+        width: 3840,
+        height: 2160,
+        bitrateMbps: 36,
+        prefix: `lagopus-${this.activeTab}-4k`,
         onProgress: (cur, tot) => {
-          this.setStatus(`OFFLINE ${cur}/${tot} (60FPS)`, "#c4b5fd");
+          this.setStatus(`OFFLINE 4K ${cur}/${tot}`, "#c4b5fd");
         },
       });
       const mb = (res.bytes / (1024 * 1024)).toFixed(2);
-      this.setStatus(`DONE ${mb}MB (${res.frames}F)`, "#86efac");
+      this.setStatus(`DONE 4K ${mb}MB (${res.frames}F)`, "#86efac");
     } catch (err) {
       this.setStatus(`WEBCODECS ERR: ${err.message}`, "#fca5a5");
     } finally {
