@@ -2,6 +2,7 @@
 // Uses native MediaRecorder + canvas.captureStream() with MP4 (H.264) / WebM (VP9) auto-selection.
 
 import { paintLagopusTree } from "@triadica/lagopus/lib/paint.mjs";
+import { MiniWebmMuxer } from "./webm-muxer.mjs";
 
 const PREFERRED_MIME_TYPES = [
   { mime: "video/mp4;codecs=avc1.640028", ext: "mp4", label: "MP4 (H.264)" },
@@ -164,12 +165,93 @@ export async function captureDeterministicFrames({
   return { prefix, fps, blobs };
 }
 
+// WebCodecs Offline Frame-Exact 60fps Video Renderer (Zero Dropped Frames!)
+export async function renderOfflineWebCodecsVideo({
+  durationSec = 3,
+  fps = 60,
+  bitrateMbps = 18,
+  prefix = "lagopus-offline",
+  stepFn = null,
+  onProgress = null,
+} = {}) {
+  if (typeof VideoEncoder === "undefined" || typeof VideoFrame === "undefined") {
+    throw new Error("WebCodecs VideoEncoder is not supported in this browser");
+  }
+  const canvas = document.querySelector("canvas");
+  if (!canvas) throw new Error("Canvas not found");
+
+  // Ensure even dimensions for VP9 encoding
+  const width = canvas.width & ~1;
+  const height = canvas.height & ~1;
+  const totalFrames = Math.max(1, Math.round(durationSec * fps));
+  const frameDurationUs = Math.round(1_000_000 / fps);
+  const dt = 1.0 / fps;
+
+  const muxer = new MiniWebmMuxer({ width, height, fps, codecId: "V_VP9" });
+
+  let encodeError = null;
+  const encoder = new VideoEncoder({
+    output: (chunk) => {
+      const buf = new Uint8Array(chunk.byteLength);
+      chunk.copyTo(buf);
+      muxer.addVideoChunk(buf, chunk.timestamp, chunk.type === "key");
+    },
+    error: (err) => {
+      encodeError = err;
+    },
+  });
+
+  encoder.configure({
+    codec: "vp09.00.10.08",
+    width,
+    height,
+    bitrate: Math.round(bitrateMbps * 1_000_000),
+    framerate: fps,
+  });
+
+  for (let i = 0; i < totalFrames; i++) {
+    if (encodeError) throw encodeError;
+    if (stepFn) stepFn(dt, i * dt);
+    else if (typeof window !== "undefined" && window.__lagopusStepFrame) {
+      window.__lagopusStepFrame(dt, i * dt);
+    } else {
+      paintLagopusTree();
+    }
+
+    const frame = new VideoFrame(canvas, {
+      timestamp: i * frameDurationUs,
+      duration: frameDurationUs,
+    });
+    encoder.encode(frame, { keyFrame: i % fps === 0 });
+    frame.close();
+
+    // Yield periodically so UI progress updates smoothly and encoder queue drains
+    if (encoder.encodeQueueSize > 8) {
+      await encoder.flush();
+    } else if (i % 4 === 0) {
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    if (onProgress) onProgress(i + 1, totalFrames);
+  }
+
+  await encoder.flush();
+  encoder.close();
+  if (encodeError) throw encodeError;
+
+  const webmBytes = muxer.finalize();
+  const blob = new Blob([webmBytes], { type: "video/webm" });
+  const filename = `${prefix}-${formatTimestamp()}.webm`;
+  triggerDownload(blob, filename);
+  return { filename, bytes: blob.size, frames: totalFrames };
+}
+
 if (typeof window !== "undefined") {
   window.__lagopusRecorder = {
     start: startCanvasRecording,
     stop: stopCanvasRecording,
     snapshot: captureCanvasPng,
     captureDeterministicFrames,
+    renderOfflineWebCodecsVideo,
     isRecording,
     getFormat: pickSupportedVideoFormat,
   };

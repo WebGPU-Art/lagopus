@@ -100,11 +100,20 @@ let sharedMeshUniformLayout = null;
 let sharedFeedbackPipeline = null;
 let sharedPostFxPipeline = null;
 let sharedPostFxLayout = null;
+let sharedVolSplatPipeline = null;
+let sharedVolResolvePipeline = null;
+let sharedVolLayout = null;
 let sharedDummyTex = null;
 let sharedDummyTriBuf = null;
 
-function ensureSharedResources(device, mipShaderCode, meshGbufferShaderCode, postFxShaderCode) {
-  if (cachedSharedDevice === device && sharedMipPipeline && sharedMeshFrontPipeline && sharedPostFxPipeline) {
+function ensureSharedResources(device, mipShaderCode, meshGbufferShaderCode, postFxShaderCode, volumeShaderCode) {
+  if (
+    cachedSharedDevice === device &&
+    sharedMipPipeline &&
+    sharedMeshFrontPipeline &&
+    sharedPostFxPipeline &&
+    sharedVolSplatPipeline
+  ) {
     return;
   }
   cachedSharedDevice = device;
@@ -256,6 +265,35 @@ function ensureSharedResources(device, mipShaderCode, meshGbufferShaderCode, pos
       format: "depth24plus-stencil8",
     },
   });
+
+  // 64^3 3D Radiance Volume Splat & Resolve Compute Pipelines
+  sharedVolLayout = device.createBindGroupLayout({
+    label: "optics@volume-layout",
+    entries: [
+      { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },
+      { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "storage" } },
+      {
+        binding: 2,
+        visibility: GPUShaderStage.COMPUTE,
+        storageTexture: { access: "write-only", format: "rgba16float", viewDimension: "3d" },
+      },
+    ],
+  });
+  const volMod = device.createShaderModule({ label: "optics@volume-shader", code: volumeShaderCode });
+  volMod.getCompilationInfo().then((info) => {
+    globalThis.__lagopusHandleCompilationInfo?.(info, volumeShaderCode);
+  });
+  const volPipeLayout = device.createPipelineLayout({ bindGroupLayouts: [sharedVolLayout] });
+  sharedVolSplatPipeline = device.createComputePipeline({
+    label: "optics@vol-splat",
+    layout: volPipeLayout,
+    compute: { module: volMod, entryPoint: "splat_volume_main" },
+  });
+  sharedVolResolvePipeline = device.createComputePipeline({
+    label: "optics@vol-resolve",
+    layout: volPipeLayout,
+    compute: { module: volMod, entryPoint: "resolve_volume_main" },
+  });
 }
 
 // ============================================================================
@@ -268,6 +306,7 @@ export function createOpticalSceneV2(options) {
     mipShader,
     meshGbufferShader,
     postFxShader,
+    volumeShader,
     particleCount = 32768,
     hasMesh = false,
     meshPreset = "torus-knot",
@@ -281,7 +320,7 @@ export function createOpticalSceneV2(options) {
     throw new Error("Lagopus WebGPU device/context not initialized");
   }
 
-  ensureSharedResources(device, mipShader, meshGbufferShader, postFxShader);
+  ensureSharedResources(device, mipShader, meshGbufferShader, postFxShader, volumeShader);
 
   const hdrFormat = "rgba16float";
   const mipLevels = 4;
@@ -343,6 +382,31 @@ export function createOpticalSceneV2(options) {
     })
   );
 
+  // 64^3 3D Radiance Volume Accumulator Buffer (4 MB) & 3D HDR Texture
+  const volDim = 64;
+  const volumeAccumBuf = device.createBuffer({
+    label: `${label}@vol-accum`,
+    size: volDim * volDim * volDim * 4 * 4,
+    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+  });
+  const radianceVolumeTex = device.createTexture({
+    label: `${label}@radiance-3d`,
+    size: [volDim, volDim, volDim],
+    dimension: "3d",
+    format: hdrFormat,
+    usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING,
+  });
+  const volumeBindGroups = [0, 1].map((i) =>
+    device.createBindGroup({
+      layout: sharedVolLayout,
+      entries: [
+        { binding: 0, resource: { buffer: particleBuffers[(i + 1) % 2] } },
+        { binding: 1, resource: { buffer: volumeAccumBuf } },
+        { binding: 2, resource: radianceVolumeTex.createView() },
+      ],
+    })
+  );
+
   // Mesh GPU Buffers
   let meshVertexBuf = null;
   let meshIndexBuf = null;
@@ -394,6 +458,11 @@ export function createOpticalSceneV2(options) {
       { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } },
       { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } },
       { binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } },
+      {
+        binding: 5,
+        visibility: GPUShaderStage.FRAGMENT,
+        texture: { sampleType: "float", viewDimension: "3d" },
+      },
     ],
   });
 
@@ -686,6 +755,7 @@ export function createOpticalSceneV2(options) {
         { binding: 2, resource: (meshFrontTex || sharedDummyTex).createView() },
         { binding: 3, resource: (meshBackTex || sharedDummyTex).createView() },
         { binding: 4, resource: (meshIdTex || sharedDummyTex).createView() },
+        { binding: 5, resource: radianceVolumeTex.createView() },
       ],
     });
   }
@@ -777,6 +847,8 @@ export function createOpticalSceneV2(options) {
       frameUniformBuffer.destroy();
       paramsUniformBuffer.destroy();
       postFxUniformBuffer.destroy();
+      volumeAccumBuf.destroy();
+      radianceVolumeTex.destroy();
       particleBuffers.forEach((b) => b.destroy());
       if (meshVertexBuf) meshVertexBuf.destroy();
       if (meshIndexBuf) meshIndexBuf.destroy();
@@ -879,6 +951,16 @@ export function createOpticalSceneV2(options) {
       computePass.setBindGroup(3, meshTriBindGroup);
       computePass.dispatchWorkgroups(workgroups);
       computePass.end();
+
+      // STAGE 1B: Splat & Resolve 64^3 3D Radiance Volume (for 360-deg off-screen reflections!)
+      commandEncoder.clearBuffer(volumeAccumBuf);
+      const volPass = commandEncoder.beginComputePass({ label: `${label}@volume-3d` });
+      volPass.setBindGroup(0, volumeBindGroups[ping]);
+      volPass.setPipeline(sharedVolSplatPipeline);
+      volPass.dispatchWorkgroups(workgroups);
+      volPass.setPipeline(sharedVolResolvePipeline);
+      volPass.dispatchWorkgroups(volDim / 4, volDim / 4, volDim / 4);
+      volPass.end();
 
       // STAGE 2: Optional Dual-Face Mesh G-Buffer
       if (hasMesh && meshVertexBuf && meshIndexBuf && meshIndexCount > 0) {

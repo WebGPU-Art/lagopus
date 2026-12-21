@@ -84,6 +84,8 @@ jobs:
         run: node --test tests/memo-object.test.mjs
       - name: Test mesh loader formats
         run: node --test tests/mesh-loader.test.mjs
+      - name: Test WebM muxer
+        run: node --test tests/webm-muxer.test.mjs
       - name: Upload and verify frontend
         if: steps.production.outputs.current == 'true'
         timeout-minutes: 10

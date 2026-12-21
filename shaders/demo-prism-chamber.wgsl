@@ -6,6 +6,7 @@
 #import optics::params
 #import optics::math
 #import optics::sdf
+#import optics::volume
 
 struct Particle {
   pos: vec4f, // xyz: world pos, w: phase
@@ -313,10 +314,11 @@ fn trace_optical_path(
       let rim_hue = fract(0.54 + f32(hit_idx) * 0.16 + f32(refr_depth) * 0.12 + t * 0.05);
       let rim = hsl_to_rgb(rim_hue, 0.88, 0.62) * pow(1.0 - max(dot(dstep.face_normal, view_dir), 0.0), 3.0);
 
-      // Sample refracted/reflected live particles through the interface
+      // Combine screen-space particles with true 360-degree 3D Radiance Volume march!
       let sample_uv = clamp(world_to_uv(hit_p + dstep.dir * 160.0), vec2f(0.002), vec2f(0.998));
       let raw_p = textureSampleLevel(scene_tex, scene_sampler, sample_uv, 0.0).rgb;
-      let soft_p = raw_p / (vec3f(1.0) + raw_p * 0.55);
+      let vol_p = march_radiance_volume(hit_p, dstep.dir, 260.0);
+      let soft_p = (raw_p / (vec3f(1.0) + raw_p * 0.55)) * 0.65 + vol_p * 0.85;
 
       if (dstep.refracted) {
         // Transmit into/out of crystal, plus subtle Fresnel glint
@@ -334,11 +336,12 @@ fn trace_optical_path(
         refr_depth += 1u;
       }
     } else {
-      // Hit 14-face Cuboctahedral Mirror Chamber Wall!
+      // Hit 14-face Cuboctahedral Mirror Chamber Wall: sample true 3D Radiance Volume along reflected ray!
       let refl_dir = reflect(rd, hit_n);
       let sample_uv = clamp(world_to_uv(hit_p + refl_dir * 220.0), vec2f(0.002), vec2f(0.998));
       let raw_p = textureSampleLevel(scene_tex, scene_sampler, sample_uv, 0.0).rgb;
-      let soft_p = raw_p / (vec3f(1.0) + raw_p * 0.6);
+      let vol_p = march_radiance_volume(hit_p, refl_dir, 360.0);
+      let soft_p = (raw_p / (vec3f(1.0) + raw_p * 0.6)) * 0.55 + vol_p * 0.95;
 
       let wall_emit = chamber_wall_glow(hit_p, hit_n, hit_idx, mirror_bounces, t);
       // Slight tint shift per mirror bounce creates rich depth layering

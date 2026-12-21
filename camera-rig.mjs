@@ -6,7 +6,13 @@ import {
   atomViewerForward,
   atomViewerUpward,
   atomViewerScale,
+  moveViewerBy,
+  rotateGlanceBy,
+  spinGlanceBy,
+  changeScaleBy,
 } from "@triadica/lagopus/lib/perspective.mjs";
+import { threshold } from "@triadica/lagopus/lib/config.mjs";
+import { paintLagopusTree } from "@triadica/lagopus/lib/paint.mjs";
 
 let keyframes = [];
 let autopilotEnabled = false;
@@ -124,4 +130,58 @@ export function tickCameraAutopilot(dtSec) {
   atomViewerForward.reset(fwd);
   atomViewerUpward.reset(up);
   atomViewerScale.reset(scale);
+}
+
+/**
+ * Focus-aware Gamepad 3D camera controller (replaces un-gated @triadica/lagopus loadGamepadControl).
+ * Only moves the 3D camera when the Canvas Floating Menu is CLOSED, preventing dual-input conflicts.
+ */
+export function pollCameraGamepad(isMenuOpen) {
+  if (isMenuOpen) return;
+  if (typeof navigator === "undefined" || !navigator.getGamepads) return;
+  const pads = navigator.getGamepads();
+  let pad = null;
+  for (let i = 0; i < pads.length; i++) {
+    if (pads[i] && pads[i].connected) {
+      pad = pads[i];
+      break;
+    }
+  }
+  if (!pad) return;
+
+  let moved = false;
+  const dead = (x) => {
+    if (Math.abs(x || 0) > threshold) {
+      moved = true;
+      return x;
+    }
+    return 0;
+  };
+  const btn = (idx) => (pad.buttons[idx] ? pad.buttons[idx].value : 0);
+  const scale = atomViewerScale.deref();
+  const speedy = btn(4) > 0.5 || btn(5) > 0.5 ? 8 : 1;
+  const faster = speedy > 4 ? 4 : 1;
+  const ss = speedy / scale;
+
+  const leftX = pad.axes[0] || 0;
+  const leftY = pad.axes[1] || 0;
+  const rightX = pad.axes[2] || 0;
+  const rightY = pad.axes[3] || 0;
+
+  moveViewerBy(dead(rightX) * 10 * ss, -dead(rightY) * 10 * ss, dead(leftY) * 10 * ss);
+  rotateGlanceBy(-0.1 * faster * dead(leftX), 0.05 * faster * dead(btn(12) - btn(13)));
+  spinGlanceBy(0.1 * faster * dead(btn(15) - btn(14)));
+
+  if (btn(6) > 0.5) {
+    moved = true;
+    changeScaleBy(0.01 * speedy);
+  }
+  if (btn(7) > 0.5) {
+    moved = true;
+    changeScaleBy(-0.01 * speedy);
+  }
+  if (moved) {
+    autopilotEnabled = false;
+    paintLagopusTree();
+  }
 }

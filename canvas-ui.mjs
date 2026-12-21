@@ -5,6 +5,7 @@ import {
   startCanvasRecording,
   stopCanvasRecording,
   captureCanvasPng,
+  renderOfflineWebCodecsVideo,
   isRecording,
   pickSupportedVideoFormat,
 } from "./video-recorder.mjs";
@@ -14,6 +15,7 @@ import {
   getCameraBookmarkCount,
   isAutopilotEnabled,
   setAutopilotEnabled,
+  pollCameraGamepad,
 } from "./camera-rig.mjs";
 
 const ASCII_DEMO_NAMES = {
@@ -24,6 +26,7 @@ const ASCII_DEMO_NAMES = {
   "crystal-sculpture": "CRYSTAL MESH",
   "mesh-nebula": "MESH NEBULA",
   "dsl-kaleido-prism": "DSL KALEIDO",
+  "ribbon-prism": "3D RIBBONS",
 };
 
 const PALETTE_NAMES = [
@@ -343,6 +346,12 @@ export class LagopusCanvasUI {
     });
     items.push({
       kind: "action",
+      label: "[ OFFLINE 60FPS 3S (WEBCODECS) ]",
+      accent: "#a78bfa",
+      run: () => this.runOfflineExport(),
+    });
+    items.push({
+      kind: "action",
       label: "[ SNAPSHOT PNG ]",
       run: () => {
         captureCanvasPng(`lagopus-${this.activeTab}`);
@@ -350,6 +359,29 @@ export class LagopusCanvasUI {
       },
     });
     return items;
+  }
+
+  async runOfflineExport() {
+    if (this.offlineBusy) return;
+    this.offlineBusy = true;
+    this.setStatus("OFFLINE RENDERING 0/180...", "#c4b5fd");
+    try {
+      const res = await renderOfflineWebCodecsVideo({
+        durationSec: 3,
+        fps: 60,
+        bitrateMbps: 18,
+        prefix: `lagopus-${this.activeTab}-60fps`,
+        onProgress: (cur, total) => {
+          this.setStatus(`OFFLINE ${cur}/${total} (60FPS)`, "#c4b5fd");
+        },
+      });
+      const mb = (res.bytes / (1024 * 1024)).toFixed(2);
+      this.setStatus(`DONE ${mb}MB (${res.frames}F)`, "#86efac");
+    } catch (err) {
+      this.setStatus(`WEBCODECS ERR: ${err.message}`, "#fca5a5");
+    } finally {
+      this.offlineBusy = false;
+    }
   }
 
   async copyShareUrl() {
@@ -902,6 +934,7 @@ export class LagopusCanvasUI {
   startLoop() {
     const frame = () => {
       this.pollGamepad();
+      pollCameraGamepad(this.open);
       this.render();
       this.rafId = window.requestAnimationFrame(frame);
     };

@@ -712,7 +712,6 @@
                 runtime/paint!
               runtime/reset-canvas! canvas
               runtime/setup-mouse! canvas
-              runtime/load-gamepad!
               runtime/paint!
               if remote-control? $ runtime/setup-remote!
               , &unit
@@ -1087,9 +1086,11 @@
                       (Tag t) t
                       _ :lagopus/no-tab
                   (:none) :lagopus/no-tab
-                body $ match (get-or-create-optical-scene! tab)
-                  (:some optical-scene) optical-scene
-                  (:none)
+              match (get-or-create-optical-scene! tab)
+                (:some optical-scene)
+                  group ({}) optical-scene
+                (:none)
+                  group ({})
                     match tab
                       :axis $ comp-axis $ Some
                         {}
@@ -1122,7 +1123,7 @@
                       :image $ comp-image-demo textures-dict
                       :kaleidoscope $ comp-kaleidoscope textures-dict
                       _ $ group $ {}
-              group ({}) body $ lagopus.alias/memo-object comp-tabs
+                    lagopus.alias/memo-object comp-tabs
           :examples $ []
           :schema $ quote $ Fn (Map Tag lagopus.cursor/StateValue) (Map Tag lagopus.gpu/Texture) (-> JsObject) (:features :io :js-ffi :state) (:open :decode)
         'comp-control-demo $ %{} 'CodeEntry (:doc |)
@@ -2234,6 +2235,7 @@
               mesh-demo :crystal-sculpture "|晶雕色散" wgsl-crystal-sculpture 36000 140.0 $ [] (param-spec :ior "|折射率" 1.52 1.05 2.2 0.02) (param-spec :dispersion "|色散" 1.45 0.0 3.0 0.05) (param-spec :roughness "|磨砂度" 0.14 0.0 1.0 0.02) (param-spec :absorption "|厚度吸收" 1.0 0.0 3.0 0.05) (param-spec :speed "|流速" 1.0 0.0 2.5 0.05)
               mesh-demo :mesh-nebula "|雕塑星云流" wgsl-mesh-nebula 48000 140.0 $ [] (param-spec :disperse "|飘散度" 0.85 0.0 2.0 0.05) (param-spec :adhesion "|吸附力" 2.2 0.4 5.0 0.1) (param-spec :bloom "|星云辉光" 1.15 0.0 2.5 0.05) (param-spec :speed "|流速" 1.0 0.0 2.5 0.05)
               dsl-demo :dsl-kaleido-prism "|算子万花筒" 40000 $ recipe :kaleido-fold :apollonian-attract :dual-refract :prism-fire
+              optical-demo :ribbon-prism "|立体光丝" wgsl-ribbon-prism 49152 $ [] (param-spec :ribbon_width "|丝带宽度" 1.15 0.3 2.8 0.05) (param-spec :turbulence "|湍流" 1.0 0.0 2.5 0.05) (param-spec :ior "|折射率" 1.48 1.05 2.2 0.02) (param-spec :dispersion "|色散" 1.35 0.0 2.8 0.05) (param-spec :speed "|流速" 1.0 0.0 2.5 0.05)
           :examples $ []
           :schema $ quote $ List OpticalDemoSpec
         'optical-tab? $ %{} 'CodeEntry (:doc |)
@@ -2257,6 +2259,10 @@
           :schema $ quote String
         'wgsl-prism-chamber $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-prism-chamber (inline-shader |demo-prism-chamber)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-ribbon-prism $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-ribbon-prism (inline-shader |demo-ribbon-prism)
           :examples $ []
           :schema $ quote String
         'wgsl-tyndall-beams $ %{} 'CodeEntry (:doc |)
@@ -3277,7 +3283,6 @@
             browser/set-resize-handler! resize!
             runtime/reset-canvas! canvas
             runtime/setup-mouse! canvas
-            runtime/load-gamepad!
             runtime/paint!
             if remote-control? $ runtime/setup-remote!
             , &unit
@@ -3454,6 +3459,7 @@
                 :mipShader wgsl-optics-mipmap
                 :meshGbufferShader gbuf-shader
                 :postFxShader wgsl-optics-postfx
+                :volumeShader wgsl-optics-volume
                 :particleCount $ :particle-count spec
                 :hasMesh $ :has-mesh? spec
                 :meshScale $ :mesh-scale spec
@@ -3525,6 +3531,7 @@
               browser/replace-first "|#import optics::math" wgsl-optics-math
               browser/replace-first "|#import optics::sdf" wgsl-optics-sdf
               browser/replace-first "|#import optics::mesh" wgsl-optics-mesh
+              browser/replace-first "|#import optics::volume" wgsl-optics-volume-read
               inject-shader-snippets
           :examples $ []
           :schema $ quote $ Fn String (List ParamSpec) (-> String)
@@ -3625,6 +3632,14 @@
           :schema $ quote String
         'wgsl-optics-sdf $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-optics-sdf (inline-shader |optics-sdf)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-optics-volume $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-optics-volume (inline-shader |optics-volume)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-optics-volume-read $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-optics-volume-read (inline-shader |optics-volume-read)
           :examples $ []
           :schema $ quote String
         'wgsl-swizzle $ %{} 'CodeEntry (:doc |)

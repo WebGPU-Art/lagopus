@@ -33,6 +33,7 @@ yarn build
 | `crystal-sculpture` | **晶雕色散** | 36,000 | **双面厚度 G-Buffer 水晶折射**：支持默认程序化 `TorusKnot` 与拖拽/导入任意 `.glb`/`.gltf`/`.obj`/`.stl`/`.ply` 雕塑，呈现双界面三波长色散、Beer-Lambert 厚度色吸收、内部全反射与 4 级 HDR Mipmap 连续磨砂度调控 | [demo-crystal-sculpture.wgsl](../shaders/demo-crystal-sculpture.wgsl) |
 | `mesh-nebula` | **雕塑星云流** | 48,000 | **GPU 表面面积 CDF 粒子撒点**：48,000 颗粒子通过 16 步二分查找均匀锚定在导入/程序化雕塑表面，沿切向旋度场流淌并周期性剥离成带 Mipmap 辉光的星云，支持拖拽模型实时重吸附 | [demo-mesh-nebula.wgsl](../shaders/demo-mesh-nebula.wgsl) |
 | `dsl-kaleido-prism` | **算子万花筒** | 40,000 | **纯 Calcit DSL 零手写 WGSL 组合生成**：由 `lagopus.dsl/dsl-demo` 组合 `:kaleido-fold` + `:apollonian-attract` + `:dual-refract` + `:prism-fire` 实时编译生成 | `lagopus.dsl` (动态生成) |
+| `ribbon-prism` | **立体光丝** | 49,152 (2048×24) | **3D 历史轨迹丝带 + `64³` 3D Radiance Volume 全向反射**：2,048 条连续 3D 发光丝带环绕中心晶体球，光线折射/反射直接采样 3D 辐射体素场，镜头背面粒子也可清晰映射 | [demo-ribbon-prism.wgsl](../shaders/demo-ribbon-prism.wgsl) |
 
 ---
 
@@ -64,7 +65,8 @@ yarn build
 框架同时提供**浏览器直出录制**与 **Node.js + FFmpeg 高画质二次压制**两种方案：
 
 ### 5.1 浏览器直接录制与截图（推荐日常使用）
-* 在任意光学 Demo 右上角「参数调控」面板底部，直接点击 **「开始录制」**（自动按浏览器支持优先选择 `MP4 (H.264)` 或 `WebM (VP9)`，默认 `60fps`、`16 Mbps` 高码率），录制结束后点击 **「停止并下载」** 即可自动保存视频文件；点击 **「截图 PNG」** 可即时导出一帧高清 PNG。
+* **浏览器实时录制**：在 Canvas 菜单 `FX & REC` 中点击 `[ REC MP4 60FPS ]`（自动优选 MP4 H.264 / WebM VP9，16Mbps），点击 `[ SNAPSHOT PNG ]` 导出高清帧。
+* **浏览器 WebCodecs 离线零掉帧渲染**：在 `FX & REC` 中点击 `[ OFFLINE 60FPS 3S (WEBCODECS) ]`，锁定固定 `dt = 1/60` 逐帧渲染并通过内置无依赖 EBML Muxer（`webm-muxer.mjs`）直接封装导出零掉帧 60fps VP9 `.webm`。
 * 控制台 / 自动化脚本也可直接调用全局钩子 `window.__lagopusRecorder.start({ fps: 60, bitrateMbps: 20, prefix: "my-art" })`、`stop()` 与 `snapshot()`。
 
 ### 5.2 Node.js + FFmpeg 高画质压制（适合发布/转码/导出 GIF）
