@@ -151,7 +151,8 @@ fn de_menger_infinite(p_in: vec3f, morph: f32) -> FractalHit {
     let da = max(a.x, a.y);
     let db = max(a.y, a.z);
     let dc = max(a.z, a.x);
-    let c = (min(da, min(db, dc)) - hole) / s;
+    // Positive inside carved cross corridors (free space), negative inside solid Menger bars!
+    let c = (hole - min(da, min(db, dc))) / s;
     if (c > d) {
       d = c;
       trap.y = f32(i) / 9.0;

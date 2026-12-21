@@ -18,7 +18,7 @@ yarn watch
 yarn build
 ```
 
-访问页面时可通过左下角 HUD 快捷栏、顶部 3D 按钮，或直接通过 URL 参数 `?tab=<id>` 切换场景。
+访问页面时可通过左上角 Canvas 悬浮菜单（`DEMOS` 分栏，按 `M` 或手柄 `Start` 开关）、或直接通过 URL 参数 `?tab=<id>` 切换场景。
 
 ---
 

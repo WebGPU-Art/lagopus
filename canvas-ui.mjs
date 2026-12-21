@@ -586,7 +586,7 @@ export class LagopusCanvasUI {
           }
         }
 
-        // Menu items
+        // Menu items (support both tap activation and touch/pointer vertical drag scrolling)
         for (const entry of this.itemRects) {
           if (this.hitTestRect(entry.rect, x, y)) {
             this.focusIdx = entry.idx;
@@ -594,10 +594,24 @@ export class LagopusCanvasUI {
               this.draggingSlider = entry;
               this.applySliderPointer(entry, x);
             } else {
-              this.activateItem(entry.item);
+              this.pendingScrollDrag = {
+                startY: y,
+                startScroll: this.scrollOffset,
+                moved: false,
+                entry,
+              };
             }
             return;
           }
+        }
+        // Dragging empty area inside panel also scrolls list on touch devices
+        if (this.hitTestRect(this.panelRect, x, y)) {
+          this.pendingScrollDrag = {
+            startY: y,
+            startScroll: this.scrollOffset,
+            moved: false,
+            entry: null,
+          };
         }
       },
       { capture: true }
@@ -611,6 +625,18 @@ export class LagopusCanvasUI {
         if (this.draggingSlider) {
           e.stopPropagation();
           this.applySliderPointer(this.draggingSlider, x);
+          return;
+        }
+        if (this.pendingScrollDrag) {
+          const dy = y - this.pendingScrollDrag.startY;
+          if (Math.abs(dy) >= 8) {
+            this.pendingScrollDrag.moved = true;
+            e.stopPropagation();
+            const items = this.getActiveItems();
+            const maxScroll = Math.max(0, items.length - this.getVisibleRowCount());
+            const deltaRows = Math.round(-dy / 32);
+            this.scrollOffset = Math.max(0, Math.min(maxScroll, this.pendingScrollDrag.startScroll + deltaRows));
+          }
           return;
         }
         if (!this.open) {
@@ -633,6 +659,13 @@ export class LagopusCanvasUI {
       "pointerup",
       () => {
         this.draggingSlider = null;
+        if (this.pendingScrollDrag) {
+          const drag = this.pendingScrollDrag;
+          this.pendingScrollDrag = null;
+          if (!drag.moved && drag.entry) {
+            this.activateItem(drag.entry.item);
+          }
+        }
       },
       { capture: true }
     );

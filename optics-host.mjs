@@ -374,6 +374,11 @@ function ensureSharedResources(device, mipShaderCode, meshGbufferShaderCode, pos
     primitive: { topology: "triangle-list" },
   });
 
+  const postTargetFormat =
+    atomBloomEnabled.deref() && atomCanvasTexture.deref()
+      ? atomCanvasTexture.deref().format
+      : presentationFormat;
+
   sharedPostFxPipeline = device.createRenderPipeline({
     label: "optics@postfx-pipeline",
     layout: postPipeLayout,
@@ -381,7 +386,7 @@ function ensureSharedResources(device, mipShaderCode, meshGbufferShaderCode, pos
     fragment: {
       module: postMod,
       entryPoint: "post_frag",
-      targets: [{ format: presentationFormat }],
+      targets: [{ format: postTargetFormat }],
     },
     primitive: { topology: "triangle-list" },
     depthStencil: {
@@ -648,42 +653,52 @@ export function createOpticalSceneV2(options) {
   let needsParticleInit = true;
 
   function uploadMeshAsset(asset) {
-    if (meshVertexBuf) meshVertexBuf.destroy();
-    if (meshIndexBuf) meshIndexBuf.destroy();
-    if (meshTriBuf) meshTriBuf.destroy();
-
-    meshVertexBuf = device.createBuffer({
+    // Allocate and populate replacement GPU buffers before destroying the previous ones
+    const nextVertexBuf = device.createBuffer({
       label: `${label}@mesh-vbo`,
       size: asset.vertexData.byteLength,
       usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
       mappedAtCreation: true,
     });
-    new Float32Array(meshVertexBuf.getMappedRange()).set(asset.vertexData);
-    meshVertexBuf.unmap();
+    new Float32Array(nextVertexBuf.getMappedRange()).set(asset.vertexData);
+    nextVertexBuf.unmap();
 
-    meshIndexBuf = device.createBuffer({
+    const nextIndexBuf = device.createBuffer({
       label: `${label}@mesh-ibo`,
       size: asset.indexData.byteLength,
       usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST,
       mappedAtCreation: true,
     });
-    new Uint32Array(meshIndexBuf.getMappedRange()).set(asset.indexData);
-    meshIndexBuf.unmap();
-    meshIndexCount = asset.indexCount;
+    new Uint32Array(nextIndexBuf.getMappedRange()).set(asset.indexData);
+    nextIndexBuf.unmap();
 
-    meshTriBuf = device.createBuffer({
+    const nextTriBuf = device.createBuffer({
       label: `${label}@mesh-tris`,
       size: asset.triData.byteLength,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
       mappedAtCreation: true,
     });
-    new Float32Array(meshTriBuf.getMappedRange()).set(asset.triData);
-    meshTriBuf.unmap();
+    new Float32Array(nextTriBuf.getMappedRange()).set(asset.triData);
+    nextTriBuf.unmap();
 
-    meshTriBindGroup = device.createBindGroup({
+    const nextTriBindGroup = device.createBindGroup({
       layout: meshTriLayout,
-      entries: [{ binding: 0, resource: { buffer: meshTriBuf } }],
+      entries: [{ binding: 0, resource: { buffer: nextTriBuf } }],
     });
+
+    const prevVertexBuf = meshVertexBuf;
+    const prevIndexBuf = meshIndexBuf;
+    const prevTriBuf = meshTriBuf;
+
+    meshVertexBuf = nextVertexBuf;
+    meshIndexBuf = nextIndexBuf;
+    meshIndexCount = asset.indexCount;
+    meshTriBuf = nextTriBuf;
+    meshTriBindGroup = nextTriBindGroup;
+
+    if (prevVertexBuf) prevVertexBuf.destroy();
+    if (prevIndexBuf) prevIndexBuf.destroy();
+    if (prevTriBuf) prevTriBuf.destroy();
 
     activeMeshName = `${asset.name} (${asset.triCount.toLocaleString()} tris)`;
     needsParticleInit = true;
@@ -1359,6 +1374,14 @@ if (typeof window !== "undefined") {
   window.__lagopusStepFrame = stepDeterministicFrame;
   window.__lagopusSetExportSize = setOfflineExportSize;
   window.__lagopusWaitGpuIdle = waitGpuIdle;
+  window.__lagopusPauseLoop = () => {
+    const wasRunning = animRunning;
+    stopAnimationLoop();
+    return wasRunning;
+  };
+  window.__lagopusResumeLoop = (wasRunning) => {
+    if (wasRunning) startAnimationLoop();
+  };
 }
 
 export function syncShowcaseHud(tabsList, activeTab, activeRenderObj, onSelect) {

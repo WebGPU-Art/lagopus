@@ -8,12 +8,13 @@
 
 ```cirru
 ns my-art.main $ :require
-  lagopus.config :refer $ inline-shader
   lagopus.optics :refer $ param-spec optical-demo mesh-demo
   lagopus.app :refer $ gallery-config mount-optics-gallery! reload-optics-gallery!
+  my-art.$meta :refer $ calcit-dirname
 
-def wgsl-my-prism $ inline-shader |my-prism
-def wgsl-my-crystal $ inline-shader |my-crystal
+; 外部仓库请通过自身 calcit-dirname 读取本地 WGSL（lagopus.config/inline-shader 仅用于 lagopus 内置着色器）
+def wgsl-my-prism $ include-text (str calcit-dirname |/shaders/my-prism.wgsl)
+def wgsl-my-crystal $ include-text (str calcit-dirname |/shaders/my-crystal.wgsl)
 
 def my-demos $ []
   optical-demo :my-prism |我的棱镜 wgsl-my-prism 40000 $ []
@@ -32,12 +33,12 @@ defn reload! ()
 ```
 
 上述代码自动提供：
-* WebGPU 设备初始化、5 阶段混合管线与 4 级 HDR Mipmap
+* WebGPU 设备初始化、5 阶段混合管线、5 级游戏引擎物理 HDR 光晕与 4 级粒子 Mipmap
 * Gamepad 手柄 + `@triadica/touch-control` 触控/鼠标漫游相机
-* 左下角场景切换 HUD + URL `?tab=` 路由同步
-* 右上角实时参数滑块面板（含重置参数 / 重置粒子）
+* 左上角 Canvas 渲染悬浮菜单（`DEMOS` / `PARAMS` / `FX & REC`）+ URL `?tab=` 路由同步
+* 实时参数滑块与后处理光晕/配色调节（含重置参数 / 重置粒子 / 预设 JSON 导出）
 * `.glb` / `.gltf` / `.obj` / `.stl` / `.ply` 模型导入与拖拽热替换（`mesh-demo` 自动启用）
-* 60fps MP4/WebM 浏览器直出录制与 PNG 截图
+* 60fps MP4/WebM 浏览器实时录制、原生 4K60 WebCodecs 离线成片与 PNG 截图
 
 ---
 

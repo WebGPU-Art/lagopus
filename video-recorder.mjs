@@ -43,15 +43,12 @@ function formatTimestamp() {
 }
 
 let recorder = null;
-let recordedChunks = [];
-let activeStream = null;
+let recordingBusy = false;
 let recordingStartMs = 0;
 let timerInterval = null;
-let currentFormat = null;
-let currentPrefix = "lagopus";
 
 export function isRecording() {
-  return recorder !== null && recorder.state === "recording";
+  return recordingBusy || (recorder !== null && recorder.state === "recording");
 }
 
 export function startCanvasRecording({
@@ -72,46 +69,49 @@ export function startCanvasRecording({
     throw new Error("MediaRecorder is not supported in this browser.");
   }
 
-  currentFormat = fmt;
-  currentPrefix = prefix;
-  recordedChunks = [];
-  activeStream = canvas.captureStream(fps);
+  const sessionChunks = [];
+  const sessionStream = canvas.captureStream(fps);
+  const sessionFmt = fmt;
+  const sessionPrefix = prefix;
 
   const options = {
     videoBitsPerSecond: Math.round(bitrateMbps * 1_000_000),
   };
-  if (fmt.mime) {
-    options.mimeType = fmt.mime;
+  if (sessionFmt.mime) {
+    options.mimeType = sessionFmt.mime;
   }
 
-  recorder = new MediaRecorder(activeStream, options);
-  recorder.ondataavailable = (ev) => {
+  const sessionRecorder = new MediaRecorder(sessionStream, options);
+  recorder = sessionRecorder;
+  recordingBusy = true;
+
+  sessionRecorder.ondataavailable = (ev) => {
     if (ev.data && ev.data.size > 0) {
-      recordedChunks.push(ev.data);
+      sessionChunks.push(ev.data);
     }
   };
-  recorder.onstop = () => {
+  sessionRecorder.onstop = () => {
     if (timerInterval) {
       clearInterval(timerInterval);
       timerInterval = null;
     }
-    if (activeStream) {
-      activeStream.getTracks().forEach((t) => t.stop());
-      activeStream = null;
-    }
-    const blob = new Blob(recordedChunks, {
-      type: currentFormat.mime || "video/webm",
+    sessionStream.getTracks().forEach((t) => t.stop());
+    const blob = new Blob(sessionChunks, {
+      type: sessionFmt.mime || "video/webm",
     });
-    const filename = `${currentPrefix}-${formatTimestamp()}.${currentFormat.ext}`;
+    const filename = `${sessionPrefix}-${formatTimestamp()}.${sessionFmt.ext}`;
     if (blob.size > 0) {
       triggerDownload(blob, filename);
     }
-    recorder = null;
+    if (recorder === sessionRecorder) {
+      recorder = null;
+    }
+    recordingBusy = false;
     if (onStop) onStop(filename, blob.size);
   };
 
   recordingStartMs = performance.now();
-  recorder.start(250);
+  sessionRecorder.start(250);
   if (onTick) {
     onTick(0);
     timerInterval = setInterval(() => {
@@ -122,7 +122,7 @@ export function startCanvasRecording({
 }
 
 export function stopCanvasRecording() {
-  if (!isRecording()) return false;
+  if (!recorder || recorder.state !== "recording") return false;
   recorder.stop();
   return true;
 }
@@ -151,16 +151,30 @@ export async function captureDeterministicFrames({
   if (!canvas) throw new Error("Canvas not found");
   const dt = 1.0 / fps;
   const blobs = [];
-  for (let i = 0; i < frameCount; i++) {
-    if (stepFn) stepFn(dt, i * dt);
-    else paintLagopusTree();
-    await new Promise((resolve) => {
-      canvas.toBlob((blob) => {
-        if (blob) blobs.push(blob);
-        resolve();
-      }, "image/png");
-    });
-    if (onProgress) onProgress(i + 1, frameCount);
+  const wasRunning =
+    typeof window !== "undefined" && typeof window.__lagopusPauseLoop === "function"
+      ? window.__lagopusPauseLoop()
+      : false;
+  try {
+    for (let i = 0; i < frameCount; i++) {
+      if (stepFn) stepFn(dt, i * dt);
+      else if (typeof window !== "undefined" && window.__lagopusStepFrame) {
+        window.__lagopusStepFrame(dt, i * dt);
+      } else {
+        paintLagopusTree();
+      }
+      await new Promise((resolve) => {
+        canvas.toBlob((blob) => {
+          if (blob) blobs.push(blob);
+          resolve();
+        }, "image/png");
+      });
+      if (onProgress) onProgress(i + 1, frameCount);
+    }
+  } finally {
+    if (typeof window !== "undefined" && typeof window.__lagopusResumeLoop === "function") {
+      window.__lagopusResumeLoop(wasRunning);
+    }
   }
   return { prefix, fps, blobs };
 }

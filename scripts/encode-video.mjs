@@ -55,10 +55,11 @@ const parsed = path.parse(input);
 const output = positional[1] || path.join(parsed.dir || ".", `${parsed.name}-encoded.mp4`);
 const isImageSeq = /%\d*d/.test(input);
 
-const vfParts = [
-  // Normalize every frame's PTS strictly by frame index N -> 100% jitter-free CFR!
-  `setpts=N/(${fps}*TB)`,
-];
+const vfParts = [];
+if (isImageSeq) {
+  // For raw image sequences, assign exact constant frame timestamps by index N
+  vfParts.push(`setpts=N/(${fps}*TB)`);
+}
 if (scale) {
   vfParts.push(`scale=${scale}:flags=lanczos`);
 } else {
