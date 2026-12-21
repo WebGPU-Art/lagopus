@@ -10,7 +10,7 @@
 
 1. **跨仓库 Caps 模块可移植性（消除相对路径 `.mjs` 陷阱）**
    * **问题**：下游仓库通过 `deps.cirru` 引入 `|WebGPU-Art/lagopus` 时，源码下载到 `.calcit/modules/lagopus/`，但编译产物统一输出到消费者自己的 `js-out/`。若 `lagopus.optics` 引用了相对路径 `|../optics-host.mjs`，消费者在构建时会找不到该文件。
-   * **方案**：将 `optics-host.mjs` 和后续的 Mesh 解析器**全部迁入纯 Calcit JS-FFI 命名空间**（如 `lagopus.webgpu`、`lagopus.mesh.loader`）。外部 JS 依赖仅允许使用消费者已有的裸包名（`@triadica/lagopus/lib/...` 与 `@triadica/touch-control`），WGSL 继续通过基于 `calcit-dirname` 的 `inline-shader` 宏内联。这样外部仓库只需在 `deps.cirru` 声明 `lagopus` 即可开箱即用，无需额外发布 npm 包。
+   * **方案**：核心 WebGPU 引擎已完全迁入纯 Calcit `lagopus.core.*`（已移除 `@triadica/lagopus` 与 `@triadica/touch-control`）。外部仓库若复用 `optics-host.mjs` / `camera-rig.mjs` / `video-recorder.mjs`，需在消费者 `vite.config.mjs` 的 `resolve.alias` 中同时将宿主模块路径及 `./js-out/lagopus.core.*` 指向消费者自身的 `js-out/` 目录，以确保宿主与 Calcit 应用共享同一份 `lagopus.core.*` 模块实例。
 2. **彻底解耦宿主与具体 Demo（GPU `init_main` 初始化）**
    * **问题**：v0.1 在 JS 侧按 `"water" | "cyclone" | "chamber"` 硬编码生成粒子初始 Buffer，外部仓库无法在不改框架的情况下发明新粒子拓扑。
    * **方案**：粒子初始化统一交由 WGSL 的 `@compute fn init_main(@builtin(global_invocation_id) gid: vec3u)` 在场景创建或点击 Reset 时在 GPU 上执行一次；同时保留可选的 CPU 自定义 `Float32Array` 注入接口作为兜底。
@@ -233,7 +233,7 @@ defn main! ()
 - [x] 实现 `DemoRuntimeHandle` 显存 `dispose!` 生命周期管理与 4 级 HDR `scene_tex` Mipmap 自动生成 Pass（`shaders/optics-mipmap.wgsl`）。
 - [x] 实现 `#import optics::params` 自动生成具名 WGSL `p_<key>()` 访问函数 + 右侧毛玻璃实时参数滑块 HUD（含重置参数 / 重置粒子 / 60fps 视频录制与 PNG 截图）。
 - [x] 支持 WGSL `@compute fn init_main` GPU 端粒子自初始化，已有 4 个光学 Demo（`water-scatter`、`cyclone-sphere`、`tyndall-beams`、`prism-chamber`）全部迁移完成。
-- [ ] *可选后续纯化*：若需彻底移除相对路径 ESM 宿主（`optics-host.mjs` / `mesh-loader.mjs` / `video-recorder.mjs`），可将它们随 `@triadica/lagopus` npm 包发布，或在外部仓库 `vite.config.mjs` 中配置 1 行 alias 指向 `.calcit/modules/lagopus/optics-host.mjs`。
+- [ ] *可选后续纯化*：外部仓库复用相对路径 ESM 宿主（`optics-host.mjs` / `camera-rig.mjs` / `video-recorder.mjs`）时，在 `vite.config.mjs` 的 `resolve.alias` 中将 `.calcit/modules/lagopus/js-out` 映射到消费者自身的 `js-out` 目录，确保共享同一份 `lagopus.core.*` 状态实例；后续可进一步将宿主迁入纯 Calcit。
 
 ### Milestone 2：零依赖 Mesh 加载器（`.glb` / `.gltf` / `.obj` / `.stl` / `.ply`）与单测
 - [x] 实现零依赖解析器 `mesh-loader.mjs`：覆盖 `.glb`（`byteStride` 交错读取、Node 层级矩阵烘焙、多材质索引）、嵌入式 `.gltf`（base64）、`.obj`（n-gon 扇形三角化与负索引）、`.stl`（Binary/ASCII）与 `.ply`（ASCII/Binary LE）。

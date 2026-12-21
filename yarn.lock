@@ -12,15 +12,15 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@calcit/procs@npm:0.69.5":
-  version: 0.69.5
-  resolution: "@calcit/procs@npm:0.69.5"
+"@calcit/procs@npm:0.72.0":
+  version: 0.72.0
+  resolution: "@calcit/procs@npm:0.72.0"
   dependencies:
     "@calcit/finger-vec": "npm:0.1.1"
     "@calcit/ternary-tree": "npm:0.0.26"
     "@cirru/parser.ts": "npm:0.0.10"
     "@cirru/writer.ts": "npm:^0.1.9"
-  checksum: 10c0/2f3602c3263fb72e5b80af6640a0be53be06b7c71b4f480fbd33d7ce131eb5510606e982a662471ceeaca23f0bc1766ee48f0049a9bee51f7007c2e557d0e033
+  checksum: 10c0/7336c2b54a15cfbf4044a7fe16a86ce7f0ef51c66c28be96af1f21b0643351ec073c6b37d8adc82097975797caa14e4b50f07cf9984bb48e870e32909913e672
   languageName: node
   linkType: hard
 
@@ -173,24 +173,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@triadica/lagopus@npm:0.2.0":
-  version: 0.2.0
-  resolution: "@triadica/lagopus@npm:0.2.0"
-  dependencies:
-    "@triadica/touch-control": "npm:^0.0.4-a1"
-    ismobilejs: "npm:^1.1.1"
-    query-string: "npm:^8.1.0"
-  checksum: 10c0/b00690fc72146ae9755636b62f471d67d6eb3d8a6e7ef89ee7b6c64d69ff3382f084c747fc562ce68ad6d6d506acc4ca987b23155ac1039a52f99dfb6f83d207
-  languageName: node
-  linkType: hard
-
-"@triadica/touch-control@npm:0.0.4-a1, @triadica/touch-control@npm:^0.0.4-a1":
-  version: 0.0.4-a1
-  resolution: "@triadica/touch-control@npm:0.0.4-a1"
-  checksum: 10c0/d22b97514ef0d2484d9cc5122e262c5b09880efaaf20f73d85eebc5a4fbafc9f2328a6819d34a6ebed7ff47bd22f6888d1d6a865625f725418ec62f9d4e46f9a
-  languageName: node
-  linkType: hard
-
 "abbrev@npm:^5.0.0":
   version: 5.0.0
   resolution: "abbrev@npm:5.0.0"
@@ -226,13 +208,6 @@ __metadata:
   version: 3.0.0
   resolution: "chownr@npm:3.0.0"
   checksum: 10c0/43925b87700f7e3893296c8e9c56cc58f926411cce3a6e5898136daaf08f08b9a8eb76d37d3267e707d0dcc17aed2e2ebdf5848c0c3ce95cf910a919935c1b10
-  languageName: node
-  linkType: hard
-
-"decode-uri-component@npm:^0.4.1":
-  version: 0.4.1
-  resolution: "decode-uri-component@npm:0.4.1"
-  checksum: 10c0/a180bbdb5398ec8270d236a3ac07cb988bbf6097428481780b85840f088951dc0318a8d8f9d56796e1a322b55b29859cea29982f22f9b03af0bc60974c54e591
   languageName: node
   linkType: hard
 
@@ -293,13 +268,6 @@ __metadata:
     picomatch:
       optional: true
   checksum: 10c0/e345083c4306b3aed6cb8ec551e26c36bab5c511e99ea4576a16750ddc8d3240e63826cc624f5ae17ad4dc82e68a253213b60d556c11bfad064b7607847ed07f
-  languageName: node
-  linkType: hard
-
-"filter-obj@npm:^5.1.0":
-  version: 5.1.0
-  resolution: "filter-obj@npm:5.1.0"
-  checksum: 10c0/716e8ad2bc352e206556b3e5695b3cdff8aab80c53ea4b00c96315bbf467b987df3640575100aef8b84e812cf5ea4251db4cd672bbe33b1e78afea88400c67dd
   languageName: node
   linkType: hard
 
@@ -607,17 +575,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"query-string@npm:^8.1.0":
-  version: 8.2.0
-  resolution: "query-string@npm:8.2.0"
-  dependencies:
-    decode-uri-component: "npm:^0.4.1"
-    filter-obj: "npm:^5.1.0"
-    split-on-first: "npm:^3.0.0"
-  checksum: 10c0/ad78256d5464ec80a4c5723c5f134ec4aa341fcc71e1458d2b4d4663aa441c0b0bbe7dcdda60e7f09e81969fd725fb7d6f9ba4e77fd621e11ce4c3ecfb9cdec0
-  languageName: node
-  linkType: hard
-
 "rolldown@npm:~1.2.11":
   version: 1.2.12
   resolution: "rolldown@npm:1.2.12"
@@ -680,9 +637,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "root-workspace-0b6124@workspace:."
   dependencies:
-    "@calcit/procs": "npm:0.69.5"
-    "@triadica/lagopus": "npm:0.2.0"
-    "@triadica/touch-control": "npm:0.0.4-a1"
+    "@calcit/procs": "npm:0.72.0"
     bottom-tip: "npm:^0.1.5"
     ismobilejs: "npm:^1.1.1"
     vite: "npm:8.3.2"
@@ -703,13 +658,6 @@ __metadata:
   version: 1.2.1
   resolution: "source-map-js@npm:1.2.1"
   checksum: 10c0/7bda1fc4c197e3c6ff17de1b8b2c20e60af81b63a52cb32ec5a5d67a20a7d42651e2cb34ebe93833c5a2a084377e17455854fee3e21e7925c64a51b6a52b0faf
-  languageName: node
-  linkType: hard
-
-"split-on-first@npm:^3.0.0":
-  version: 3.0.0
-  resolution: "split-on-first@npm:3.0.0"
-  checksum: 10c0/a1262eae12b68de235e1a08e011bf5b42c42621985ddf807e6221fb1e2b3304824913ae7019f18436b96b8fab8aef5f1ad80dedd2385317fdc51b521c3882cd0
   languageName: node
   linkType: hard
 

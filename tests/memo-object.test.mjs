@@ -5,9 +5,9 @@ import test from 'node:test';
 // The cache accepts plain JS objects without invoking the browser renderer.
 const hook = registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier === '@triadica/lagopus') {
+    if (specifier === './lagopus.core.gpu.mjs') {
       return {
-        url: 'data:text/javascript,export%20const%20createRenderer%3Dundefined%2Cu32buffer%3Dundefined%2CnewBufferFormatLength%3Dundefined%2CnewBufferFormatArray%3Dundefined%3B',
+        url: 'data:text/javascript,export%20const%20create_renderer%3Dundefined%2Cu32buffer%3Dundefined%2Cnew_buffer_format_length%3Dundefined%2Cnew_buffer_format_array%3Dundefined%3B',
         shortCircuit: true,
       };
     }

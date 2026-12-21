@@ -34,7 +34,7 @@ defn reload! ()
 
 上述代码自动提供：
 * WebGPU 设备初始化、5 阶段混合管线、5 级游戏引擎物理 HDR 光晕与 4 级粒子 Mipmap
-* Gamepad 手柄 + `@triadica/touch-control` 触控/鼠标漫游相机
+* Gamepad 手柄 + 鼠标点击/拖拽交互（已移除触摸屏摇杆覆盖层与 `remote-control`）
 * 左上角 Canvas 渲染悬浮菜单（`DEMOS` / `PARAMS` / `FX & REC`）+ URL `?tab=` 路由同步
 * 实时参数滑块与后处理光晕/配色调节（含重置参数 / 重置粒子 / 预设 JSON 导出）
 * `.glb` / `.gltf` / `.obj` / `.stl` / `.ply` 模型导入与拖拽热替换（`mesh-demo` 自动启用）
