@@ -1,5 +1,12 @@
 {
   "version": "0.5.36",
+  "exports": {
+    "./optics-host": "./optics-host.mjs",
+    "./mesh-loader": "./mesh-loader.mjs",
+    "./canvas-ui": "./canvas-ui.mjs",
+    "./camera-rig": "./camera-rig.mjs",
+    "./video-recorder": "./video-recorder.mjs"
+  },
   "dependencies": {
     "@calcit/procs": "0.69.5",
     "@triadica/lagopus": "0.2.0",

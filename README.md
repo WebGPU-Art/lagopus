@@ -4,6 +4,16 @@
 
 - Demo https://r.tiye.me/Triadica/lagopus/
 - Boilerplate https://github.com/Triadica/lagopus-workflow
+- Optics & Particle Framework Docs: [docs/README.md](./docs/README.md) · [Calcit API](./docs/calcit-api.md) · [Demo Guide](./docs/demo-guide.md)
+
+### Optics & Particle Framework (v2)
+
+在保留原有声明式 3D 组件、14 个经典 Demo 与 Gamepad/触控相机的基础上，新增面向艺术创作的多 Pass WebGPU 光学粒子框架（`lagopus.optics` + `lagopus.app`）：
+
+- **5 阶段混合管线**：GPU `init_main` 粒子初始化 → `compute_main` 仿真 → 可选前后双面 Mesh G-Buffer → HDR 粒子光栅化 + 4 级 Mipmap → 全屏折射/多次反射/丁达尔体积光合成。
+- **6 个特征光学粒子 Demo**：散射水面（`:water-scatter`）、气旋球（`:cyclone-sphere`）、丁达尔光束（`:tyndall-beams`）、折反万象腔（`:prism-chamber`）、晶雕色散（`:crystal-sculpture`）、雕塑星云流（`:mesh-nebula`）。
+- **零依赖 Mesh 导入与拖拽热替换**：支持 `.glb` / `.gltf` / `.obj` / `.stl` / `.ply`，支持双面厚度色散折射与 GPU 表面面积 CDF 均匀撒粒子。
+- **实时调参 HUD 与 60fps 录屏导出**：`ParamSpec` 自动生成 WGSL 具名读取函数 `p_<key>()` 与右侧滑块面板，内置浏览器直出 MP4/WebM 录制、PNG 截图及 Node.js + FFmpeg 二次压制脚本（`scripts/encode-video.mjs`）。
 
 ![Dandelions, made previously with Triadica](https://pbs.twimg.com/media/FlUvndXaYAEK0iu?format=jpg)
 

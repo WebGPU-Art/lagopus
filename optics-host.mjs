@@ -1,0 +1,1395 @@
+// Lagopus Optics v2.5 — 5-Stage Pass Graph + Temporal Feedback + Film Post-FX + Camera Rig + Presets HUD
+// Zero TypeScript; shares GPUDevice, GPUCanvasContext, DepthTexture & Gamepad/Touch Camera with @triadica/lagopus
+
+import {
+  atomDevice,
+  atomContext,
+  atomDepthTexture,
+  atomBufferNeedClear,
+  atomCanvasTexture,
+  atomBloomEnabled,
+} from "@triadica/lagopus/lib/global.mjs";
+import { coneBackScale } from "@triadica/lagopus/lib/config.mjs";
+import {
+  atomViewerPosition,
+  atomViewerScale,
+  atomViewerUpward,
+  newLookatPoint,
+} from "@triadica/lagopus/lib/perspective.mjs";
+import { paintLagopusTree } from "@triadica/lagopus/lib/paint.mjs";
+import { vNormalize, vCross, vLength } from "@triadica/touch-control";
+import { buildProceduralTorusKnot, loadMeshFromFile } from "./mesh-loader.mjs";
+import { getCameraState, applyCameraState, tickCameraAutopilot } from "./camera-rig.mjs";
+import { sharedCanvasUI } from "./canvas-ui.mjs";
+
+let animRafId = null;
+let animRunning = false;
+let fixedClockOverride = null; // { timeSec, dtSec } when doing deterministic offline capture
+let exportSizeOverride = null; // { width, height } when rendering native 4K offline video
+let savedExportState = null;
+const activeSceneHandles = new Set();
+
+export function startAnimationLoop() {
+  if (animRunning) return;
+  animRunning = true;
+  const tick = () => {
+    if (!animRunning) return;
+    paintLagopusTree();
+    animRafId = window.requestAnimationFrame(tick);
+  };
+  animRafId = window.requestAnimationFrame(tick);
+}
+
+export function stopAnimationLoop() {
+  animRunning = false;
+  if (animRafId !== null) {
+    window.cancelAnimationFrame(animRafId);
+    animRafId = null;
+  }
+}
+
+export async function waitGpuIdle() {
+  const device = atomDevice.deref();
+  if (device && device.queue && typeof device.queue.onSubmittedWorkDone === "function") {
+    await device.queue.onSubmittedWorkDone();
+  }
+}
+
+export function stepDeterministicFrame(dtSec = 1 / 60, timeSec = 0) {
+  fixedClockOverride = { dtSec, timeSec };
+  try {
+    paintLagopusTree();
+  } finally {
+    fixedClockOverride = null;
+  }
+}
+
+export function setOfflineExportSize(width, height) {
+  const device = atomDevice.deref();
+  const context = atomContext.deref();
+  if (!device || !context) return;
+  const canvas = context.canvas || document.querySelector("canvas");
+  if (!canvas) return;
+
+  if (width && height) {
+    if (savedExportState) setOfflineExportSize(null);
+    const wasRunning = animRunning;
+    stopAnimationLoop();
+    const origW = canvas.width;
+    const origH = canvas.height;
+    const origDepth = atomDepthTexture.deref();
+    const origCanvasTex = atomCanvasTexture.deref();
+
+    canvas.width = width;
+    canvas.height = height;
+
+    const exportDepth = device.createTexture({
+      label: "optics@offline-export-depth",
+      size: [width, height],
+      format: "depth24plus-stencil8",
+      usage: GPUTextureUsage.RENDER_ATTACHMENT,
+    });
+    atomDepthTexture.reset(exportDepth);
+
+    let exportCanvasTex = null;
+    if (atomBloomEnabled.deref() && origCanvasTex) {
+      exportCanvasTex = device.createTexture({
+        label: "optics@offline-export-canvas",
+        size: [width, height],
+        format: origCanvasTex.format,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      });
+      atomCanvasTexture.reset(exportCanvasTex);
+    }
+
+    exportSizeOverride = { width, height };
+    savedExportState = {
+      canvas,
+      origW,
+      origH,
+      origDepth,
+      origCanvasTex,
+      exportDepth,
+      exportCanvasTex,
+      wasRunning,
+    };
+  } else if (savedExportState) {
+    const s = savedExportState;
+    savedExportState = null;
+    exportSizeOverride = null;
+    s.canvas.width = s.origW;
+    s.canvas.height = s.origH;
+    atomDepthTexture.reset(s.origDepth);
+    if (s.exportCanvasTex) {
+      atomCanvasTexture.reset(s.origCanvasTex);
+      try { s.exportCanvasTex.destroy(); } catch (_e) {}
+    }
+    try { s.exportDepth.destroy(); } catch (_e) {}
+    if (s.wasRunning) {
+      startAnimationLoop();
+    } else {
+      paintLagopusTree();
+    }
+  }
+}
+
+export function disposeAllOpticalScenes() {
+  for (const handle of activeSceneHandles) {
+    try {
+      handle.dispose();
+    } catch (_e) {}
+  }
+  activeSceneHandles.clear();
+}
+
+export function readUrlTab(fallback, validTabIds) {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const t = params.get("tab");
+    if (t && Array.isArray(validTabIds) && validTabIds.includes(t)) {
+      return t;
+    }
+  } catch (_e) {}
+  return fallback;
+}
+
+function readUrlFloatList(key) {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get(key);
+    if (!raw) return null;
+    const nums = raw.split(",").map((s) => parseFloat(s));
+    return nums.every((n) => Number.isFinite(n)) ? nums : null;
+  } catch (_e) {
+    return null;
+  }
+}
+
+// ============================================================================
+// Shared Built-in Mipmap, Mesh G-Buffer & Post-FX Pipelines (cached per GPUDevice)
+// ============================================================================
+let cachedSharedDevice = null;
+let sharedMipPipeline = null;
+let sharedMipLayout = null;
+let sharedMipSampler = null;
+let sharedMeshFrontPipeline = null;
+let sharedMeshBackPipeline = null;
+let sharedMeshUniformLayout = null;
+let sharedFeedbackPipeline = null;
+let sharedBloomPrefilterPipeline = null;
+let sharedBloomDownsamplePipeline = null;
+let sharedBloomUpsamplePipeline = null;
+let sharedPostFxPipeline = null;
+let sharedPostFxLayout = null;
+let sharedVolSplatPipeline = null;
+let sharedVolResolvePipeline = null;
+let sharedVolLayout = null;
+let sharedDummyTex = null;
+let sharedDummyTriBuf = null;
+
+function ensureSharedResources(device, mipShaderCode, meshGbufferShaderCode, postFxShaderCode, volumeShaderCode) {
+  if (
+    cachedSharedDevice === device &&
+    sharedMipPipeline &&
+    sharedMeshFrontPipeline &&
+    sharedPostFxPipeline &&
+    sharedVolSplatPipeline
+  ) {
+    return;
+  }
+  cachedSharedDevice = device;
+  const presentationFormat = window.navigator.gpu.getPreferredCanvasFormat();
+
+  sharedDummyTex = device.createTexture({
+    label: "optics@dummy-1x1",
+    size: [1, 1],
+    format: "rgba16float",
+    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT,
+  });
+  sharedDummyTriBuf = device.createBuffer({
+    label: "optics@dummy-tri",
+    size: 64,
+    usage: GPUBufferUsage.STORAGE,
+  });
+
+  // 4-Level HDR Mipmap Downsample Pipeline
+  sharedMipSampler = device.createSampler({
+    magFilter: "linear",
+    minFilter: "linear",
+    addressModeU: "clamp-to-edge",
+    addressModeV: "clamp-to-edge",
+  });
+  sharedMipLayout = device.createBindGroupLayout({
+    label: "optics@mip-layout",
+    entries: [
+      { binding: 0, visibility: GPUShaderStage.FRAGMENT, sampler: { type: "filtering" } },
+      { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } },
+    ],
+  });
+  const mipMod = device.createShaderModule({ label: "optics@mip-shader", code: mipShaderCode });
+  sharedMipPipeline = device.createRenderPipeline({
+    label: "optics@mip-pipeline",
+    layout: device.createPipelineLayout({ bindGroupLayouts: [sharedMipLayout] }),
+    vertex: { module: mipMod, entryPoint: "mip_vert" },
+    fragment: {
+      module: mipMod,
+      entryPoint: "mip_frag",
+      targets: [{ format: "rgba16float" }],
+    },
+    primitive: { topology: "triangle-list" },
+  });
+
+  // Dual-Face Mesh G-Buffer Pipelines (Back-Face + Front-Face)
+  sharedMeshUniformLayout = device.createBindGroupLayout({
+    label: "optics@mesh-gbuf-g0",
+    entries: [
+      {
+        binding: 0,
+        visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
+        buffer: { type: "uniform" },
+      },
+    ],
+  });
+  const meshMod = device.createShaderModule({
+    label: "optics@mesh-gbuf-shader",
+    code: meshGbufferShaderCode,
+  });
+  meshMod.getCompilationInfo().then((info) => {
+    globalThis.__lagopusHandleCompilationInfo?.(info, meshGbufferShaderCode);
+  });
+
+  const meshVertexBuffers = [
+    {
+      arrayStride: 32,
+      attributes: [
+        { shaderLocation: 0, offset: 0, format: "float32x4" },
+        { shaderLocation: 1, offset: 16, format: "float32x4" },
+      ],
+    },
+  ];
+  const meshPipeLayout = device.createPipelineLayout({
+    bindGroupLayouts: [sharedMeshUniformLayout],
+  });
+
+  sharedMeshBackPipeline = device.createRenderPipeline({
+    label: "optics@mesh-back-pipeline",
+    layout: meshPipeLayout,
+    vertex: { module: meshMod, entryPoint: "mesh_vert", buffers: meshVertexBuffers },
+    fragment: {
+      module: meshMod,
+      entryPoint: "mesh_back_frag",
+      targets: [{ format: "rgba16float" }],
+    },
+    primitive: { topology: "triangle-list", cullMode: "front" },
+    depthStencil: { format: "depth24plus", depthWriteEnabled: true, depthCompare: "greater" },
+  });
+
+  sharedMeshFrontPipeline = device.createRenderPipeline({
+    label: "optics@mesh-front-pipeline",
+    layout: meshPipeLayout,
+    vertex: { module: meshMod, entryPoint: "mesh_vert", buffers: meshVertexBuffers },
+    fragment: {
+      module: meshMod,
+      entryPoint: "mesh_front_frag",
+      targets: [{ format: "rgba16float" }, { format: "rgba16float" }],
+    },
+    primitive: { topology: "triangle-list", cullMode: "back" },
+    depthStencil: { format: "depth24plus", depthWriteEnabled: true, depthCompare: "less" },
+  });
+
+  // Stage 5: Temporal Feedback + Film Post-FX Pipelines
+  sharedPostFxLayout = device.createBindGroupLayout({
+    label: "optics@postfx-layout",
+    entries: [
+      { binding: 0, visibility: GPUShaderStage.FRAGMENT, sampler: { type: "filtering" } },
+      { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } },
+      { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } },
+      { binding: 3, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } },
+    ],
+  });
+  const postMod = device.createShaderModule({
+    label: "optics@postfx-shader",
+    code: postFxShaderCode,
+  });
+  postMod.getCompilationInfo().then((info) => {
+    globalThis.__lagopusHandleCompilationInfo?.(info, postFxShaderCode);
+  });
+  const postPipeLayout = device.createPipelineLayout({
+    bindGroupLayouts: [sharedPostFxLayout],
+  });
+
+  sharedFeedbackPipeline = device.createRenderPipeline({
+    label: "optics@feedback-pipeline",
+    layout: postPipeLayout,
+    vertex: { module: postMod, entryPoint: "post_vert" },
+    fragment: {
+      module: postMod,
+      entryPoint: "feedback_frag",
+      targets: [{ format: "rgba16float" }],
+    },
+    primitive: { topology: "triangle-list" },
+  });
+
+  sharedBloomPrefilterPipeline = device.createRenderPipeline({
+    label: "optics@bloom-prefilter",
+    layout: postPipeLayout,
+    vertex: { module: postMod, entryPoint: "post_vert" },
+    fragment: {
+      module: postMod,
+      entryPoint: "bloom_prefilter_frag",
+      targets: [{ format: "rgba16float" }],
+    },
+    primitive: { topology: "triangle-list" },
+  });
+
+  sharedBloomDownsamplePipeline = device.createRenderPipeline({
+    label: "optics@bloom-downsample",
+    layout: postPipeLayout,
+    vertex: { module: postMod, entryPoint: "post_vert" },
+    fragment: {
+      module: postMod,
+      entryPoint: "bloom_downsample_frag",
+      targets: [{ format: "rgba16float" }],
+    },
+    primitive: { topology: "triangle-list" },
+  });
+
+  sharedBloomUpsamplePipeline = device.createRenderPipeline({
+    label: "optics@bloom-upsample",
+    layout: postPipeLayout,
+    vertex: { module: postMod, entryPoint: "post_vert" },
+    fragment: {
+      module: postMod,
+      entryPoint: "bloom_upsample_frag",
+      targets: [
+        {
+          format: "rgba16float",
+          blend: {
+            color: { srcFactor: "one", dstFactor: "one", operation: "add" },
+            alpha: { srcFactor: "one", dstFactor: "one", operation: "add" },
+          },
+        },
+      ],
+    },
+    primitive: { topology: "triangle-list" },
+  });
+
+  const postTargetFormat =
+    atomBloomEnabled.deref() && atomCanvasTexture.deref()
+      ? atomCanvasTexture.deref().format
+      : presentationFormat;
+
+  sharedPostFxPipeline = device.createRenderPipeline({
+    label: "optics@postfx-pipeline",
+    layout: postPipeLayout,
+    vertex: { module: postMod, entryPoint: "post_vert" },
+    fragment: {
+      module: postMod,
+      entryPoint: "post_frag",
+      targets: [{ format: postTargetFormat }],
+    },
+    primitive: { topology: "triangle-list" },
+    depthStencil: {
+      depthWriteEnabled: false,
+      depthCompare: "always",
+      format: "depth24plus-stencil8",
+    },
+  });
+
+  // 64^3 3D Radiance Volume Splat & Resolve Compute Pipelines
+  sharedVolLayout = device.createBindGroupLayout({
+    label: "optics@volume-layout",
+    entries: [
+      { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },
+      { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "storage" } },
+      {
+        binding: 2,
+        visibility: GPUShaderStage.COMPUTE,
+        storageTexture: { access: "write-only", format: "rgba16float", viewDimension: "3d" },
+      },
+    ],
+  });
+  const volMod = device.createShaderModule({ label: "optics@volume-shader", code: volumeShaderCode });
+  volMod.getCompilationInfo().then((info) => {
+    globalThis.__lagopusHandleCompilationInfo?.(info, volumeShaderCode);
+  });
+  const volPipeLayout = device.createPipelineLayout({ bindGroupLayouts: [sharedVolLayout] });
+  sharedVolSplatPipeline = device.createComputePipeline({
+    label: "optics@vol-splat",
+    layout: volPipeLayout,
+    compute: { module: volMod, entryPoint: "splat_volume_main" },
+  });
+  sharedVolResolvePipeline = device.createComputePipeline({
+    label: "optics@vol-resolve",
+    layout: volPipeLayout,
+    compute: { module: volMod, entryPoint: "resolve_volume_main" },
+  });
+}
+
+// ============================================================================
+// 5-Stage Optical Scene Factory + Temporal Feedback & Post-FX
+// ============================================================================
+export function createOpticalSceneV2(options) {
+  const {
+    label = "optics-scene",
+    shader,
+    mipShader,
+    meshGbufferShader,
+    postFxShader,
+    volumeShader,
+    particleCount = 32768,
+    hasMesh = false,
+    meshPreset = "torus-knot",
+    meshScale = 135.0,
+    paramsSpec = [],
+  } = options;
+
+  const device = atomDevice.deref();
+  const context = atomContext.deref();
+  if (!device || !context) {
+    throw new Error("Lagopus WebGPU device/context not initialized");
+  }
+
+  ensureSharedResources(device, mipShader, meshGbufferShader, postFxShader, volumeShader);
+
+  const hdrFormat = "rgba16float";
+  const mipLevels = 4;
+
+  const shaderModule = device.createShaderModule({
+    label: `${label}@optics`,
+    code: shader,
+  });
+  shaderModule.getCompilationInfo().then((info) => {
+    globalThis.__lagopusHandleCompilationInfo?.(info, shader);
+  });
+
+  // FrameUniforms (28 floats = 112 bytes)
+  const frameArray = new Float32Array(28);
+  const frameUniformBuffer = device.createBuffer({
+    label: `${label}@frame-uniform`,
+    size: frameArray.byteLength,
+    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+  });
+
+  // DemoParams (32 floats = 128 bytes = 8 x vec4f)
+  const paramsArray = new Float32Array(32);
+  const urlParams = readUrlFloatList("p");
+  for (let i = 0; i < Math.min(paramsSpec.length, 32); i++) {
+    paramsArray[i] =
+      urlParams && urlParams[i] !== undefined
+        ? Math.min(paramsSpec[i].max, Math.max(paramsSpec[i].min, urlParams[i]))
+        : paramsSpec[i].default;
+  }
+  const paramsUniformBuffer = device.createBuffer({
+    label: `${label}@params-uniform`,
+    size: paramsArray.byteLength,
+    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+  });
+  device.queue.writeBuffer(paramsUniformBuffer, 0, paramsArray);
+
+  // PostFxUniforms (12 floats = 48 bytes:
+  // feedback, grain, lens_ca, vignette, palette_mode, time, frame_index,
+  // bloom_intensity, bloom_threshold, bloom_radius, bloom_anamorphic, pad)
+  const postFxArray = new Float32Array([0.0, 0.008, 0.06, 0.18, 0.0, 0.0, 0.0, 0.85, 0.72, 1.20, 0.32, 0.0]);
+  const urlFx = readUrlFloatList("fx");
+  if (urlFx) {
+    for (let i = 0; i < Math.min(urlFx.length, 5); i++) {
+      postFxArray[i] = urlFx[i];
+    }
+    if (urlFx[5] !== undefined) postFxArray[7] = urlFx[5];
+    if (urlFx[6] !== undefined) postFxArray[8] = urlFx[6];
+    if (urlFx[7] !== undefined) postFxArray[10] = urlFx[7];
+  }
+  const postFxUniformBuffer = device.createBuffer({
+    label: `${label}@postfx-uniform`,
+    size: postFxArray.byteLength,
+    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+  });
+  device.queue.writeBuffer(postFxUniformBuffer, 0, postFxArray);
+
+  // Ping-Pong Particle Storage Buffers
+  const particleByteLength = Math.max(1, particleCount) * 32;
+  const particleBuffers = [0, 1].map((idx) =>
+    device.createBuffer({
+      label: `${label}@particles-${idx}`,
+      size: particleByteLength,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+    })
+  );
+
+  // 64^3 3D Radiance Volume Accumulator Buffer (4 MB) & 3D HDR Texture
+  const volDim = 64;
+  const volumeAccumBuf = device.createBuffer({
+    label: `${label}@vol-accum`,
+    size: volDim * volDim * volDim * 4 * 4,
+    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+  });
+  const radianceVolumeTex = device.createTexture({
+    label: `${label}@radiance-3d`,
+    size: [volDim, volDim, volDim],
+    dimension: "3d",
+    format: hdrFormat,
+    usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING,
+  });
+  const volumeBindGroups = [0, 1].map((i) =>
+    device.createBindGroup({
+      layout: sharedVolLayout,
+      entries: [
+        { binding: 0, resource: { buffer: particleBuffers[(i + 1) % 2] } },
+        { binding: 1, resource: { buffer: volumeAccumBuf } },
+        { binding: 2, resource: radianceVolumeTex.createView() },
+      ],
+    })
+  );
+
+  // Mesh GPU Buffers
+  let meshVertexBuf = null;
+  let meshIndexBuf = null;
+  let meshIndexCount = 0;
+  let meshTriBuf = null;
+  let activeMeshName = hasMesh ? meshPreset : null;
+  let meshTriBindGroup = null;
+
+  const uniformLayout = device.createBindGroupLayout({
+    label: `${label}@g0`,
+    entries: [
+      {
+        binding: 0,
+        visibility: GPUShaderStage.COMPUTE | GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
+        buffer: { type: "uniform" },
+      },
+      {
+        binding: 1,
+        visibility: GPUShaderStage.COMPUTE | GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
+        buffer: { type: "uniform" },
+      },
+    ],
+  });
+
+  const computeParticleLayout = device.createBindGroupLayout({
+    label: `${label}@g1-compute`,
+    entries: [
+      { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },
+      { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "storage" } },
+    ],
+  });
+
+  const readParticleLayout = device.createBindGroupLayout({
+    label: `${label}@g1-read`,
+    entries: [
+      {
+        binding: 0,
+        visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
+        buffer: { type: "read-only-storage" },
+      },
+    ],
+  });
+
+  const sceneTexLayout = device.createBindGroupLayout({
+    label: `${label}@g2-textures`,
+    entries: [
+      { binding: 0, visibility: GPUShaderStage.FRAGMENT, sampler: { type: "filtering" } },
+      { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } },
+      { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } },
+      { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } },
+      { binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } },
+      {
+        binding: 5,
+        visibility: GPUShaderStage.FRAGMENT,
+        texture: { sampleType: "float", viewDimension: "3d" },
+      },
+    ],
+  });
+
+  const meshTriLayout = device.createBindGroupLayout({
+    label: `${label}@g3-mesh-tris`,
+    entries: [
+      {
+        binding: 0,
+        visibility: GPUShaderStage.COMPUTE | GPUShaderStage.FRAGMENT,
+        buffer: { type: "read-only-storage" },
+      },
+    ],
+  });
+
+  const uniformBindGroup = device.createBindGroup({
+    layout: uniformLayout,
+    entries: [
+      { binding: 0, resource: { buffer: frameUniformBuffer } },
+      { binding: 1, resource: { buffer: paramsUniformBuffer } },
+    ],
+  });
+
+  const meshFrameBindGroup = device.createBindGroup({
+    layout: sharedMeshUniformLayout,
+    entries: [{ binding: 0, resource: { buffer: frameUniformBuffer } }],
+  });
+
+  const computeParticleBindGroups = [0, 1].map((i) =>
+    device.createBindGroup({
+      layout: computeParticleLayout,
+      entries: [
+        { binding: 0, resource: { buffer: particleBuffers[i] } },
+        { binding: 1, resource: { buffer: particleBuffers[(i + 1) % 2] } },
+      ],
+    })
+  );
+
+  const readParticleBindGroups = [0, 1].map((i) =>
+    device.createBindGroup({
+      layout: readParticleLayout,
+      entries: [{ binding: 0, resource: { buffer: particleBuffers[(i + 1) % 2] } }],
+    })
+  );
+
+  const sceneSampler = device.createSampler({
+    magFilter: "linear",
+    minFilter: "linear",
+    mipmapFilter: "linear",
+    addressModeU: "clamp-to-edge",
+    addressModeV: "clamp-to-edge",
+  });
+
+  let needsParticleInit = true;
+
+  function uploadMeshAsset(asset) {
+    // Allocate and populate replacement GPU buffers before destroying the previous ones
+    const nextVertexBuf = device.createBuffer({
+      label: `${label}@mesh-vbo`,
+      size: asset.vertexData.byteLength,
+      usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+      mappedAtCreation: true,
+    });
+    new Float32Array(nextVertexBuf.getMappedRange()).set(asset.vertexData);
+    nextVertexBuf.unmap();
+
+    const nextIndexBuf = device.createBuffer({
+      label: `${label}@mesh-ibo`,
+      size: asset.indexData.byteLength,
+      usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST,
+      mappedAtCreation: true,
+    });
+    new Uint32Array(nextIndexBuf.getMappedRange()).set(asset.indexData);
+    nextIndexBuf.unmap();
+
+    const nextTriBuf = device.createBuffer({
+      label: `${label}@mesh-tris`,
+      size: asset.triData.byteLength,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      mappedAtCreation: true,
+    });
+    new Float32Array(nextTriBuf.getMappedRange()).set(asset.triData);
+    nextTriBuf.unmap();
+
+    const nextTriBindGroup = device.createBindGroup({
+      layout: meshTriLayout,
+      entries: [{ binding: 0, resource: { buffer: nextTriBuf } }],
+    });
+
+    const prevVertexBuf = meshVertexBuf;
+    const prevIndexBuf = meshIndexBuf;
+    const prevTriBuf = meshTriBuf;
+
+    meshVertexBuf = nextVertexBuf;
+    meshIndexBuf = nextIndexBuf;
+    meshIndexCount = asset.indexCount;
+    meshTriBuf = nextTriBuf;
+    meshTriBindGroup = nextTriBindGroup;
+
+    if (prevVertexBuf) prevVertexBuf.destroy();
+    if (prevIndexBuf) prevIndexBuf.destroy();
+    if (prevTriBuf) prevTriBuf.destroy();
+
+    activeMeshName = `${asset.name} (${asset.triCount.toLocaleString()} tris)`;
+    needsParticleInit = true;
+  }
+
+  if (hasMesh) {
+    uploadMeshAsset(buildProceduralTorusKnot(3, 5, 160, 26, meshScale));
+  } else {
+    meshTriBindGroup = device.createBindGroup({
+      layout: meshTriLayout,
+      entries: [{ binding: 0, resource: { buffer: sharedDummyTriBuf } }],
+    });
+  }
+
+  // Pipelines
+  const emptyGroup2Layout = device.createBindGroupLayout({ entries: [] });
+  const emptyGroup2BindGroup = device.createBindGroup({ layout: emptyGroup2Layout, entries: [] });
+
+  const computePipeLayout = device.createPipelineLayout({
+    bindGroupLayouts: [uniformLayout, computeParticleLayout, emptyGroup2Layout, meshTriLayout],
+  });
+
+  const initPipeline = device.createComputePipeline({
+    label: `${label}@init-pipeline`,
+    layout: computePipeLayout,
+    compute: { module: shaderModule, entryPoint: "init_main" },
+  });
+
+  const computePipeline = device.createComputePipeline({
+    label: `${label}@compute-pipeline`,
+    layout: computePipeLayout,
+    compute: { module: shaderModule, entryPoint: "compute_main" },
+  });
+
+  const particlePipeline = device.createRenderPipeline({
+    label: `${label}@particle-pipeline`,
+    layout: device.createPipelineLayout({
+      bindGroupLayouts: [uniformLayout, readParticleLayout],
+    }),
+    vertex: { module: shaderModule, entryPoint: "particle_vert" },
+    fragment: {
+      module: shaderModule,
+      entryPoint: "particle_frag",
+      targets: [
+        {
+          format: hdrFormat,
+          blend: {
+            color: { srcFactor: "one", dstFactor: "one", operation: "add" },
+            alpha: { srcFactor: "one", dstFactor: "one", operation: "add" },
+          },
+        },
+      ],
+    },
+    primitive: { topology: "triangle-list" },
+  });
+
+  // Stage 4 Optics Pipeline now renders to HDR `opticsOutTex` so Stage 5 can apply Temporal Feedback + Film Post-FX!
+  const opticsPipeline = device.createRenderPipeline({
+    label: `${label}@optics-pipeline`,
+    layout: device.createPipelineLayout({
+      bindGroupLayouts: [uniformLayout, readParticleLayout, sceneTexLayout, meshTriLayout],
+    }),
+    vertex: { module: shaderModule, entryPoint: "optics_vert" },
+    fragment: {
+      module: shaderModule,
+      entryPoint: "optics_frag",
+      targets: [{ format: hdrFormat }],
+    },
+    primitive: { topology: "triangle-list" },
+  });
+
+  // Dynamic offscreen textures
+  let sceneTex = null;
+  let sceneMipViews = [];
+  let mipBindGroups = [];
+  let opticsOutTex = null;
+  let feedbackTex = [null, null];
+  let feedbackBindGroups = [null, null];
+  let bloomTex = [];
+  let bloomPrefilterBindGroups = [null, null];
+  let bloomDownBindGroups = [];
+  let bloomUpBindGroups = [];
+  let postFxBindGroups = [null, null];
+  let meshFrontTex = null;
+  let meshBackTex = null;
+  let meshIdTex = null;
+  let meshDepthTex = null;
+  let sceneTexBindGroup = null;
+  let texW = 0;
+  let texH = 0;
+
+  function destroyOffscreenTextures() {
+    if (sceneTex) { sceneTex.destroy(); sceneTex = null; }
+    if (opticsOutTex) { opticsOutTex.destroy(); opticsOutTex = null; }
+    if (feedbackTex[0]) { feedbackTex[0].destroy(); feedbackTex[0] = null; }
+    if (feedbackTex[1]) { feedbackTex[1].destroy(); feedbackTex[1] = null; }
+    for (const bt of bloomTex) {
+      if (bt) bt.destroy();
+    }
+    bloomTex = [];
+    if (meshFrontTex) { meshFrontTex.destroy(); meshFrontTex = null; }
+    if (meshBackTex) { meshBackTex.destroy(); meshBackTex = null; }
+    if (meshIdTex) { meshIdTex.destroy(); meshIdTex = null; }
+    if (meshDepthTex) { meshDepthTex.destroy(); meshDepthTex = null; }
+  }
+
+  function ensureOffscreenTextures(w, h) {
+    if (sceneTex && texW === w && texH === h) return;
+    destroyOffscreenTextures();
+    texW = Math.max(16, w);
+    texH = Math.max(16, h);
+
+    sceneTex = device.createTexture({
+      label: `${label}@hdr-scene`,
+      size: [texW, texH],
+      mipLevelCount: mipLevels,
+      format: hdrFormat,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+    });
+    sceneMipViews = [];
+    for (let m = 0; m < mipLevels; m++) {
+      sceneMipViews.push(sceneTex.createView({ baseMipLevel: m, mipLevelCount: 1 }));
+    }
+    mipBindGroups = [];
+    for (let m = 0; m < mipLevels - 1; m++) {
+      mipBindGroups.push(
+        device.createBindGroup({
+          layout: sharedMipLayout,
+          entries: [
+            { binding: 0, resource: sharedMipSampler },
+            { binding: 1, resource: sceneMipViews[m] },
+          ],
+        })
+      );
+    }
+
+    opticsOutTex = device.createTexture({
+      label: `${label}@optics-hdr-out`,
+      size: [texW, texH],
+      format: hdrFormat,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+    });
+    feedbackTex = [0, 1].map((i) =>
+      device.createTexture({
+        label: `${label}@feedback-${i}`,
+        size: [texW, texH],
+        format: hdrFormat,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      })
+    );
+
+    feedbackBindGroups = [0, 1].map((i) =>
+      device.createBindGroup({
+        layout: sharedPostFxLayout,
+        entries: [
+          { binding: 0, resource: sharedMipSampler },
+          { binding: 1, resource: opticsOutTex.createView() },
+          { binding: 2, resource: feedbackTex[i].createView() },
+          { binding: 3, resource: { buffer: postFxUniformBuffer } },
+        ],
+      })
+    );
+    // 5-Level Half-Res HDR Bloom Pyramid (Game-Engine Downsample + Tent-Filter Upsample)
+    bloomTex = [];
+    let bw = Math.max(8, texW >> 1);
+    let bh = Math.max(8, texH >> 1);
+    for (let k = 0; k < 5; k++) {
+      bloomTex.push(
+        device.createTexture({
+          label: `${label}@bloom-${k}`,
+          size: [bw, bh],
+          format: hdrFormat,
+          usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+        })
+      );
+      bw = Math.max(4, bw >> 1);
+      bh = Math.max(4, bh >> 1);
+    }
+
+    bloomPrefilterBindGroups = [0, 1].map((i) =>
+      device.createBindGroup({
+        layout: sharedPostFxLayout,
+        entries: [
+          { binding: 0, resource: sharedMipSampler },
+          { binding: 1, resource: feedbackTex[(i + 1) % 2].createView() },
+          { binding: 2, resource: sharedDummyTex.createView() },
+          { binding: 3, resource: { buffer: postFxUniformBuffer } },
+        ],
+      })
+    );
+    bloomDownBindGroups = [];
+    for (let k = 0; k < 4; k++) {
+      bloomDownBindGroups.push(
+        device.createBindGroup({
+          layout: sharedPostFxLayout,
+          entries: [
+            { binding: 0, resource: sharedMipSampler },
+            { binding: 1, resource: bloomTex[k].createView() },
+            { binding: 2, resource: sharedDummyTex.createView() },
+            { binding: 3, resource: { buffer: postFxUniformBuffer } },
+          ],
+        })
+      );
+    }
+    bloomUpBindGroups = [];
+    for (let k = 4; k >= 1; k--) {
+      bloomUpBindGroups.push(
+        device.createBindGroup({
+          layout: sharedPostFxLayout,
+          entries: [
+            { binding: 0, resource: sharedMipSampler },
+            { binding: 1, resource: bloomTex[k].createView() },
+            { binding: 2, resource: sharedDummyTex.createView() },
+            { binding: 3, resource: { buffer: postFxUniformBuffer } },
+          ],
+        })
+      );
+    }
+
+    postFxBindGroups = [0, 1].map((i) =>
+      device.createBindGroup({
+        layout: sharedPostFxLayout,
+        entries: [
+          { binding: 0, resource: sharedMipSampler },
+          { binding: 1, resource: feedbackTex[(i + 1) % 2].createView() },
+          { binding: 2, resource: bloomTex[0].createView() },
+          { binding: 3, resource: { buffer: postFxUniformBuffer } },
+        ],
+      })
+    );
+
+    if (hasMesh) {
+      meshFrontTex = device.createTexture({
+        label: `${label}@mesh-front`,
+        size: [texW, texH],
+        format: hdrFormat,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      });
+      meshBackTex = device.createTexture({
+        label: `${label}@mesh-back`,
+        size: [texW, texH],
+        format: hdrFormat,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      });
+      meshIdTex = device.createTexture({
+        label: `${label}@mesh-id`,
+        size: [texW, texH],
+        format: hdrFormat,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      });
+      meshDepthTex = device.createTexture({
+        label: `${label}@mesh-depth`,
+        size: [texW, texH],
+        format: "depth24plus",
+        usage: GPUTextureUsage.RENDER_ATTACHMENT,
+      });
+    }
+
+    sceneTexBindGroup = device.createBindGroup({
+      layout: sceneTexLayout,
+      entries: [
+        { binding: 0, resource: sceneSampler },
+        { binding: 1, resource: sceneTex.createView() },
+        { binding: 2, resource: (meshFrontTex || sharedDummyTex).createView() },
+        { binding: 3, resource: (meshBackTex || sharedDummyTex).createView() },
+        { binding: 4, resource: (meshIdTex || sharedDummyTex).createView() },
+        { binding: 5, resource: radianceVolumeTex.createView() },
+      ],
+    });
+  }
+
+  let startMs = performance.now();
+  let lastMs = startMs;
+  let stepIndex = 0;
+  let disposed = false;
+
+  const sceneHandle = {
+    label,
+    hasMesh,
+    paramsSpec,
+    getParamValues: () => paramsArray,
+    getPostFxValues: () => postFxArray,
+    getMeshName: () => activeMeshName,
+    setParam: (slotIdx, val) => {
+      if (disposed || slotIdx < 0 || slotIdx >= 32) return;
+      paramsArray[slotIdx] = val;
+      device.queue.writeBuffer(paramsUniformBuffer, slotIdx * 4, paramsArray.subarray(slotIdx, slotIdx + 1));
+    },
+    setPostFx: (slotIdx, val) => {
+      if (disposed || slotIdx < 0 || slotIdx >= 11) return;
+      postFxArray[slotIdx] = val;
+      device.queue.writeBuffer(postFxUniformBuffer, 0, postFxArray);
+    },
+    mutateParams: () => {
+      if (disposed) return;
+      for (let i = 0; i < Math.min(paramsSpec.length, 32); i++) {
+        const s = paramsSpec[i];
+        const span = s.max - s.min;
+        const delta = (Math.random() - 0.5) * span * 0.55;
+        let next = Math.min(s.max, Math.max(s.min, paramsArray[i] + delta));
+        if (s.step && s.step >= 1) next = Math.round(next / s.step) * s.step;
+        paramsArray[i] = next;
+      }
+      device.queue.writeBuffer(paramsUniformBuffer, 0, paramsArray);
+    },
+    resetParams: () => {
+      if (disposed) return;
+      for (let i = 0; i < Math.min(paramsSpec.length, 32); i++) {
+        paramsArray[i] = paramsSpec[i].default;
+      }
+      device.queue.writeBuffer(paramsUniformBuffer, 0, paramsArray);
+    },
+    exportPresetJson: (tabId) => {
+      const vals = [];
+      for (let i = 0; i < paramsSpec.length; i++) vals.push(Number(paramsArray[i].toFixed(4)));
+      return JSON.stringify(
+        {
+          tab: tabId,
+          params: vals,
+          postFx: Array.from(postFxArray.subarray(0, 5)).map((v) => Number(v.toFixed(4))),
+          camera: getCameraState(),
+        },
+        null,
+        2
+      );
+    },
+    applyPresetObj: (preset) => {
+      if (!preset || disposed) return;
+      if (Array.isArray(preset.params)) {
+        for (let i = 0; i < Math.min(preset.params.length, paramsSpec.length); i++) {
+          paramsArray[i] = preset.params[i];
+        }
+        device.queue.writeBuffer(paramsUniformBuffer, 0, paramsArray);
+      }
+      if (Array.isArray(preset.postFx)) {
+        for (let i = 0; i < Math.min(preset.postFx.length, 5); i++) {
+          postFxArray[i] = preset.postFx[i];
+        }
+        device.queue.writeBuffer(postFxUniformBuffer, 0, postFxArray);
+      }
+      if (preset.camera) applyCameraState(preset.camera);
+    },
+    resetParticles: () => {
+      needsParticleInit = true;
+    },
+    replaceMeshFromFile: async (file) => {
+      if (disposed || !hasMesh) return null;
+      const asset = await loadMeshFromFile(file, meshScale);
+      uploadMeshAsset(asset);
+      return activeMeshName;
+    },
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      destroyOffscreenTextures();
+      frameUniformBuffer.destroy();
+      paramsUniformBuffer.destroy();
+      postFxUniformBuffer.destroy();
+      volumeAccumBuf.destroy();
+      radianceVolumeTex.destroy();
+      particleBuffers.forEach((b) => b.destroy());
+      if (meshVertexBuf) meshVertexBuf.destroy();
+      if (meshIndexBuf) meshIndexBuf.destroy();
+      if (meshTriBuf) meshTriBuf.destroy();
+      activeSceneHandles.delete(sceneHandle);
+    },
+  };
+  activeSceneHandles.add(sceneHandle);
+
+  return {
+    type: "object",
+    hitRegion: null,
+    opticsHandle: sceneHandle,
+    renderer: (_loopTimes, commandEncoder) => {
+      if (disposed) return;
+      let timeSec, dtSec;
+      if (fixedClockOverride) {
+        timeSec = fixedClockOverride.timeSec;
+        dtSec = fixedClockOverride.dtSec;
+      } else {
+        const now = performance.now();
+        timeSec = (now - startMs) * 0.001;
+        dtSec = Math.min(Math.max((now - lastMs) * 0.001, 0.001), 0.05);
+        lastMs = now;
+      }
+
+      // Advance Catmull-Rom camera spline when autopilot is active
+      tickCameraAutopilot(dtSec);
+
+      const dpr = exportSizeOverride ? 1 : (window.devicePixelRatio || 1);
+      const canvasW = exportSizeOverride
+        ? exportSizeOverride.width
+        : Math.max(16, Math.floor(window.innerWidth * dpr));
+      const canvasH = exportSizeOverride
+        ? exportSizeOverride.height
+        : Math.max(16, Math.floor(window.innerHeight * dpr));
+      ensureOffscreenTextures(canvasW, canvasH);
+
+      const lookAt = newLookatPoint();
+      const lookDistance = vLength(lookAt);
+      const forward = vNormalize(lookAt);
+      const upward = atomViewerUpward.deref();
+      const rightward = vCross(forward, upward);
+      const viewportRatio = canvasH / Math.max(1, canvasW);
+      const viewerScale = atomViewerScale.deref();
+      const viewerPos = atomViewerPosition.deref();
+
+      frameArray[0] = coneBackScale;
+      frameArray[1] = viewportRatio;
+      frameArray[2] = lookDistance;
+      frameArray[3] = viewerScale;
+      frameArray[4] = forward[0];
+      frameArray[5] = forward[1];
+      frameArray[6] = forward[2];
+      frameArray[7] = timeSec;
+      frameArray[8] = upward[0];
+      frameArray[9] = upward[1];
+      frameArray[10] = upward[2];
+      frameArray[11] = dtSec;
+      frameArray[12] = rightward[0];
+      frameArray[13] = rightward[1];
+      frameArray[14] = rightward[2];
+      frameArray[15] = stepIndex;
+      frameArray[16] = viewerPos[0];
+      frameArray[17] = viewerPos[1];
+      frameArray[18] = viewerPos[2];
+      frameArray[19] = dpr;
+      frameArray[20] = canvasW;
+      frameArray[21] = canvasH;
+      frameArray[22] = 0;
+      frameArray[23] = 0;
+
+      device.queue.writeBuffer(frameUniformBuffer, 0, frameArray);
+
+      postFxArray[5] = timeSec;
+      postFxArray[6] = stepIndex;
+      device.queue.writeBuffer(postFxUniformBuffer, 0, postFxArray);
+
+      const workgroups = Math.ceil(particleCount / 64);
+
+      // STAGE 0: GPU Particle Init
+      if (needsParticleInit) {
+        const initPass = commandEncoder.beginComputePass({ label: `${label}@init` });
+        initPass.setPipeline(initPipeline);
+        initPass.setBindGroup(0, uniformBindGroup);
+        initPass.setBindGroup(1, computeParticleBindGroups[0]);
+        initPass.setBindGroup(2, emptyGroup2BindGroup);
+        initPass.setBindGroup(3, meshTriBindGroup);
+        initPass.dispatchWorkgroups(workgroups);
+        initPass.setBindGroup(1, computeParticleBindGroups[1]);
+        initPass.dispatchWorkgroups(workgroups);
+        initPass.end();
+        needsParticleInit = false;
+      }
+
+      const ping = stepIndex % 2;
+
+      // STAGE 1: Compute Particle Sim
+      const computePass = commandEncoder.beginComputePass({ label: `${label}@compute` });
+      computePass.setPipeline(computePipeline);
+      computePass.setBindGroup(0, uniformBindGroup);
+      computePass.setBindGroup(1, computeParticleBindGroups[ping]);
+      computePass.setBindGroup(2, emptyGroup2BindGroup);
+      computePass.setBindGroup(3, meshTriBindGroup);
+      computePass.dispatchWorkgroups(workgroups);
+      computePass.end();
+
+      // STAGE 1B: Splat & Resolve 64^3 3D Radiance Volume (for 360-deg off-screen reflections!)
+      commandEncoder.clearBuffer(volumeAccumBuf);
+      const volPass = commandEncoder.beginComputePass({ label: `${label}@volume-3d` });
+      volPass.setBindGroup(0, volumeBindGroups[ping]);
+      volPass.setPipeline(sharedVolSplatPipeline);
+      volPass.dispatchWorkgroups(workgroups);
+      volPass.setPipeline(sharedVolResolvePipeline);
+      volPass.dispatchWorkgroups(volDim / 4, volDim / 4, volDim / 4);
+      volPass.end();
+
+      // STAGE 2: Optional Dual-Face Mesh G-Buffer
+      if (hasMesh && meshVertexBuf && meshIndexBuf && meshIndexCount > 0) {
+        const backPass = commandEncoder.beginRenderPass({
+          label: `${label}@mesh-back`,
+          colorAttachments: [
+            { view: meshBackTex.createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: "clear", storeOp: "store" },
+          ],
+          depthStencilAttachment: {
+            view: meshDepthTex.createView(),
+            depthClearValue: 0.0,
+            depthLoadOp: "clear",
+            depthStoreOp: "store",
+          },
+        });
+        backPass.setPipeline(sharedMeshBackPipeline);
+        backPass.setBindGroup(0, meshFrameBindGroup);
+        backPass.setVertexBuffer(0, meshVertexBuf);
+        backPass.setIndexBuffer(meshIndexBuf, "uint32");
+        backPass.drawIndexed(meshIndexCount);
+        backPass.end();
+
+        const frontPass = commandEncoder.beginRenderPass({
+          label: `${label}@mesh-front`,
+          colorAttachments: [
+            { view: meshFrontTex.createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: "clear", storeOp: "store" },
+            { view: meshIdTex.createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: "clear", storeOp: "store" },
+          ],
+          depthStencilAttachment: {
+            view: meshDepthTex.createView(),
+            depthClearValue: 1.0,
+            depthLoadOp: "clear",
+            depthStoreOp: "store",
+          },
+        });
+        frontPass.setPipeline(sharedMeshFrontPipeline);
+        frontPass.setBindGroup(0, meshFrameBindGroup);
+        frontPass.setVertexBuffer(0, meshVertexBuf);
+        frontPass.setIndexBuffer(meshIndexBuf, "uint32");
+        frontPass.drawIndexed(meshIndexCount);
+        frontPass.end();
+      }
+
+      // STAGE 3: HDR Particles + 4-Level Mipmap
+      const particlePass = commandEncoder.beginRenderPass({
+        label: `${label}@particles-hdr`,
+        colorAttachments: [
+          { view: sceneMipViews[0], clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: "clear", storeOp: "store" },
+        ],
+      });
+      particlePass.setPipeline(particlePipeline);
+      particlePass.setBindGroup(0, uniformBindGroup);
+      particlePass.setBindGroup(1, readParticleBindGroups[ping]);
+      particlePass.draw(6, particleCount, 0, 0);
+      particlePass.end();
+
+      for (let m = 0; m < mipLevels - 1; m++) {
+        const mipPass = commandEncoder.beginRenderPass({
+          label: `${label}@mip-${m + 1}`,
+          colorAttachments: [
+            { view: sceneMipViews[m + 1], clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: "clear", storeOp: "store" },
+          ],
+        });
+        mipPass.setPipeline(sharedMipPipeline);
+        mipPass.setBindGroup(0, mipBindGroups[m]);
+        mipPass.draw(3, 1, 0, 0);
+        mipPass.end();
+      }
+
+      // STAGE 4: Fullscreen Optics Composite -> opticsOutTex (HDR)
+      const opticsPass = commandEncoder.beginRenderPass({
+        label: `${label}@optics-hdr`,
+        colorAttachments: [
+          { view: opticsOutTex.createView(), clearValue: { r: 0.01, g: 0.015, b: 0.03, a: 1.0 }, loadOp: "clear", storeOp: "store" },
+        ],
+      });
+      opticsPass.setPipeline(opticsPipeline);
+      opticsPass.setBindGroup(0, uniformBindGroup);
+      opticsPass.setBindGroup(1, readParticleBindGroups[ping]);
+      opticsPass.setBindGroup(2, sceneTexBindGroup);
+      opticsPass.setBindGroup(3, meshTriBindGroup);
+      opticsPass.draw(3, 1, 0, 0);
+      opticsPass.end();
+
+      // STAGE 5A: Temporal Feedback Blend -> feedbackTex[(ping+1)%2]
+      const fbPass = commandEncoder.beginRenderPass({
+        label: `${label}@feedback`,
+        colorAttachments: [
+          { view: feedbackTex[(ping + 1) % 2].createView(), clearValue: { r: 0, g: 0, b: 0, a: 1 }, loadOp: "clear", storeOp: "store" },
+        ],
+      });
+      fbPass.setPipeline(sharedFeedbackPipeline);
+      fbPass.setBindGroup(0, feedbackBindGroups[ping]);
+      fbPass.draw(3, 1, 0, 0);
+      fbPass.end();
+
+      // STAGE 5B: AAA Game-Engine 5-Level Physically-Based HDR Bloom Pyramid
+      if (postFxArray[7] > 0.005 && bloomTex.length === 5) {
+        const prePass = commandEncoder.beginRenderPass({
+          label: `${label}@bloom-prefilter`,
+          colorAttachments: [
+            { view: bloomTex[0].createView(), clearValue: { r: 0, g: 0, b: 0, a: 1 }, loadOp: "clear", storeOp: "store" },
+          ],
+        });
+        prePass.setPipeline(sharedBloomPrefilterPipeline);
+        prePass.setBindGroup(0, bloomPrefilterBindGroups[ping]);
+        prePass.draw(3, 1, 0, 0);
+        prePass.end();
+
+        for (let k = 0; k < 4; k++) {
+          const downPass = commandEncoder.beginRenderPass({
+            label: `${label}@bloom-down-${k + 1}`,
+            colorAttachments: [
+              { view: bloomTex[k + 1].createView(), clearValue: { r: 0, g: 0, b: 0, a: 1 }, loadOp: "clear", storeOp: "store" },
+            ],
+          });
+          downPass.setPipeline(sharedBloomDownsamplePipeline);
+          downPass.setBindGroup(0, bloomDownBindGroups[k]);
+          downPass.draw(3, 1, 0, 0);
+          downPass.end();
+        }
+
+        for (let u = 0; u < 4; u++) {
+          const dstIdx = 3 - u;
+          const upPass = commandEncoder.beginRenderPass({
+            label: `${label}@bloom-up-${dstIdx}`,
+            colorAttachments: [
+              { view: bloomTex[dstIdx].createView(), loadOp: "load", storeOp: "store" },
+            ],
+          });
+          upPass.setPipeline(sharedBloomUpsamplePipeline);
+          upPass.setBindGroup(0, bloomUpBindGroups[u]);
+          upPass.draw(3, 1, 0, 0);
+          upPass.end();
+        }
+      }
+
+      // STAGE 5C: Film Post-FX + HDR Bloom Composite -> Swapchain Canvas
+      const targetView = atomBloomEnabled.deref()
+        ? atomCanvasTexture.deref().createView()
+        : context.getCurrentTexture().createView();
+      const depthTexture = atomDepthTexture.deref();
+
+      const postPass = commandEncoder.beginRenderPass({
+        label: `${label}@postfx`,
+        colorAttachments: [
+          { view: targetView, clearValue: { r: 0.01, g: 0.015, b: 0.03, a: 1.0 }, loadOp: "clear", storeOp: "store" },
+        ],
+        depthStencilAttachment: {
+          view: depthTexture.createView(),
+          depthClearValue: 1.0,
+          depthLoadOp: "clear",
+          depthStoreOp: "store",
+          stencilLoadOp: "clear",
+          stencilStoreOp: "store",
+        },
+      });
+      postPass.setPipeline(sharedPostFxPipeline);
+      postPass.setBindGroup(0, postFxBindGroups[ping]);
+      postPass.draw(3, 1, 0, 0);
+      postPass.end();
+
+      atomBufferNeedClear.reset(false);
+      stepIndex += 1;
+    },
+  };
+}
+
+// ============================================================================
+// Auto-Derived HUD: Bottom Nav + Right-Side Params, Post-FX, Presets, Camera Rig & Recording
+// ============================================================================
+let activeDropHandle = null;
+let dropBound = false;
+
+function ensureGlobalMeshDropListener(onMeshUpdated) {
+  if (dropBound) return;
+  dropBound = true;
+  window.addEventListener("dragover", (e) => {
+    if (activeDropHandle && activeDropHandle.hasMesh) e.preventDefault();
+  });
+  window.addEventListener("drop", async (e) => {
+    if (!activeDropHandle || !activeDropHandle.hasMesh) return;
+    e.preventDefault();
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (!file) return;
+    try {
+      const meshLabel = await activeDropHandle.replaceMeshFromFile(file);
+      onMeshUpdated(meshLabel, null);
+    } catch (err) {
+      console.error(err);
+      onMeshUpdated(null, err.message || String(err));
+    }
+  });
+}
+
+if (typeof window !== "undefined") {
+  window.__lagopusStepFrame = stepDeterministicFrame;
+  window.__lagopusSetExportSize = setOfflineExportSize;
+  window.__lagopusWaitGpuIdle = waitGpuIdle;
+  window.__lagopusPauseLoop = () => {
+    const wasRunning = animRunning;
+    stopAnimationLoop();
+    return wasRunning;
+  };
+  window.__lagopusResumeLoop = (wasRunning) => {
+    if (wasRunning) startAnimationLoop();
+  };
+}
+
+export function syncShowcaseHud(tabsList, activeTab, activeRenderObj, onSelect) {
+  const handle = activeRenderObj && activeRenderObj.opticsHandle ? activeRenderObj.opticsHandle : null;
+  activeDropHandle = handle;
+  ensureGlobalMeshDropListener((meshLabel, errMsg) => {
+    if (errMsg) sharedCanvasUI.setStatus(`ERR: ${errMsg}`, "#fca5a5");
+    else if (meshLabel) sharedCanvasUI.setStatus(`LOADED: ${meshLabel}`, "#86efac");
+  });
+  sharedCanvasUI.sync(tabsList, activeTab, activeRenderObj, onSelect);
+}
