@@ -271,6 +271,33 @@ export class LagopusCanvasUI {
       const fx = this.handle.getPostFxValues();
       items.push({
         kind: "slider",
+        label: "BLOOM GLOW",
+        min: 0,
+        max: 2.0,
+        step: 0.05,
+        get: () => fx[7],
+        set: (v) => this.handle.setPostFx(7, v),
+      });
+      items.push({
+        kind: "slider",
+        label: "BLOOM THRESH",
+        min: 0.3,
+        max: 1.4,
+        step: 0.02,
+        get: () => fx[8],
+        set: (v) => this.handle.setPostFx(8, v),
+      });
+      items.push({
+        kind: "slider",
+        label: "ANAMORPHIC",
+        min: 0,
+        max: 1.0,
+        step: 0.04,
+        get: () => fx[10],
+        set: (v) => this.handle.setPostFx(10, v),
+      });
+      items.push({
+        kind: "slider",
         label: "FEEDBACK",
         min: 0,
         max: 0.94,

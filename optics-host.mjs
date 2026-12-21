@@ -176,6 +176,9 @@ let sharedMeshFrontPipeline = null;
 let sharedMeshBackPipeline = null;
 let sharedMeshUniformLayout = null;
 let sharedFeedbackPipeline = null;
+let sharedBloomPrefilterPipeline = null;
+let sharedBloomDownsamplePipeline = null;
+let sharedBloomUpsamplePipeline = null;
 let sharedPostFxPipeline = null;
 let sharedPostFxLayout = null;
 let sharedVolSplatPipeline = null;
@@ -327,6 +330,50 @@ function ensureSharedResources(device, mipShaderCode, meshGbufferShaderCode, pos
     primitive: { topology: "triangle-list" },
   });
 
+  sharedBloomPrefilterPipeline = device.createRenderPipeline({
+    label: "optics@bloom-prefilter",
+    layout: postPipeLayout,
+    vertex: { module: postMod, entryPoint: "post_vert" },
+    fragment: {
+      module: postMod,
+      entryPoint: "bloom_prefilter_frag",
+      targets: [{ format: "rgba16float" }],
+    },
+    primitive: { topology: "triangle-list" },
+  });
+
+  sharedBloomDownsamplePipeline = device.createRenderPipeline({
+    label: "optics@bloom-downsample",
+    layout: postPipeLayout,
+    vertex: { module: postMod, entryPoint: "post_vert" },
+    fragment: {
+      module: postMod,
+      entryPoint: "bloom_downsample_frag",
+      targets: [{ format: "rgba16float" }],
+    },
+    primitive: { topology: "triangle-list" },
+  });
+
+  sharedBloomUpsamplePipeline = device.createRenderPipeline({
+    label: "optics@bloom-upsample",
+    layout: postPipeLayout,
+    vertex: { module: postMod, entryPoint: "post_vert" },
+    fragment: {
+      module: postMod,
+      entryPoint: "bloom_upsample_frag",
+      targets: [
+        {
+          format: "rgba16float",
+          blend: {
+            color: { srcFactor: "one", dstFactor: "one", operation: "add" },
+            alpha: { srcFactor: "one", dstFactor: "one", operation: "add" },
+          },
+        },
+      ],
+    },
+    primitive: { topology: "triangle-list" },
+  });
+
   sharedPostFxPipeline = device.createRenderPipeline({
     label: "optics@postfx-pipeline",
     layout: postPipeLayout,
@@ -435,13 +482,18 @@ export function createOpticalSceneV2(options) {
   });
   device.queue.writeBuffer(paramsUniformBuffer, 0, paramsArray);
 
-  // PostFxUniforms (8 floats = 32 bytes: feedback, grain, lens_ca, vignette, palette_mode, time, frame_index, pad)
-  const postFxArray = new Float32Array([0.0, 0.008, 0.06, 0.18, 0.0, 0.0, 0.0, 0.0]);
+  // PostFxUniforms (12 floats = 48 bytes:
+  // feedback, grain, lens_ca, vignette, palette_mode, time, frame_index,
+  // bloom_intensity, bloom_threshold, bloom_radius, bloom_anamorphic, pad)
+  const postFxArray = new Float32Array([0.0, 0.008, 0.06, 0.18, 0.0, 0.0, 0.0, 0.85, 0.72, 1.20, 0.32, 0.0]);
   const urlFx = readUrlFloatList("fx");
   if (urlFx) {
     for (let i = 0; i < Math.min(urlFx.length, 5); i++) {
       postFxArray[i] = urlFx[i];
     }
+    if (urlFx[5] !== undefined) postFxArray[7] = urlFx[5];
+    if (urlFx[6] !== undefined) postFxArray[8] = urlFx[6];
+    if (urlFx[7] !== undefined) postFxArray[10] = urlFx[7];
   }
   const postFxUniformBuffer = device.createBuffer({
     label: `${label}@postfx-uniform`,
@@ -710,6 +762,10 @@ export function createOpticalSceneV2(options) {
   let opticsOutTex = null;
   let feedbackTex = [null, null];
   let feedbackBindGroups = [null, null];
+  let bloomTex = [];
+  let bloomPrefilterBindGroups = [null, null];
+  let bloomDownBindGroups = [];
+  let bloomUpBindGroups = [];
   let postFxBindGroups = [null, null];
   let meshFrontTex = null;
   let meshBackTex = null;
@@ -724,6 +780,10 @@ export function createOpticalSceneV2(options) {
     if (opticsOutTex) { opticsOutTex.destroy(); opticsOutTex = null; }
     if (feedbackTex[0]) { feedbackTex[0].destroy(); feedbackTex[0] = null; }
     if (feedbackTex[1]) { feedbackTex[1].destroy(); feedbackTex[1] = null; }
+    for (const bt of bloomTex) {
+      if (bt) bt.destroy();
+    }
+    bloomTex = [];
     if (meshFrontTex) { meshFrontTex.destroy(); meshFrontTex = null; }
     if (meshBackTex) { meshBackTex.destroy(); meshBackTex = null; }
     if (meshIdTex) { meshIdTex.destroy(); meshIdTex = null; }
@@ -786,13 +846,70 @@ export function createOpticalSceneV2(options) {
         ],
       })
     );
-    postFxBindGroups = [0, 1].map((i) =>
+    // 5-Level Half-Res HDR Bloom Pyramid (Game-Engine Downsample + Tent-Filter Upsample)
+    bloomTex = [];
+    let bw = Math.max(8, texW >> 1);
+    let bh = Math.max(8, texH >> 1);
+    for (let k = 0; k < 5; k++) {
+      bloomTex.push(
+        device.createTexture({
+          label: `${label}@bloom-${k}`,
+          size: [bw, bh],
+          format: hdrFormat,
+          usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+        })
+      );
+      bw = Math.max(4, bw >> 1);
+      bh = Math.max(4, bh >> 1);
+    }
+
+    bloomPrefilterBindGroups = [0, 1].map((i) =>
       device.createBindGroup({
         layout: sharedPostFxLayout,
         entries: [
           { binding: 0, resource: sharedMipSampler },
           { binding: 1, resource: feedbackTex[(i + 1) % 2].createView() },
           { binding: 2, resource: sharedDummyTex.createView() },
+          { binding: 3, resource: { buffer: postFxUniformBuffer } },
+        ],
+      })
+    );
+    bloomDownBindGroups = [];
+    for (let k = 0; k < 4; k++) {
+      bloomDownBindGroups.push(
+        device.createBindGroup({
+          layout: sharedPostFxLayout,
+          entries: [
+            { binding: 0, resource: sharedMipSampler },
+            { binding: 1, resource: bloomTex[k].createView() },
+            { binding: 2, resource: sharedDummyTex.createView() },
+            { binding: 3, resource: { buffer: postFxUniformBuffer } },
+          ],
+        })
+      );
+    }
+    bloomUpBindGroups = [];
+    for (let k = 4; k >= 1; k--) {
+      bloomUpBindGroups.push(
+        device.createBindGroup({
+          layout: sharedPostFxLayout,
+          entries: [
+            { binding: 0, resource: sharedMipSampler },
+            { binding: 1, resource: bloomTex[k].createView() },
+            { binding: 2, resource: sharedDummyTex.createView() },
+            { binding: 3, resource: { buffer: postFxUniformBuffer } },
+          ],
+        })
+      );
+    }
+
+    postFxBindGroups = [0, 1].map((i) =>
+      device.createBindGroup({
+        layout: sharedPostFxLayout,
+        entries: [
+          { binding: 0, resource: sharedMipSampler },
+          { binding: 1, resource: feedbackTex[(i + 1) % 2].createView() },
+          { binding: 2, resource: bloomTex[0].createView() },
           { binding: 3, resource: { buffer: postFxUniformBuffer } },
         ],
       })
@@ -856,7 +973,7 @@ export function createOpticalSceneV2(options) {
       device.queue.writeBuffer(paramsUniformBuffer, slotIdx * 4, paramsArray.subarray(slotIdx, slotIdx + 1));
     },
     setPostFx: (slotIdx, val) => {
-      if (disposed || slotIdx < 0 || slotIdx >= 5) return;
+      if (disposed || slotIdx < 0 || slotIdx >= 11) return;
       postFxArray[slotIdx] = val;
       device.queue.writeBuffer(postFxUniformBuffer, 0, postFxArray);
     },
@@ -1139,7 +1256,48 @@ export function createOpticalSceneV2(options) {
       fbPass.draw(3, 1, 0, 0);
       fbPass.end();
 
-      // STAGE 5B: Film Post-FX (Lens CA, Cosine Palette, Vignette, Grain) -> Swapchain Canvas
+      // STAGE 5B: AAA Game-Engine 5-Level Physically-Based HDR Bloom Pyramid
+      if (postFxArray[7] > 0.005 && bloomTex.length === 5) {
+        const prePass = commandEncoder.beginRenderPass({
+          label: `${label}@bloom-prefilter`,
+          colorAttachments: [
+            { view: bloomTex[0].createView(), clearValue: { r: 0, g: 0, b: 0, a: 1 }, loadOp: "clear", storeOp: "store" },
+          ],
+        });
+        prePass.setPipeline(sharedBloomPrefilterPipeline);
+        prePass.setBindGroup(0, bloomPrefilterBindGroups[ping]);
+        prePass.draw(3, 1, 0, 0);
+        prePass.end();
+
+        for (let k = 0; k < 4; k++) {
+          const downPass = commandEncoder.beginRenderPass({
+            label: `${label}@bloom-down-${k + 1}`,
+            colorAttachments: [
+              { view: bloomTex[k + 1].createView(), clearValue: { r: 0, g: 0, b: 0, a: 1 }, loadOp: "clear", storeOp: "store" },
+            ],
+          });
+          downPass.setPipeline(sharedBloomDownsamplePipeline);
+          downPass.setBindGroup(0, bloomDownBindGroups[k]);
+          downPass.draw(3, 1, 0, 0);
+          downPass.end();
+        }
+
+        for (let u = 0; u < 4; u++) {
+          const dstIdx = 3 - u;
+          const upPass = commandEncoder.beginRenderPass({
+            label: `${label}@bloom-up-${dstIdx}`,
+            colorAttachments: [
+              { view: bloomTex[dstIdx].createView(), loadOp: "load", storeOp: "store" },
+            ],
+          });
+          upPass.setPipeline(sharedBloomUpsamplePipeline);
+          upPass.setBindGroup(0, bloomUpBindGroups[u]);
+          upPass.draw(3, 1, 0, 0);
+          upPass.end();
+        }
+      }
+
+      // STAGE 5C: Film Post-FX + HDR Bloom Composite -> Swapchain Canvas
       const targetView = atomBloomEnabled.deref()
         ? atomCanvasTexture.deref().createView()
         : context.getCurrentTexture().createView();

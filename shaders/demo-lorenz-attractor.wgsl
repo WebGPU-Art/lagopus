@@ -278,6 +278,8 @@ fn optics_frag(in: FullscreenOut) -> @location(0) vec4f {
   let c_lum = dot(compressed, vec3f(0.2126, 0.7152, 0.0722));
   let vivid = max(vec3f(0.0), mix(vec3f(c_lum), compressed, 1.24));
 
-  let col = aces_tonemap(bg + vivid * 1.08);
-  return vec4f(col, 1.0);
+  let base_tm = aces_tonemap(bg + vivid * 1.08);
+  // Preserve incandescent ribbon core energy (> 1.0 HDR) for Stage 5B game-engine bloom halo!
+  let hdr_core = max(raw - vec3f(1.15), vec3f(0.0)) * 0.42;
+  return vec4f(base_tm + hdr_core, 1.0);
 }

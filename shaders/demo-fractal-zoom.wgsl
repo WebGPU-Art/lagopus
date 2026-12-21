@@ -367,6 +367,9 @@ fn shade_sculptural_fractal(
   col += warm_coral * (sss * 0.26);
   col += key_col * ((spec_broad + spec_sharp) * shadow * (0.45 + 0.55 * ao));
   col += mix(fill_col, ridge_ivory, 0.6) * (fresnel * ao * 0.34);
+  // True HDR specular glint headroom (> 1.0) so game-engine bloom ignites strictly on razor-sharp bright tips!
+  let glint = pow(max(dot(n, h_key), 0.0), 110.0) * shadow * (0.35 + 0.65 * ridge_bright);
+  col += vec3f(1.35, 1.18, 0.92) * (glint * 2.4);
   return col;
 }
 
@@ -529,6 +532,8 @@ fn optics_frag(in: FullscreenOut) -> @location(0) vec4f {
     col += hsl_to_rgb(fract(0.56 + color_shift), 0.78, 0.52) * rim_glow + stars;
   }
 
-  // Clean high-clarity tone mapping (preserves crisp micro-contrast without muddying midtones)
-  return vec4f(aces_tonemap(col * 1.18), 1.0);
+  // Preserve > 1.0 HDR specular/emissive hotspots for Stage 5B game-engine bloom pyramid!
+  let base_tm = aces_tonemap(col * 1.16);
+  let hdr_excess = max(col - vec3f(1.35), vec3f(0.0)) * 0.65;
+  return vec4f(base_tm + hdr_excess, 1.0);
 }
