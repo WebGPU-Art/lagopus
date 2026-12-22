@@ -48,7 +48,7 @@ jobs:
           calcit --check-only --all-defs --format json
           calcit fix --workflow strict --verify
           calcit test --require-match --summary-only
-          calcit --check-only --ns lagopus.alias --ns lagopus.app --ns lagopus.browser --ns lagopus.comp.button --ns lagopus.comp.container --ns lagopus.comp.cube --ns lagopus.comp.curves --ns lagopus.comp.image --ns lagopus.comp.optics-demos --ns lagopus.comp.plate --ns lagopus.comp.sphere --ns lagopus.comp.spots --ns lagopus.comp.stitch --ns lagopus.config --ns lagopus.core.events --ns lagopus.core.gpu --ns lagopus.core.perspective --ns lagopus.core.state --ns lagopus.core.widgets --ns lagopus.cursor --ns lagopus.dsl --ns lagopus.gpu --ns lagopus.main --ns lagopus.math --ns lagopus.optics --ns lagopus.runtime --ns lagopus.util --summary-only --format json
+          calcit --check-only --ns lagopus.alias --ns lagopus.app --ns lagopus.browser --ns lagopus.comp.button --ns lagopus.comp.container --ns lagopus.comp.cube --ns lagopus.comp.curves --ns lagopus.comp.optics-demos --ns lagopus.comp.plate --ns lagopus.comp.sphere --ns lagopus.comp.spots --ns lagopus.comp.stitch --ns lagopus.config --ns lagopus.core.events --ns lagopus.core.gpu --ns lagopus.core.perspective --ns lagopus.core.state --ns lagopus.core.widgets --ns lagopus.cursor --ns lagopus.dsl --ns lagopus.gpu --ns lagopus.main --ns lagopus.math --ns lagopus.optics --ns lagopus.runtime --ns lagopus.util --summary-only --format json
       - name: Select frontend CDN path
         id: asset-path
         env:
@@ -86,6 +86,8 @@ jobs:
         run: node --test tests/mesh-loader.test.mjs
       - name: Test WebM muxer
         run: node --test tests/webm-muxer.test.mjs
+      - name: Test generative ambient audio synthesizer
+        run: node --test tests/audio-synth.test.mjs
       - name: Upload and verify frontend
         if: steps.production.outputs.current == 'true'
         timeout-minutes: 10

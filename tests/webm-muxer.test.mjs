@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MiniWebmMuxer } from "../webm-muxer.mjs";
+import { MiniWebmMuxer, buildOpusHead } from "../webm-muxer.mjs";
 
 test("MiniWebmMuxer generates valid EBML WebM header and VP9 clusters", () => {
   const muxer = new MiniWebmMuxer({ width: 1280, height: 720, fps: 60, codecId: "V_VP9" });
@@ -20,4 +20,23 @@ test("MiniWebmMuxer generates valid EBML WebM header and VP9 clusters", () => {
   const ascii = new TextDecoder("latin1").decode(bytes);
   assert.ok(ascii.includes("webm"), "contains webm DocType");
   assert.ok(ascii.includes("V_VP9"), "contains V_VP9 CodecID");
+  assert.ok(!ascii.includes("A_OPUS"), "omits audio track when video-only");
+});
+
+test("MiniWebmMuxer interleaves V_VP9 video and A_OPUS audio tracks with RFC 7845 OpusHead", () => {
+  const head = buildOpusHead(2, 48000, 312);
+  assert.equal(head.byteLength, 19);
+  assert.equal(new TextDecoder("latin1").decode(head.subarray(0, 8)), "OpusHead");
+
+  const muxer = new MiniWebmMuxer({ width: 3840, height: 2160, fps: 60 });
+  muxer.addAudioChunk(new Uint8Array([0xf8, 0xff, 0xfe]), 0);
+  muxer.addVideoChunk(new Uint8Array([0x82, 0x49, 0x83, 0x42]), 0, true);
+  muxer.addVideoChunk(new Uint8Array([0x86, 0x01, 0x02]), 16667, false);
+  muxer.addAudioChunk(new Uint8Array([0xf8, 0x11, 0x22]), 20000);
+
+  const bytes = muxer.finalize();
+  const ascii = new TextDecoder("latin1").decode(bytes);
+  assert.ok(ascii.includes("V_VP9"), "contains V_VP9 video track");
+  assert.ok(ascii.includes("A_OPUS"), "contains A_OPUS audio track");
+  assert.ok(ascii.includes("OpusHead"), "embeds OpusHead CodecPrivate");
 });

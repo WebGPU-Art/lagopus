@@ -1005,67 +1005,9 @@
             js-ffi.contract :as contract
     'lagopus.comp.container $ %{} 'FileEntry
       :defs $ {}
-        'city-wgsl $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ def city-wgsl (inline-shader |city)
-          :examples $ []
-          :schema $ quote String
-        'color-default $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ def color-default ([] 1 0 0 1)
-          :examples $ []
-          :schema $ quote $ List Number
-        'comp-bubbles-demo $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn comp-bubbles-demo ()
-            let
-                area 2000
-              comp-bubbles $ {} $ :bubbles
-                lagopus.alias/opt $ -> (range 600)
-                  map $ fn (idx)
-                    [] (rand-shift 0 area) (rand-shift 0 area) (rand-shift 0 area)
-                      + 6 $ rand 120
-          :examples $ []
-          :schema $ quote $ Fn (-> JsObject) (:features :io :state)
-        'comp-city $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn comp-city ()
-            object $ {}
-              :shader $ lagopus.alias/opt city-wgsl
-              :topology $ lagopus.alias/opt $ do :line-strip :triangle-list
-              :attrs-list $ lagopus.alias/opt $ [] (lagopus.alias/AttrShorthand :float32x2 :position) (lagopus.alias/AttrShorthand :float32 :normal-idx) (lagopus.alias/AttrShorthand :float32 :idx)
-              :data $ lagopus.alias/opt $ let
-                  size 40
-                  d 160
-                ->
-                  range
-                    inc $ negate size
-                    , size
-                  map $ fn (x)
-                    ->
-                      range
-                        inc $ negate size
-                        , size
-                      map $ fn (y)
-                        let
-                            x0 $ &* d x
-                            y0 $ &* d y
-                            p0 $ [] x0 y0
-                          []
-                            [] (lagopus.alias/VertexRow :v3 p0 0 0) (lagopus.alias/VertexRow :v3 p0 0 1) (lagopus.alias/VertexRow :v3 p0 0 2)
-                            [] (lagopus.alias/VertexRow :v3 p0 0 0) (lagopus.alias/VertexRow :v3 p0 0 2) (lagopus.alias/VertexRow :v3 p0 0 3)
-                            [] (lagopus.alias/VertexRow :v3 p0 1 0) (lagopus.alias/VertexRow :v3 p0 1 1) (lagopus.alias/VertexRow :v3 p0 1 5)
-                            [] (lagopus.alias/VertexRow :v3 p0 1 0) (lagopus.alias/VertexRow :v3 p0 1 5) (lagopus.alias/VertexRow :v3 p0 1 4)
-                            [] (lagopus.alias/VertexRow :v3 p0 2 1) (lagopus.alias/VertexRow :v3 p0 2 2) (lagopus.alias/VertexRow :v3 p0 2 6)
-                            [] (lagopus.alias/VertexRow :v3 p0 2 1) (lagopus.alias/VertexRow :v3 p0 2 6) (lagopus.alias/VertexRow :v3 p0 2 5)
-                            [] (lagopus.alias/VertexRow :v3 p0 3 2) (lagopus.alias/VertexRow :v3 p0 3 3) (lagopus.alias/VertexRow :v3 p0 3 6)
-                            [] (lagopus.alias/VertexRow :v3 p0 3 3) (lagopus.alias/VertexRow :v3 p0 3 7) (lagopus.alias/VertexRow :v3 p0 3 6)
-                            [] (lagopus.alias/VertexRow :v3 p0 4 0) (lagopus.alias/VertexRow :v3 p0 4 3) (lagopus.alias/VertexRow :v3 p0 4 4)
-                            [] (lagopus.alias/VertexRow :v3 p0 4 3) (lagopus.alias/VertexRow :v3 p0 4 4) (lagopus.alias/VertexRow :v3 p0 4 7)
-                            [] (lagopus.alias/VertexRow :v3 p0 5 4) (lagopus.alias/VertexRow :v3 p0 5 5) (lagopus.alias/VertexRow :v3 p0 5 6)
-                            [] (lagopus.alias/VertexRow :v3 p0 5 4) (lagopus.alias/VertexRow :v3 p0 5 6) (lagopus.alias/VertexRow :v3 p0 5 7)
-          :examples $ []
-          :schema $ quote $ Fn (-> JsObject) (:features :io :state) (:open :decode)
         'comp-container $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn comp-container (store textures-dict)
+          :code $ quote $ defn comp-container (store)
             let
-                cursor $ []
                 empty-states $ assert-type ({}) (Map Tag lagopus.cursor/StateValue)
                 states $ match (get store :states)
                   (:some value)
@@ -1085,40 +1027,10 @@
                 (:none)
                   group ({})
                     match tab
-                      :axis $ comp-axis $ Some
-                        {}
-                          :n $ lagopus.alias/opt 20
-                          :unit $ lagopus.alias/opt 20
-                      :mountains $ lagopus.alias/memo-object comp-mountains
-                      :city $ lagopus.alias/memo-object comp-city
-                      :bends $ group $ {}
-                      :cube $ comp-cube $ {}
-                        :position $ lagopus.alias/opt $ v3 40 0 0
-                        :radius $ lagopus.alias/opt 40
-                      :ribbon $ comp-ribbon
-                      :necklace $ comp-necklace
-                      :sphere $ comp-sphere $ {}
-                        :iteration $ lagopus.alias/opt 4
-                        :radius $ lagopus.alias/opt 160
-                        :color $ lagopus.alias/opt $ [] 0.6 0.9 0.7
-                      :plate $ comp-plate $ {}
-                        :iteration $ lagopus.comp.plate/plate-opt 20
-                        :radius $ lagopus.comp.plate/plate-opt 160
-                        :color $ lagopus.comp.plate/plate-opt $ [] 0.04 0.8 0.6
-                        :transformer $ lagopus.comp.plate/plate-opt $ fn (i)
-                          fn-type $ Fn quaternion.vector/V3 $ -> quaternion.vector/V3
-                          v+ i $ v3 0 0 -10
-                        :chromatism $ lagopus.comp.plate/plate-opt 0.14
                       :control $ comp-control-demo $ >> states :control
-                      :stitch $ comp-stitch-demo
-                      :bubbles $ comp-bubbles-demo
-                      :triangles $ comp-triangles-demo
-                      :image $ comp-image-demo textures-dict
-                      :kaleidoscope $ comp-kaleidoscope textures-dict
                       _ $ group $ {}
-                    lagopus.alias/memo-object comp-tabs
           :examples $ []
-          :schema $ quote $ Fn (Map Tag lagopus.cursor/StateValue) (Map Tag lagopus.gpu/Texture) (-> JsObject) (:features :io :js-ffi :state) (:open :decode)
+          :schema $ quote $ Fn (Map Tag lagopus.cursor/StateValue) (-> JsObject) (:features :io :js-ffi :state) (:open :decode)
         'comp-control-demo $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn comp-control-demo (states)
             let
@@ -1169,168 +1081,14 @@
                     println |CLICKED
           :examples $ []
           :schema $ quote $ Fn (Map Tag lagopus.cursor/StateValue) (-> JsObject) (:features :io :state) (:open :decode)
-        'comp-mountains $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn comp-mountains ()
-            object $ {}
-              :shader $ lagopus.alias/opt mountains-wgsl
-              :topology $ lagopus.alias/opt $ do :line-strip :triangle-list
-              :attrs-list $ lagopus.alias/opt $ []
-                {}
-                  :field $ lagopus.alias/opt :position
-                  :format $ lagopus.alias/opt |float32x2
-              :data $ lagopus.alias/opt $ let
-                  size 80
-                  d 32
-                ->
-                  range
-                    inc $ negate size
-                    , size
-                  map $ fn (x)
-                    ->
-                      range
-                        inc $ negate size
-                        , size
-                      map $ fn (y)
-                        let
-                            x0 $ &* d x
-                            x1 $ &+ x0 d
-                            y0 $ &* d y
-                            y1 $ &+ y0 d
-                          []
-                            []
-                              lagopus.alias/VertexRow :v1 $ [] x0 y0
-                              lagopus.alias/VertexRow :v1 $ [] x1 y0
-                              lagopus.alias/VertexRow :v1 $ [] x1 y1
-                            []
-                              lagopus.alias/VertexRow :v1 $ [] x0 y0
-                              lagopus.alias/VertexRow :v1 $ [] x1 y1
-                              lagopus.alias/VertexRow :v1 $ [] x0 y1
-          :examples $ []
-          :schema $ quote $ Fn (-> JsObject) (:features :io :state) (:open :decode)
-        'comp-necklace $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn comp-necklace ()
-            comp-spots $ {}
-              :radius $ lagopus.alias/opt 6
-              :vertex-count $ lagopus.alias/opt 8
-              :shift $ lagopus.alias/opt 12
-              :points $ lagopus.alias/opt $ -> (range 80)
-                map $ fn (idx)
-                  let
-                      r $ * idx 4
-                    [] r
-                      * r $ cos $ * 0.1129 idx
-                      * r $ sin $ * 0.123 idx
-          :examples $ []
-          :schema $ quote $ Fn (-> JsObject) (:features :io :state)
-        'comp-ribbon $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn comp-ribbon ()
-            comp-curves $ {} $ :curves
-              lagopus.alias/opt $ [] $ -> (range 400)
-                map $ fn (idx)
-                  let
-                      angle $ * 0.1 idx
-                      r 40
-                    {}
-                      :position $ lagopus.alias/opt $ v3
-                        * r $ cos angle
-                        * 0.6 idx
-                        * r $ sin angle
-                      :width $ lagopus.alias/opt 2
-          :examples $ []
-          :schema $ quote $ Fn (-> JsObject) (:features :io :state)
-        'comp-stitch-demo $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn comp-stitch-demo ()
-            group ({})
-              comp-stitch $ {} $ :chars
-                lagopus.alias/opt $ [] 0xf2dfea34 0xc3c4a59d 0x88737645
-          :examples $ []
-          :schema $ quote $ Fn (-> JsObject) (:features :io :state)
-        'comp-tabs $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn comp-tabs ()
-            let
-                optics-buttons $ map-indexed optical-demos $ fn (idx spec)
-                  fn-type $ Fn Number OpticalDemoSpec (-> JsObject) (:features :js-ffi)
-                  let
-                      color $ if (:has-mesh? spec) ([] 0.96 0.45 0.72 1) ([] 0.22 0.85 0.96 1)
-                    tab-button
-                      v3 (* idx 48) 300 0
-                      , color $ :id spec
-              group ({})
-                lagopus.alias/group-list ({}) optics-buttons
-                tab-button (v3 0 260 0) ([] 0.5 0.5 0.9 1) :axis
-                tab-button (v3 40 260 0) ([] 0.9 0.4 0.5 1) :mountains
-                tab-button (v3 80 260 0) ([] 0.8 0.9 0.2 1) :city
-                tab-button (v3 120 260 0) ([] 0.3 0.9 0.2 1) :cube
-                tab-button (v3 160 260 0) ([] 0.8 0.0 0.9 1) :ribbon
-                tab-button (v3 200 260 0) ([] 0.2 0.9 0.6 1) :necklace
-                tab-button (v3 240 260 0) ([] 0.2 0.9 0.6 1) :sphere
-                tab-button (v3 280 260 0) ([] 0.9 0.4 0.6 1) :plate
-                tab-button (v3 20 220 0) ([] 0.7 0.8 0.9 1) :control
-                tab-button (v3 60 220 0) ([] 0.9 0.7 0.6 1) :stitch
-                tab-button (v3 100 220 0) ([] 0.9 0.3 0.8 1) :bubbles
-                tab-button (v3 140 220 0) ([] 0.1 0.6 0.8 1) :triangles
-                tab-button (v3 180 220 0) ([] 0.9 0.2 0.99 1) :image
-                tab-button (v3 220 220 0) ([] 0.9 0.8 0.99 1) :kaleidoscope
-          :examples $ []
-          :schema $ quote $ Fn (-> JsObject) (:features :io :state)
-        'comp-triangles-demo $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn comp-triangles-demo ()
-            let
-                width 2
-              group ({})
-                comp-polylines-marked $ {} $ :writer
-                  lagopus.comp.curves/marked-polyline-opt $ fn (write!)
-                    fn-type $ Fn
-                      Fn lagopus.comp.curves/MarkedPolylineChunk $ -> Unit
-                      -> Unit
-                    write! $ []
-                      lagopus.comp.curves/marked-chunk $ lagopus.comp.curves/AxisStrokePoint :vertex (v3 0 0 0) width 0
-                      lagopus.comp.curves/marked-chunk $ lagopus.comp.curves/AxisStrokePoint :vertex (v3 100 100 0) width 0
-                      lagopus.comp.curves/marked-chunk break-mark
-                      lagopus.comp.curves/marked-chunk $ lagopus.comp.curves/AxisStrokePoint :vertex (v3 0 0 10) width 2
-                      lagopus.comp.curves/marked-chunk $ lagopus.comp.curves/AxisStrokePoint :vertex (v3 200 0 10) width 2
-                      lagopus.comp.curves/marked-chunk $ lagopus.comp.curves/AxisStrokePoint :vertex (v3 200 20 0) width 2
-                      lagopus.comp.curves/marked-chunk $ lagopus.comp.curves/AxisStrokePoint :vertex (v3 100 40 0) width 2
-                      lagopus.comp.curves/marked-chunk $ lagopus.comp.curves/AxisStrokePoint :vertex (v3 100 20 200) width 2
-                      lagopus.comp.curves/marked-chunk break-mark
-          :examples $ []
-          :schema $ quote $ Fn (-> JsObject) (:features :io :state)
-        'mountains-wgsl $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ def mountains-wgsl (inline-shader |mountains)
-          :examples $ []
-          :schema $ quote String
-        'tab-button $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn tab-button (position color tab)
-            comp-button
-              {}
-                :position $ lagopus.alias/opt position
-                :color $ lagopus.alias/opt color
-                :size $ lagopus.alias/opt 20
-              fn (_e d!)
-                fn-type $ Fn JsObject
-                  Fn lagopus.main/DemoOp $ -> Unit
-                  -> Unit
-                d! $ lagopus.main/DemoOp :tab tab
-          :examples $ []
-          :schema $ quote $ Fn quaternion.vector/V3 (List Number) Tag (-> JsObject) (:features :js-ffi :state)
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns lagopus.comp.container
           :require
-            lagopus.alias :refer $ group object present-option
-            lagopus.comp.button :refer $ comp-button comp-slider comp-drag-point comp-flat-button
-            lagopus.comp.curves :refer $ comp-curves comp-axis comp-polylines comp-polylines-marked break-mark
-            lagopus.comp.spots :refer $ comp-spots comp-bubbles
-            quaternion.vector :refer $ v+ v3
-            lagopus.comp.cube :refer $ comp-cube
-            lagopus.comp.sphere :refer $ comp-sphere
-            lagopus.comp.plate :refer $ comp-plate
+            lagopus.alias :refer $ group present-option
+            lagopus.comp.button :refer $ comp-slider comp-drag-point comp-flat-button
+            quaternion.vector :refer $ v3
             lagopus.cursor :refer $ >>
-            lagopus.comp.stitch :refer $ comp-stitch
-            lagopus.config :refer $ inline-shader
-            lagopus.comp.image :refer $ comp-image-demo comp-kaleidoscope
-            lagopus.browser :refer $ rand rand-shift
-            lagopus.comp.optics-demos :refer $ optical-demos get-or-create-optical-scene!
-            lagopus.optics :refer $ OpticalDemoSpec
+            lagopus.comp.optics-demos :refer $ get-or-create-optical-scene!
     'lagopus.comp.cube $ %{} 'FileEntry
       :defs $ {}
         'comp-cube $ %{} 'CodeEntry (:doc |)
@@ -2093,77 +1851,6 @@
             lagopus.alias :refer $ object group object-writer-with present-option
             quaternion.vector :refer $ &v+ v-cross v-scale v-dot &v- v3
             lagopus.comp.stitch :refer $ comp-stitch
-    'lagopus.comp.image $ %{} 'FileEntry
-      :defs $ {}
-        'comp-image-demo $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn comp-image-demo (textures-dict)
-            object $ {}
-              :label $ lagopus.alias/opt :image
-              :shader $ lagopus.alias/opt wgsl-image
-              :topology $ lagopus.alias/opt $ do :line-strip :triangle-list
-              :attrs-list $ lagopus.alias/opt $ []
-                {}
-                  :field $ lagopus.alias/opt :position
-                  :format $ lagopus.alias/opt |float32x3
-                {}
-                  :field $ lagopus.alias/opt :uv
-                  :format $ lagopus.alias/opt |float32x2
-              :data $ lagopus.alias/opt $ []
-                []
-                  lagopus.alias/VertexRow :v2 ([] 0 0 0) ([] 0 0)
-                  lagopus.alias/VertexRow :v2 ([] 100 0 0) ([] 1 0)
-                  lagopus.alias/VertexRow :v2 ([] 100 100 0) ([] 1 1)
-                []
-                  lagopus.alias/VertexRow :v2 ([] 100 100 0) ([] 1 1)
-                  lagopus.alias/VertexRow :v2 ([] 0 100 0) ([] 0 1)
-                  lagopus.alias/VertexRow :v2 ([] 0 0 0) ([] 0 0)
-              :textures $ lagopus.alias/opt $ []
-                .unwrap $ get textures-dict :tiye
-          :examples $ []
-          :schema $ quote $ Fn (Map Tag lagopus.gpu/Texture) (-> JsObject) (:features :io :state) (:open :decode)
-        'comp-kaleidoscope $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn comp-kaleidoscope (textures-dict)
-            object $ {}
-              :label $ lagopus.alias/opt :image
-              :shader $ lagopus.alias/opt wgsl-kaleidoscope
-              :topology $ lagopus.alias/opt $ do :line-strip :triangle-list
-              :attrs-list $ lagopus.alias/opt $ []
-                {}
-                  :field $ lagopus.alias/opt :position
-                  :format $ lagopus.alias/opt |float32x3
-                {}
-                  :field $ lagopus.alias/opt :uv
-                  :format $ lagopus.alias/opt |float32x2
-              :data $ lagopus.alias/opt $ []
-                []
-                  lagopus.alias/VertexRow :v2 ([] 0 0 0) ([] 0 0)
-                  lagopus.alias/VertexRow :v2 ([] 100 0 0) ([] 1 0)
-                  lagopus.alias/VertexRow :v2 ([] 100 100 0) ([] 1 1)
-                []
-                  lagopus.alias/VertexRow :v2 ([] 100 100 0) ([] 1 1)
-                  lagopus.alias/VertexRow :v2 ([] 0 100 0) ([] 0 1)
-                  lagopus.alias/VertexRow :v2 ([] 0 0 0) ([] 0 0)
-              :textures $ lagopus.alias/opt $ []
-                .unwrap $ get textures-dict :tiye
-          :examples $ []
-          :schema $ quote $ Fn (Map Tag lagopus.gpu/Texture) (-> JsObject) (:features :io :state) (:open :decode)
-        'wgsl-image $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ def wgsl-image (inline-shader |image)
-          :examples $ []
-          :schema $ quote String
-        'wgsl-kaleidoscope $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ def wgsl-kaleidoscope (inline-shader |kaleidoscope)
-          :examples $ []
-          :schema $ quote String
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.comp.image
-          :require
-            lagopus.alias :refer $ group object
-            lagopus.comp.button :refer $ comp-button comp-slider comp-drag-point
-            quaternion.vector :refer $ v+ v3
-            lagopus.cursor :refer $ >>
-            |@calcit/std :refer $ rand-shift rand
-            lagopus.config :refer $ inline-shader
     'lagopus.comp.optics-demos $ %{} 'FileEntry
       :defs $ {}
         '*scene-cache $ %{} 'CodeEntry (:doc |)
@@ -2189,8 +1876,7 @@
           :examples $ []
           :schema $ quote $ List Tag
         'classic-tab-ids $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ def classic-tab-ids
-            [] :axis :mountains :city :cube :ribbon :necklace :sphere :plate :control :stitch :bubbles :triangles :image :kaleidoscope
+          :code $ quote $ def classic-tab-ids ([] :control)
           :examples $ []
           :schema $ quote $ List Tag
         'clear-optical-cache! $ %{} 'CodeEntry (:doc |)
@@ -2235,6 +1921,15 @@
               optical-demo :ribbon-prism "|立体光丝" wgsl-ribbon-prism 49152 $ [] (param-spec :ribbon_width "|丝带宽度" 1.15 0.3 2.8 0.05) (param-spec :turbulence "|湍流" 1.0 0.0 2.5 0.05) (param-spec :ior "|折射率" 1.48 1.05 2.2 0.02) (param-spec :dispersion "|色散" 1.35 0.0 2.8 0.05) (param-spec :speed "|流速" 1.0 0.0 2.5 0.05)
               optical-demo :lorenz-attractor "|洛伦兹吸引子" wgsl-lorenz-attractor 294912 $ [] (param-spec :sigma |Sigma 10.0 4.0 20.0 0.2) (param-spec :rho |Rho 28.0 14.0 42.0 0.5) (param-spec :beta |Beta 2.67 1.0 6.0 0.05) (param-spec :ribbon_width "|丝带宽度" 1.0 0.2 2.5 0.05) (param-spec :speed "|流速" 0.28 0.0 2.0 0.05) (param-spec :brightness "|亮度" 1.0 0.2 2.0 0.05)
               optical-demo :fractal-zoom "|无限分形" wgsl-fractal-zoom 16384 $ [] (param-spec :fractal_type "|分形类型" 0.0 0.0 3.0 1.0) (param-spec :zoom_depth "|缩放深度" 0.0 -2.0 120.0 0.05) (param-spec :auto_dive "|自动深潜" 0.18 -1.0 1.0 0.02) (param-spec :fold_morph "|折叠形变" 0.25 0.0 1.0 0.02) (param-spec :reflectivity "|镜面反射" 0.55 0.0 1.0 0.05) (param-spec :color_shift "|色谱偏移" 0.12 0.0 1.0 0.02)
+              demo-spec :kleinian-limit "|克莱因极限群" :klein wgsl-kleinian-limit 16384 false 135.0 $ [] (param-spec :box_size "|晶格尺度" 0.92 0.65 1.35 0.02) (param-spec :klein_r "|克莱因实部" 1.88 1.65 2.05 0.01) (param-spec :klein_i "|克莱因虚部" 0.06 -0.25 0.25 0.01) (param-spec :color_shift "|色谱偏移" 0.0 0.0 1.0 0.02) (param-spec :speed "|流速" 0.85 0.0 2.5 0.05)
+              demo-spec :apollonian-twist "|阿波罗尼扭结" :packing wgsl-apollonian-twist 16384 false 135.0 $ [] (param-spec :twist "|螺旋扭转" 0.72 -2.0 2.0 0.04) (param-spec :fold_scale "|反演倍率" 1.32 1.05 1.65 0.01) (param-spec :thickness "|壁厚" 0.65 0.1 2.0 0.05) (param-spec :iridescence "|薄膜虹彩" 1.0 0.0 2.0 0.05) (param-spec :speed "|流速" 0.85 0.0 2.5 0.05)
+              demo-spec :hopf-fibration "|霍普夫纤维丛" :topo wgsl-hopf-fibration 49152 false 135.0 $ [] (param-spec :spread "|环面张角" 1.0 0.5 1.35 0.02) (param-spec :rot4d "|四维转速" 1.0 0.0 2.5 0.05) (param-spec :fiber_width "|纤维粗细" 1.0 0.4 2.5 0.05) (param-spec :color_shift "|色谱偏移" 0.0 0.0 1.0 0.02) (param-spec :speed "|流速" 0.85 0.0 2.5 0.05)
+              demo-spec :gyroid-cathedral "|螺旋极小曲面" :minimal wgsl-gyroid-cathedral 16384 false 135.0 $ [] (param-spec :freq "|曲面频率" 1.0 0.5 2.2 0.05) (param-spec :filigree "|次级镂空" 0.75 0.0 1.6 0.05) (param-spec :wall_thick "|玉壁厚度" 0.85 0.25 1.8 0.05) (param-spec :subsurface "|玉石透光" 1.1 0.0 2.5 0.05) (param-spec :speed "|流速" 0.8 0.0 2.5 0.05)
+              demo-spec :quantum-orbital "|量子电子云" :quantum wgsl-quantum-orbital 65536 false 135.0 $ [] (param-spec :orbital_mode "|轨道态" 1.0 0.0 3.0 0.05) (param-spec :auto_morph "|自动跃迁" 1.0 0.0 1.0 1.0) (param-spec :cloud_size "|粒子尺寸" 1.0 0.4 2.2 0.05) (param-spec :glow "|电子辉光" 1.15 0.3 2.5 0.05) (param-spec :speed "|演化速度" 0.9 0.0 2.5 0.05)
+              demo-spec :quaternion-julia "|四元数朱利亚" :hyper4d wgsl-quaternion-julia 16384 false 135.0 $ [] (param-spec :morph "|四维形变" 1.0 0.0 1.8 0.05) (param-spec :slice_w "|四维切片" 0.12 -1.0 1.0 0.02) (param-spec :gloss "|釉面光泽" 1.0 0.2 2.0 0.05) (param-spec :speed "|流速" 0.8 0.0 2.5 0.05)
+              demo-spec :blackhole-lens "|引力透镜黑洞" :relativ wgsl-blackhole-lens 24576 false 135.0 $ [] (param-spec :mass "|史瓦西半径" 1.0 0.5 1.6 0.02) (param-spec :doppler "|多普勒聚束" 1.0 0.0 1.8 0.05) (param-spec :disk_glow "|吸积盘辉光" 1.15 0.3 2.5 0.05) (param-spec :speed "|角速度" 0.9 0.0 2.5 0.05)
+              demo-spec :curl-aurora "|旋度流体极光" :fluid wgsl-curl-aurora 65536 false 135.0 $ [] (param-spec :turb_freq "|涡旋频率" 1.0 0.4 2.4 0.05) (param-spec :curl_amp "|旋度强度" 1.0 0.3 2.2 0.05) (param-spec :streak "|流丝长度" 1.1 0.4 2.5 0.05) (param-spec :speed "|流速" 0.9 0.0 2.5 0.05)
+              demo-spec :hyperbolic-dome "|双曲庞加莱穹顶" :non-euc wgsl-hyperbolic-dome 16384 false 135.0 $ [] (param-spec :curvature "|双曲曲率" 1.24 1.08 1.52 0.01) (param-spec :rib_width "|穹肋粗细" 1.0 0.4 2.2 0.05) (param-spec :speed "|转速" 0.8 0.0 2.5 0.05)
           :examples $ []
           :schema $ quote $ List OpticalDemoSpec
         'optical-tab? $ %{} 'CodeEntry (:doc |)
@@ -2244,8 +1939,20 @@
               (:none) false
           :examples $ []
           :schema $ quote $ Fn Tag (-> Bool)
+        'wgsl-apollonian-twist $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-apollonian-twist (inline-shader |demo-apollonian-twist)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-blackhole-lens $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-blackhole-lens (inline-shader |demo-blackhole-lens)
+          :examples $ []
+          :schema $ quote String
         'wgsl-crystal-sculpture $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-crystal-sculpture (inline-shader |demo-crystal-sculpture)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-curl-aurora $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-curl-aurora (inline-shader |demo-curl-aurora)
           :examples $ []
           :schema $ quote String
         'wgsl-cyclone-sphere $ %{} 'CodeEntry (:doc |)
@@ -2254,6 +1961,22 @@
           :schema $ quote String
         'wgsl-fractal-zoom $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-fractal-zoom (inline-shader |demo-fractal-zoom)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-gyroid-cathedral $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-gyroid-cathedral (inline-shader |demo-gyroid-cathedral)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-hopf-fibration $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-hopf-fibration (inline-shader |demo-hopf-fibration)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-hyperbolic-dome $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-hyperbolic-dome (inline-shader |demo-hyperbolic-dome)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-kleinian-limit $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-kleinian-limit (inline-shader |demo-kleinian-limit)
           :examples $ []
           :schema $ quote String
         'wgsl-lorenz-attractor $ %{} 'CodeEntry (:doc |)
@@ -2266,6 +1989,14 @@
           :schema $ quote String
         'wgsl-prism-chamber $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-prism-chamber (inline-shader |demo-prism-chamber)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-quantum-orbital $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-quantum-orbital (inline-shader |demo-quantum-orbital)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-quaternion-julia $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-quaternion-julia (inline-shader |demo-quaternion-julia)
           :examples $ []
           :schema $ quote String
         'wgsl-ribbon-prism $ %{} 'CodeEntry (:doc |)
@@ -2284,7 +2015,7 @@
         :code $ quote $ ns lagopus.comp.optics-demos
           :require
             lagopus.config :refer $ inline-shader
-            lagopus.optics :refer $ ParamSpec OpticalDemoSpec HudTabItem param-spec optical-demo mesh-demo hud-tab find-demo create-optical-demo! dispose-all-scenes!
+            lagopus.optics :refer $ ParamSpec OpticalDemoSpec HudTabItem param-spec demo-spec optical-demo mesh-demo hud-tab find-demo create-optical-demo! dispose-all-scenes!
             lagopus.dsl :refer $ recipe dsl-demo
     'lagopus.comp.plate $ %{} 'FileEntry
       :defs $ {}
@@ -4871,11 +4602,6 @@
           :require (lagopus.core.gpu :as core-gpu) (js-ffi.contract :as contract)
     'lagopus.main $ %{} 'FileEntry
       :defs $ {}
-        '*global-textures $ %{} 'CodeEntry
-          :doc "|track textures with a hashmap, this is global states passing to container"
-          :code $ quote $ defref *global-textures ({})
-          :examples $ []
-          :schema $ quote $ Ref (Map Tag gpu/Texture)
         '*store $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defref *store
             {}
@@ -4932,28 +4658,13 @@
               , &unit
           :examples $ []
           :schema $ quote $ Fn DemoOp (-> Unit) (:features :io :state)
-        'load-images! $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn load-images! (gpu-device *textures)
-            let
-                texture $ calcit.js/js-await $ gpu/load-texture! gpu-device |https://cdn.tiye.me/logo/tiye.jpg
-              swap! *textures assoc :tiye texture
-              , &unit
-          :examples $ []
-          :ffi $ {} (:backend :js) (:target :browser)
-          :schema $ quote $ Fn gpu/Device
-            Ref $ Map Tag gpu/Texture
-            -> Unit
-            :features :js-ffi :state
-            :async
         'main! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn main! ()
             if
               and bloom? $ not $ mobile-info :any
               runtime/enable-bloom!
             if dev? $ calcit.js/load-console-formatter!
-            calcit.js/js-await $ load-images!
-              calcit.js/js-await $ gpu/initialize-device!
-              , *global-textures
+            calcit.js/js-await $ gpu/initialize-device!
             runtime/initialize-textures!
             reset-clear-color! $ .unwrap-or bg-color $ lagopus.config/ClearColor :rgba 0.18 0.2 0.36 1
             swap! *store assoc :tab $ optics/read-url-tab! :water-scatter optics-demos/all-valid-tab-ids
@@ -4989,7 +4700,7 @@
                       (Tag t) t
                       _ :water-scatter
                   (:none) :water-scatter
-                tree $ comp-container store @*global-textures
+                tree $ comp-container store
                 active-optical $ match (optics-demos/get-or-create-optical-scene! tab)
                   (:some obj) (js-value:from obj)
                   (:none) (js-value:from js/null)

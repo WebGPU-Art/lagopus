@@ -5,7 +5,8 @@
     "./mesh-loader": "./mesh-loader.mjs",
     "./canvas-ui": "./canvas-ui.mjs",
     "./camera-rig": "./camera-rig.mjs",
-    "./video-recorder": "./video-recorder.mjs"
+    "./video-recorder": "./video-recorder.mjs",
+    "./audio-synth": "./audio-synth.mjs"
   },
   "dependencies": {
     "@calcit/procs": "0.74.4",

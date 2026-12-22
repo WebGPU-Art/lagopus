@@ -1,25 +1,41 @@
-// Browser-Direct WebGPU Canvas Video Recorder & PNG Snapshot Utility (Zero Dependencies)
-// Uses native MediaRecorder + canvas.captureStream() with MP4 (H.264) / WebM (VP9) auto-selection.
+// Browser-Direct WebGPU Canvas Video + Generative Ambient Audio Recorder & WebCodecs 4K Exporter
+// Supports:
+//   1. Live 60fps MediaRecorder (Canvas video + live Web Audio generative ambient BGM track)
+//   2. Offline frame-exact 4K60 WebCodecs VideoEncoder (VP9) + AudioEncoder (Opus) dual-track .webm muxing
+//   3. Standalone 48kHz 16-bit stereo RIFF .wav ambient soundtrack export
 
 import { paint_lagopus_tree_$x_ as paintLagopusTree } from "./js-out/lagopus.core.gpu.mjs";
 import { MiniWebmMuxer } from "./webm-muxer.mjs";
+import {
+  synthesizeAmbientTrack,
+  encodeWavBytes,
+  resolveMoodForDemo,
+  sharedAmbientAudio,
+} from "./audio-synth.mjs";
 
 const PREFERRED_MIME_TYPES = [
-  { mime: "video/mp4;codecs=avc1.640028", ext: "mp4", label: "MP4 (H.264)" },
-  { mime: "video/mp4;codecs=avc1", ext: "mp4", label: "MP4 (H.264)" },
-  { mime: "video/mp4", ext: "mp4", label: "MP4" },
-  { mime: "video/webm;codecs=vp9", ext: "webm", label: "WebM (VP9)" },
-  { mime: "video/webm;codecs=vp8", ext: "webm", label: "WebM (VP8)" },
-  { mime: "video/webm", ext: "webm", label: "WebM" },
+  { mime: "video/mp4;codecs=avc1.640028", avMime: "video/mp4;codecs=avc1.640028,mp4a.40.2", ext: "mp4", label: "MP4 (H.264)" },
+  { mime: "video/mp4;codecs=avc1", avMime: "video/mp4", ext: "mp4", label: "MP4 (H.264)" },
+  { mime: "video/mp4", avMime: "video/mp4", ext: "mp4", label: "MP4" },
+  { mime: "video/webm;codecs=vp9", avMime: "video/webm;codecs=vp9,opus", ext: "webm", label: "WebM (VP9)" },
+  { mime: "video/webm;codecs=vp8", avMime: "video/webm;codecs=vp8,opus", ext: "webm", label: "WebM (VP8)" },
+  { mime: "video/webm", avMime: "video/webm", ext: "webm", label: "WebM" },
 ];
 
-export function pickSupportedVideoFormat() {
+export function pickSupportedVideoFormat(withAudio = false) {
   if (typeof MediaRecorder === "undefined") {
     return null;
   }
+  if (withAudio) {
+    for (const item of PREFERRED_MIME_TYPES) {
+      if (item.avMime && MediaRecorder.isTypeSupported(item.avMime)) {
+        return { mime: item.avMime, ext: item.ext, label: item.label };
+      }
+    }
+  }
   for (const item of PREFERRED_MIME_TYPES) {
     if (MediaRecorder.isTypeSupported(item.mime)) {
-      return item;
+      return { mime: item.mime, ext: item.ext, label: item.label };
     }
   }
   return { mime: "", ext: "webm", label: "WebM" };
@@ -56,6 +72,8 @@ export function startCanvasRecording({
   fps = 60,
   bitrateMbps = 16,
   prefix = "lagopus",
+  demoId = "",
+  includeAudio = true,
   onTick = null,
   onStop = null,
 } = {}) {
@@ -64,24 +82,53 @@ export function startCanvasRecording({
     throw new Error("Canvas captureStream() is not supported in this browser.");
   }
 
-  const fmt = pickSupportedVideoFormat();
+  if (demoId) sharedAmbientAudio.setDemo(demoId);
+  let audioTrack = null;
+  if (includeAudio && sharedAmbientAudio.effectiveMood() !== "mute") {
+    audioTrack = sharedAmbientAudio.acquireRecordingTrack();
+  }
+
+  const fmt = pickSupportedVideoFormat(Boolean(audioTrack));
   if (!fmt) {
+    if (audioTrack) sharedAmbientAudio.releaseRecordingTrack();
     throw new Error("MediaRecorder is not supported in this browser.");
   }
 
   const sessionChunks = [];
   const sessionStream = canvas.captureStream(fps);
-  const sessionFmt = fmt;
-  const sessionPrefix = prefix;
-
-  const options = {
-    videoBitsPerSecond: Math.round(bitrateMbps * 1_000_000),
-  };
-  if (sessionFmt.mime) {
-    options.mimeType = sessionFmt.mime;
+  let attachedAudio = false;
+  if (audioTrack) {
+    sessionStream.addTrack(audioTrack);
+    attachedAudio = true;
   }
 
-  const sessionRecorder = new MediaRecorder(sessionStream, options);
+  let sessionFmt = fmt;
+  const sessionPrefix = prefix;
+  let sessionRecorder = null;
+  try {
+    const options = {
+      videoBitsPerSecond: Math.round(bitrateMbps * 1_000_000),
+    };
+    if (attachedAudio) {
+      options.audioBitsPerSecond = 128_000;
+    }
+    if (sessionFmt.mime) {
+      options.mimeType = sessionFmt.mime;
+    }
+    sessionRecorder = new MediaRecorder(sessionStream, options);
+  } catch (_err) {
+    // Graceful fallback to video-only stream if browser rejects combined AV codec container
+    if (attachedAudio) {
+      sessionStream.removeTrack(audioTrack);
+      sharedAmbientAudio.releaseRecordingTrack();
+      attachedAudio = false;
+    }
+    sessionFmt = pickSupportedVideoFormat(false);
+    const fallbackOpts = { videoBitsPerSecond: Math.round(bitrateMbps * 1_000_000) };
+    if (sessionFmt && sessionFmt.mime) fallbackOpts.mimeType = sessionFmt.mime;
+    sessionRecorder = new MediaRecorder(sessionStream, fallbackOpts);
+  }
+
   recorder = sessionRecorder;
   recordingBusy = true;
 
@@ -95,7 +142,10 @@ export function startCanvasRecording({
       clearInterval(timerInterval);
       timerInterval = null;
     }
-    sessionStream.getTracks().forEach((t) => t.stop());
+    sessionStream.getVideoTracks().forEach((t) => t.stop());
+    if (attachedAudio) {
+      sharedAmbientAudio.releaseRecordingTrack();
+    }
     const blob = new Blob(sessionChunks, {
       type: sessionFmt.mime || "video/webm",
     });
@@ -107,7 +157,7 @@ export function startCanvasRecording({
       recorder = null;
     }
     recordingBusy = false;
-    if (onStop) onStop(filename, blob.size);
+    if (onStop) onStop(filename, blob.size, attachedAudio);
   };
 
   recordingStartMs = performance.now();
@@ -130,7 +180,6 @@ export function stopCanvasRecording() {
 export function captureCanvasPng(prefix = "lagopus") {
   const canvas = document.querySelector("canvas");
   if (!canvas) return;
-  // Paint synchronously right before toBlob so the WebGPU swapchain frame is populated
   paintLagopusTree();
   canvas.toBlob((blob) => {
     if (!blob) return;
@@ -138,8 +187,31 @@ export function captureCanvasPng(prefix = "lagopus") {
   }, "image/png");
 }
 
-// Expose global automation hook for headless scripts or console usage
-// Also supports deterministic fixed-dt stepping for zero-drop offline frame capture!
+export function exportAmbientWav({
+  durationSec = 30,
+  mood = sharedAmbientAudio.mood,
+  demoId = sharedAmbientAudio.demoId,
+  volume = sharedAmbientAudio.volume,
+  prefix = "lagopus-ambient",
+} = {}) {
+  const resolved = resolveMoodForDemo(demoId, mood);
+  const effectiveMood = resolved === "mute" ? "cosmic" : resolved;
+  const track = synthesizeAmbientTrack({
+    durationSec,
+    sampleRate: 48000,
+    mood: effectiveMood,
+    demoId,
+    volume: Math.max(0.25, volume),
+    fadeInSec: 1.8,
+    fadeOutSec: 2.5,
+  });
+  const wavBytes = encodeWavBytes(track.left, track.right, track.sampleRate);
+  const blob = new Blob([wavBytes], { type: "audio/wav" });
+  const filename = `${prefix}-${track.mood}-${formatTimestamp()}.wav`;
+  triggerDownload(blob, filename);
+  return { filename, bytes: blob.size, mood: track.mood, durationSec };
+}
+
 export async function captureDeterministicFrames({
   frameCount = 120,
   fps = 60,
@@ -179,7 +251,93 @@ export async function captureDeterministicFrames({
   return { prefix, fps, blobs };
 }
 
-// WebCodecs Offline Frame-Exact Video Renderer (Supports Native 4K UHD 3840x2160, Zero Dropped Frames!)
+// Helper: Encode stereo Float32 ambient audio into WebCodecs Opus chunks for MiniWebmMuxer
+async function encodeOfflineOpusAudio(muxer, { durationSec, demoId, mood, volume }) {
+  const resolvedMood = resolveMoodForDemo(demoId, mood);
+  if (
+    resolvedMood === "mute" ||
+    volume <= 0.001 ||
+    typeof AudioEncoder === "undefined" ||
+    typeof AudioData === "undefined"
+  ) {
+    return { encoded: false, mood: resolvedMood };
+  }
+
+  const audioCfg = {
+    codec: "opus",
+    sampleRate: 48000,
+    numberOfChannels: 2,
+    bitrate: 128_000,
+  };
+  try {
+    const sup = await AudioEncoder.isConfigSupported(audioCfg);
+    if (!sup || !sup.supported) {
+      return { encoded: false, mood: resolvedMood };
+    }
+  } catch (_e) {
+    return { encoded: false, mood: resolvedMood };
+  }
+
+  const track = synthesizeAmbientTrack({
+    durationSec,
+    sampleRate: 48000,
+    mood: resolvedMood,
+    demoId,
+    volume,
+    fadeInSec: Math.min(1.5, durationSec * 0.2),
+    fadeOutSec: Math.min(2.0, durationSec * 0.25),
+  });
+
+  let audioErr = null;
+  let chunkCount = 0;
+  const aEncoder = new AudioEncoder({
+    output: (chunk, meta) => {
+      if (meta && meta.decoderConfig && meta.decoderConfig.description) {
+        muxer.setAudioCodecPrivate(meta.decoderConfig.description);
+      }
+      const buf = new Uint8Array(chunk.byteLength);
+      chunk.copyTo(buf);
+      muxer.addAudioChunk(buf, chunk.timestamp);
+      chunkCount++;
+    },
+    error: (err) => {
+      audioErr = err;
+    },
+  });
+
+  aEncoder.configure(audioCfg);
+
+  // Feed 20ms (960 frames @ 48kHz) f32-planar AudioData packets
+  const frameSize = 960;
+  const totalSamples = track.left.length;
+  for (let offset = 0; offset < totalSamples; offset += frameSize) {
+    if (audioErr) break;
+    const count = Math.min(frameSize, totalSamples - offset);
+    const planar = new Float32Array(count * 2);
+    planar.set(track.left.subarray(offset, offset + count), 0);
+    planar.set(track.right.subarray(offset, offset + count), count);
+
+    const ad = new AudioData({
+      format: "f32-planar",
+      sampleRate: 48000,
+      numberOfFrames: count,
+      numberOfChannels: 2,
+      timestamp: Math.round((offset * 1_000_000) / 48000),
+      data: planar,
+    });
+    aEncoder.encode(ad);
+    ad.close();
+  }
+
+  await aEncoder.flush();
+  aEncoder.close();
+  if (audioErr) {
+    return { encoded: false, mood: resolvedMood };
+  }
+  return { encoded: chunkCount > 0, mood: resolvedMood };
+}
+
+// WebCodecs Offline Frame-Exact Video + Generative Ambient Audio Renderer (4K UHD 3840x2160@60fps)
 export async function renderOfflineWebCodecsVideo({
   durationSec = 6,
   fps = 60,
@@ -187,6 +345,10 @@ export async function renderOfflineWebCodecsVideo({
   height: targetHeight = null,
   bitrateMbps = 24,
   prefix = "lagopus-offline",
+  demoId = sharedAmbientAudio.demoId,
+  includeAudio = true,
+  audioMood = sharedAmbientAudio.mood,
+  audioVolume = sharedAmbientAudio.volume,
   stepFn = null,
   onProgress = null,
 } = {}) {
@@ -205,10 +367,8 @@ export async function renderOfflineWebCodecsVideo({
   const width = (useResize ? targetWidth : canvas.width) & ~1;
   const height = (useResize ? targetHeight : canvas.height) & ~1;
   const totalFrames = Math.max(1, Math.round(durationSec * fps));
-  const frameDurationUs = Math.round(1_000_000 / fps);
   const dt = 1.0 / fps;
 
-  // Pick highest supported VP9 level for requested resolution (Level 5.1 supports 4K 3840x2160@60fps)
   const vp9Candidates = ["vp09.00.51.08", "vp09.00.50.08", "vp09.00.41.08", "vp09.00.31.08", "vp09.00.10.08"];
   let chosenCodec = "vp09.00.51.08";
   const baseCfg = {
@@ -227,7 +387,25 @@ export async function renderOfflineWebCodecsVideo({
     } catch (_e) {}
   }
 
-  const muxer = new MiniWebmMuxer({ width, height, fps, codecId: "V_VP9" });
+  const muxer = new MiniWebmMuxer({
+    width,
+    height,
+    fps,
+    codecId: "V_VP9",
+    audioSampleRate: 48000,
+    audioChannels: 2,
+  });
+
+  // Synthesize & Opus-encode the slow generative ambient soundtrack first
+  let audioResult = { encoded: false, mood: "mute" };
+  if (includeAudio) {
+    audioResult = await encodeOfflineOpusAudio(muxer, {
+      durationSec,
+      demoId,
+      mood: audioMood,
+      volume: audioVolume,
+    });
+  }
 
   let encodeError = null;
   const encoder = new VideoEncoder({
@@ -260,7 +438,6 @@ export async function renderOfflineWebCodecsVideo({
         paintLagopusTree();
       }
 
-      // MUST capture VideoFrame synchronously in the same JS turn before microtask/compositor clears swapchain!
       const frame = new VideoFrame(canvas, {
         timestamp: timestampUs,
         duration: exactDurationUs,
@@ -268,7 +445,6 @@ export async function renderOfflineWebCodecsVideo({
       encoder.encode(frame, { keyFrame: i % fps === 0 });
       frame.close();
 
-      // Now pace GPU queue & encoder queue cleanly before rendering the next 4K frame
       if (typeof window !== "undefined" && typeof window.__lagopusWaitGpuIdle === "function") {
         await window.__lagopusWaitGpuIdle();
       }
@@ -291,7 +467,16 @@ export async function renderOfflineWebCodecsVideo({
   const blob = new Blob([webmBytes], { type: "video/webm" });
   const filename = `${prefix}-${formatTimestamp()}.webm`;
   triggerDownload(blob, filename);
-  return { filename, bytes: blob.size, frames: totalFrames, width, height, fps };
+  return {
+    filename,
+    bytes: blob.size,
+    frames: totalFrames,
+    width,
+    height,
+    fps,
+    hasAudio: audioResult.encoded,
+    audioMood: audioResult.mood,
+  };
 }
 
 if (typeof window !== "undefined") {
@@ -299,9 +484,11 @@ if (typeof window !== "undefined") {
     start: startCanvasRecording,
     stop: stopCanvasRecording,
     snapshot: captureCanvasPng,
+    exportAmbientWav,
     captureDeterministicFrames,
     renderOfflineWebCodecsVideo,
     isRecording,
     getFormat: pickSupportedVideoFormat,
+    ambientAudio: sharedAmbientAudio,
   };
 }

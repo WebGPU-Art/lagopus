@@ -1,5 +1,5 @@
-// Minimal Zero-Dependency WebM (EBML/Matroska) Muxer for WebCodecs VP9 VideoEncoder
-// Produces playable, frame-exact 60fps .webm files directly in the browser!
+// Minimal Zero-Dependency WebM (EBML/Matroska) Muxer for WebCodecs VP9 Video + Opus Audio
+// Produces playable, frame-exact 60fps .webm files (with optional stereo A_OPUS soundtrack) directly in the browser!
 
 function encodeVint(value) {
   let bytes = 1;
@@ -57,21 +57,72 @@ function ebmlEl(idBytes, dataBytes) {
   return concatBytes([id, size, dataBytes]);
 }
 
+// RFC 7845 Section 5.1 19-byte OpusHead CodecPrivate header for WebM A_OPUS
+export function buildOpusHead(channels = 2, sampleRate = 48000, preSkip = 312) {
+  const buf = new ArrayBuffer(19);
+  const view = new DataView(buf);
+  const magic = "OpusHead";
+  for (let i = 0; i < 8; i++) view.setUint8(i, magic.charCodeAt(i));
+  view.setUint8(8, 1); // Version = 1
+  view.setUint8(9, channels);
+  view.setUint16(10, preSkip, true); // Little-endian pre-skip samples @ 48kHz
+  view.setUint32(12, sampleRate, true); // Little-endian original input sample rate
+  view.setUint16(16, 0, true); // Output gain = 0 dB
+  view.setUint8(18, 0); // Channel mapping family = 0 (mono/stereo)
+  return new Uint8Array(buf);
+}
+
 export class MiniWebmMuxer {
-  constructor({ width, height, fps = 60, codecId = "V_VP9" }) {
+  constructor({
+    width,
+    height,
+    fps = 60,
+    codecId = "V_VP9",
+    hasAudio = false,
+    audioSampleRate = 48000,
+    audioChannels = 2,
+    audioCodecId = "A_OPUS",
+    opusCodecPrivate = null,
+  }) {
     this.width = width;
     this.height = height;
     this.fps = fps;
     this.codecId = codecId;
-    this.chunks = []; // { data: Uint8Array, timestampTicks: number (0.1ms units), isKey: boolean }
+    this.hasAudio = Boolean(hasAudio);
+    this.audioSampleRate = audioSampleRate;
+    this.audioChannels = audioChannels;
+    this.audioCodecId = audioCodecId;
+    this.opusCodecPrivate = opusCodecPrivate ? new Uint8Array(opusCodecPrivate) : null;
+    this.chunks = []; // { track: 1|2, seq: number, data: Uint8Array, timestampTicks: number (0.1ms units), isKey: boolean }
+    this.seqCounter = 0;
+  }
+
+  setAudioCodecPrivate(descBytes) {
+    if (descBytes && descBytes.byteLength > 0) {
+      this.opusCodecPrivate =
+        descBytes instanceof Uint8Array ? descBytes : new Uint8Array(descBytes);
+    }
   }
 
   addVideoChunk(dataUint8, timestampUs, isKey) {
     this.chunks.push({
+      track: 1,
+      seq: this.seqCounter++,
       data: dataUint8 instanceof Uint8Array ? dataUint8 : new Uint8Array(dataUint8),
       // Use 0.1ms (100us) timebase ticks to eliminate 1ms rounding jitter at 30/60fps!
       timestampTicks: Math.round(timestampUs / 100),
       isKey: Boolean(isKey),
+    });
+  }
+
+  addAudioChunk(dataUint8, timestampUs) {
+    this.hasAudio = true;
+    this.chunks.push({
+      track: 2,
+      seq: this.seqCounter++,
+      data: dataUint8 instanceof Uint8Array ? dataUint8 : new Uint8Array(dataUint8),
+      timestampTicks: Math.round(timestampUs / 100),
+      isKey: true, // Opus packets are independently keyframes in WebM SimpleBlock
     });
   }
 
@@ -86,10 +137,19 @@ export class MiniWebmMuxer {
       ebmlEl([0x42, 0x85], encodeUint(2)), // DocTypeReadVersion
     ]));
 
-    const lastTicks =
-      this.chunks.length > 0
-        ? this.chunks[this.chunks.length - 1].timestampTicks + Math.round(10_000 / this.fps)
-        : 0;
+    // Interleave video & audio chunks monotonically by timestamp
+    const ordered = this.chunks
+      .slice()
+      .sort((a, b) => a.timestampTicks - b.timestampTicks || a.track - b.track || a.seq - b.seq);
+
+    let lastTicks = 0;
+    for (const ch of ordered) {
+      const endTick =
+        ch.track === 1
+          ? ch.timestampTicks + Math.round(10_000 / this.fps)
+          : ch.timestampTicks + 200; // ~20ms Opus frame
+      if (endTick > lastTicks) lastTicks = endTick;
+    }
 
     const segmentInfo = ebmlEl([0x15, 0x49, 0xa9, 0x66], concatBytes([
       ebmlEl([0x2a, 0xd7, 0xb1], encodeUint(100_000)), // TimestampScale = 100,000ns (0.1ms)
@@ -103,18 +163,47 @@ export class MiniWebmMuxer {
       ebmlEl([0xba], encodeUint(this.height)), // PixelHeight
     ]));
 
-    const trackEntry = ebmlEl([0xae], concatBytes([
-      ebmlEl([0xd7], encodeUint(1)),                       // TrackNumber
-      ebmlEl([0x73, 0xc5], encodeUint(1)),                 // TrackUID
+    const videoTrackEntry = ebmlEl([0xae], concatBytes([
+      ebmlEl([0xd7], encodeUint(1)),                       // TrackNumber = 1
+      ebmlEl([0x73, 0xc5], encodeUint(1)),                 // TrackUID = 1
       ebmlEl([0x83], encodeUint(1)),                       // TrackType = video
-      ebmlEl([0x86], encodeAscii(this.codecId)),           // CodecID
+      ebmlEl([0x86], encodeAscii(this.codecId)),           // CodecID = V_VP9
       ebmlEl([0x23, 0xe3, 0x83], encodeUint(Math.round(1_000_000_000 / this.fps))), // DefaultDuration (ns)
       videoSettings,
     ]));
 
-    const tracks = ebmlEl([0x16, 0x54, 0xae, 0x6b], trackEntry);
+    const trackEntries = [videoTrackEntry];
+    if (this.hasAudio) {
+      const codecPriv =
+        this.opusCodecPrivate || buildOpusHead(this.audioChannels, this.audioSampleRate, 312);
+      // Read pre-skip samples from OpusHead bytes 10..11 if valid so CodecDelay matches exact encoder delay!
+      let preSkipSamples = 312;
+      if (codecPriv.byteLength >= 12) {
+        preSkipSamples = codecPriv[10] | (codecPriv[11] << 8);
+      }
+      const codecDelayNs = Math.round((preSkipSamples * 1_000_000_000) / 48000);
 
-    // Group chunks into Clusters starting on keyframes (or every <= 3.0s so int16 deltaTicks never overflows)
+      const audioSettings = ebmlEl([0xe1], concatBytes([
+        ebmlEl([0xb5], encodeFloat64(this.audioSampleRate)), // SamplingFrequency
+        ebmlEl([0x9f], encodeUint(this.audioChannels)),      // Channels
+      ]));
+
+      const audioTrackEntry = ebmlEl([0xae], concatBytes([
+        ebmlEl([0xd7], encodeUint(2)),                       // TrackNumber = 2
+        ebmlEl([0x73, 0xc5], encodeUint(2)),                 // TrackUID = 2
+        ebmlEl([0x83], encodeUint(2)),                       // TrackType = audio
+        ebmlEl([0x86], encodeAscii(this.audioCodecId)),      // CodecID = A_OPUS
+        ebmlEl([0x63, 0xa2], codecPriv),                     // CodecPrivate (OpusHead)
+        ebmlEl([0x56, 0xaa], encodeUint(codecDelayNs)),      // CodecDelay (ns)
+        ebmlEl([0x56, 0xbb], encodeUint(80_000_000)),        // SeekPreRoll = 80ms (ns)
+        audioSettings,
+      ]));
+      trackEntries.push(audioTrackEntry);
+    }
+
+    const tracks = ebmlEl([0x16, 0x54, 0xae, 0x6b], concatBytes(trackEntries));
+
+    // Group interleaved chunks into Clusters starting on VIDEO keyframes (or every <= 3.0s so int16 deltaTicks never overflows)
     const clusters = [];
     let clusterStartTicks = 0;
     let clusterBlocks = [];
@@ -129,9 +218,10 @@ export class MiniWebmMuxer {
       clusterBlocks = [];
     };
 
-    for (const ch of this.chunks) {
+    for (const ch of ordered) {
       const relTicks = ch.timestampTicks - clusterStartTicks;
-      if (clusterBlocks.length > 0 && (ch.isKey || relTicks > 30_000)) {
+      const isVideoKey = ch.track === 1 && ch.isKey;
+      if (clusterBlocks.length > 0 && (isVideoKey || relTicks > 30_000)) {
         flushCluster();
       }
       if (clusterBlocks.length === 0) {
@@ -139,7 +229,7 @@ export class MiniWebmMuxer {
       }
       const deltaTicks = Math.max(-32768, Math.min(32767, ch.timestampTicks - clusterStartTicks));
       const blockHeader = new Uint8Array(4);
-      blockHeader[0] = 0x81; // Track 1 (VINT)
+      blockHeader[0] = 0x80 | (ch.track & 0x7f); // Track 1 (0x81) or Track 2 (0x82) VINT
       blockHeader[1] = (deltaTicks >> 8) & 0xff;
       blockHeader[2] = deltaTicks & 0xff;
       blockHeader[3] = ch.isKey ? 0x80 : 0x00; // Keyframe flag
