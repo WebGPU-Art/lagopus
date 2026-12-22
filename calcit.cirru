@@ -3289,6 +3289,12 @@
           :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
+        'CopyableTypedArrayHost $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait CopyableTypedArrayHost (:byte-length Number) (:length Number)
+            .set $ Fn CopyableTypedArrayHost JsObject $ -> Unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
         'PainterInfoHost $ %{} 'CodeEntry (:doc |)
           :code $ quote $ deftrait PainterInfoHost (:label String) (:topology String) (:shader-module JsObject) (:vertex-buffers-descriptors JsObject) (:vertex-buffers JsObject) (:vertices-length Number) (:indices JsValue) (:indices-count Number) (:get-params JsValue) (:textures JsValue) (:compute-options JsValue)
           :examples $ []
@@ -3354,13 +3360,13 @@
           :code $ quote $ defn create-gpu-buffer (arr usage label is-u32?)
             let
                 dev $ js-cast (state/get-device) GpuDevice
-                ta $ js-cast arr TypedArrayHost
+                ta $ js-cast arr CopyableTypedArrayHost
                 byte-size $ align-byte-size $ ta :byte-length
                 buf $ dev .create-buffer $ js-object (:label label) (:size byte-size) (:usage usage) (:mappedAtCreation true)
                 mapped $ buf .get-mapped-range
                 dst $ js-cast
                   if is-u32? (calcit.js/new js/Uint32Array mapped) (calcit.js/new js/Float32Array mapped)
-                  , TypedArrayHost
+                  , CopyableTypedArrayHost
               dst .set arr
               buf .unmap
               , buf
@@ -3383,13 +3389,12 @@
                 indices-buf $ if (js-nullish? indices-val) (js-value:from js/null)
                   js-value:from $ create-gpu-buffer (contract/expect-object |indices indices-val) 16 |index true
                 indices-count $ if (js-nullish? indices-val) 0 $ let
-                    ita $ js-cast indices-val TypedArrayHost
+                    ita $ js-cast indices-val CopyableTypedArrayHost
                   ita :length
                 shader-code $ opts :shader
                 raw-label $ raw-prop opts-val |label
                 label-str $ if (js-nullish? raw-label) |lagopus-object $ contract/expect-string |label raw-label
-                raw-shader-mod $ dev .create-shader-module $ js-object (:label label-str) (:code shader-code)
-                shader-mod $ js-cast raw-shader-mod GpuShaderModule
+                shader-mod $ dev .create-shader-module $ js-object (:label label-str) (:code shader-code)
                 comp-info $ js-cast (shader-mod .get-compilation-info) PromiseHost
               loop
                   i 0
@@ -3433,7 +3438,7 @@
                 :hitRegion $ raw-prop opts-val |hitRegion
                 :renderer $ make-painter $ js-object
                   :topology $ opts :topology
-                  :shaderModule raw-shader-mod
+                  :shaderModule shader-mod
                   :vertexBuffersDescriptors v-descs
                   :vertexBuffers v-bufs
                   :verticesLength $ opts :vertices-length
@@ -3457,7 +3462,7 @@
                   :size $ js-object (:width w) (:height h)
                   :format |rgba8unorm
                   :usage 22
-                q $ dev :queue
+                q $ .-queue dev
               q .copy-external-image-to-texture source
                 js-object $ :texture tex
                 js-object (:width w) (:height h)
@@ -3503,21 +3508,18 @@
                   do
                     js-shared/console-error! "|WebGPU cannot be initialized - navigator.gpu not found"
                     js-value:from js/null
-                (:some gpu-obj)
+                (:some gpu)
                   let
-                      gpu $ js-cast gpu-obj GpuApi
                       adapter-val $ calcit.js/js-await $ gpu .request-adapter
                     match (js-nullish->option adapter-val)
                       (:none)
                         do
                           js-shared/console-error! "|WebGPU cannot be initialized - Adapter not found"
                           js-value:from js/null
-                      (:some adapter-obj)
+                      (:some adapter)
                         let
-                            adapter $ js-cast adapter-obj GpuAdapter
                             device $ calcit.js/js-await $ adapter .request-device
-                            dev-host $ js-cast device GpuDevice
-                            lost-p $ js-cast (dev-host :lost) PromiseHost
+                            lost-p $ js-cast (device :lost) PromiseHost
                           lost-p .then $ fn (_info)
                             fn-type $ Fn JsValue (-> Unit) (:features :js-ffi)
                             js-shared/console-error! "|WebGPU device lost"
@@ -3584,9 +3586,7 @@
                 dev $ js-cast (state/get-device) GpuDevice
                 ctx $ js-cast (state/get-context) GpuCanvasContext
                 nav $ js-cast js/navigator NavigatorHost
-                gpu $ js-cast
-                  .unwrap $ js-nullish->option $ nav :gpu
-                  , GpuApi
+                gpu $ .unwrap $ js-nullish->option (nav :gpu)
                 fmt $ gpu .get-preferred-canvas-format
                 label-str $ pinfo :label
                 topology $ pinfo :topology
@@ -3680,7 +3680,7 @@
                   let
                       c-obj $ js-cast compute-val ComputeOptsHost
                       init-buf $ c-obj :initial-buffer
-                      init-ta $ js-cast init-buf TypedArrayHost
+                      init-ta $ js-cast init-buf CopyableTypedArrayHost
                       byte-len $ init-ta :byte-length
                       p-count $ c-obj :particle-count
                       buf0 $ create-gpu-buffer init-buf 160 (str label-str |@p0) false
@@ -3720,7 +3720,7 @@
                 blend-state $ js-object
                   :color $ js-object (:srcFactor |src-alpha) (:dstFactor |one-minus-src-alpha) (:operation |add)
                   :alpha $ js-object (:srcFactor |one) (:dstFactor |one-minus-src-alpha) (:operation |add)
-                uniform-f32 $ calcit.js/new js/Float32Array 20
+                uniform-f32 $ ta/alloc-float32 20
                 uniform-buf $ dev .create-buffer $ js-object
                   :label $ str label-str |@u
                   :size 80
@@ -3738,7 +3738,7 @@
                       :targets $ calcit.js/js-array $ js-object (:format fmt) (:blend blend-state)
                     :primitive $ js-object (:topology topology) (:stripIndexFormat strip-fmt)
                     :depthStencil $ js-object (:depthWriteEnabled true) (:depthCompare |less) (:format |depth24plus-stencil8)
-                  queue $ dev :queue
+                  queue $ .-queue dev
                 fn (loop-times command-encoder)
                   fn-type $ Fn Number GpuCommandEncoder (-> Unit) (:features :js-ffi :state)
                   let
@@ -3773,7 +3773,7 @@
                     calcit.js/aset uniform-f32 17 $ persp/v-at v-pos 1
                     calcit.js/aset uniform-f32 18 $ persp/v-at v-pos 2
                     calcit.js/aset uniform-f32 19 0
-                    queue .write-buffer uniform-buf 0 $ js-cast uniform-f32 Float32ArrayHost
+                    queue .write-buffer uniform-buf 0 uniform-f32
                     let
                         raw-params $ if (js-nullish? get-params-val) (js-value:from js/null)
                           let
@@ -3786,14 +3786,13 @@
                             :resource $ js-object $ :buffer uniform-buf
                           js-object (:binding 1)
                             :resource $ js-object $ :buffer params-buf
-                        enc $ js-cast command-encoder GpuCommandEncoder
                         ping $ - loop-times $ *
                           floor $ / loop-times 2
                           , 2
                       if has-compute?
                         let
                             cs $ js-cast compute-state ComputeStateHost
-                            c-pass $ js-cast (enc .begin-compute-pass) GpuComputePassEncoder
+                            c-pass $ command-encoder .begin-compute-pass
                             c-bg $ if (= ping 0) (cs :c-bg0) (cs :c-bg1)
                             c-u-bg $ dev .create-bind-group $ js-object (:layout compute-u-layout) (:entries u-entries)
                             p-cnt $ cs :count
@@ -3811,23 +3810,21 @@
                             js-value:from $ js-object (:r 0) (:g 0) (:b 0) (:a 1)
                             , cc-val
                           depth-tex $ js-cast (state/get-depth-texture) GpuTexture
-                          swap-tex $ js-cast (ctx .get-current-texture) GpuTexture
+                          swap-tex $ ctx .get-current-texture
                           view $ swap-tex .create-view
                           r-u-bg $ dev .create-bind-group $ js-object (:layout uniform-layout) (:entries u-entries)
                         state/set-buffer-need-clear! false
                         let
-                            r-pass $ js-cast
-                              enc .begin-render-pass $ js-object
-                                :label $ str label-str |@render
-                                :colorAttachments $ calcit.js/js-array $ js-object (:clearValue clear-val) (:loadOp load-op) (:storeOp |store) (:view view)
-                                :depthStencilAttachment $ js-object
-                                  :view $ depth-tex .create-view
-                                  :depthClearValue 1
-                                  :depthLoadOp load-op
-                                  :depthStoreOp |store
-                                  :stencilLoadOp |clear
-                                  :stencilStoreOp |store
-                              , GpuRenderPassEncoder
+                            r-pass $ command-encoder .begin-render-pass $ js-object
+                              :label $ str label-str |@render
+                              :colorAttachments $ calcit.js/js-array $ js-object (:clearValue clear-val) (:loadOp load-op) (:storeOp |store) (:view view)
+                              :depthStencilAttachment $ js-object
+                                :view $ depth-tex .create-view
+                                :depthClearValue 1
+                                :depthLoadOp load-op
+                                :depthStoreOp |store
+                                :stencilLoadOp |clear
+                                :stencilStoreOp |store
                           r-pass .set-pipeline render-pipe
                           r-pass .set-bind-group 0 r-u-bg
                           if has-textures?
@@ -3895,7 +3892,7 @@
                   dev $ js-cast dev-val GpuDevice
                   enc $ dev .create-command-encoder $ js-object (:label "|lagopus shared")
                   cnt $ state/next-paint-counter!
-                  queue $ dev :queue
+                  queue $ .-queue dev
                 state/set-buffer-need-clear! true
                 call-tree-renderers! cnt enc $ state/get-lagopus-tree
                 if (state/get-buffer-need-clear) (clear-canvas! enc) &unit
@@ -3934,7 +3931,7 @@
           :code $ quote $ defn reset-canvas-size! (canvas)
             let
                 el $ js-cast canvas CanvasElement
-                st $ js-cast (el :style) CanvasStyle
+                st $ .-style el
                 win $ js-cast js/window WindowHost
                 dpr $ .unwrap-or
                   js-nullish->option $ win :device-pixel-ratio
@@ -3957,8 +3954,8 @@
           :schema $ quote $ Fn JsObject (-> JsObject) (:features :js-ffi)
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns lagopus.core.gpu
-          :require (lagopus.core.state :as state) (lagopus.core.perspective :as persp) (js-ffi.contract :as contract) (js-ffi.shared :as js-shared)
-            webgpu-ffi.types :refer $ CanvasElement CanvasStyle DocumentHost Float32ArrayHost GpuAdapter GpuApi GpuBindGroup GpuBuffer GpuCanvasContext GpuCommandEncoder GpuComputePassEncoder GpuComputePipeline GpuDevice GpuQueue GpuRenderPassEncoder GpuShaderModule GpuTexture NavigatorHost PromiseHost TypedArrayHost WindowHost
+          :require (lagopus.core.state :as state) (lagopus.core.perspective :as persp) (js-ffi.contract :as contract) (js-ffi.shared :as js-shared) (js-ffi.typed-arrays :as ta)
+            webgpu-ffi.types :refer $ CanvasElement DocumentHost GpuBindGroup GpuBuffer GpuCanvasContext GpuCommandEncoder GpuDevice GpuTexture NavigatorHost PromiseHost WindowHost
             webgpu-ffi.constants :refer $ align-byte-size read-format-size
     'lagopus.core.perspective $ %{} 'FileEntry
       :defs $ {}
