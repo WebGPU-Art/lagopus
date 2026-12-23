@@ -23,7 +23,7 @@ struct PostFxUniforms {
   bloom_threshold: f32,  // 0.3 .. 1.4 luminance threshold (only ultra-bright hotspots glow!)
   bloom_radius: f32,     // 0.6 .. 2.2 tent-filter spread radius
   bloom_anamorphic: f32, // 0.0 .. 1.0 horizontal cinematic lens streak weight
-  _pad: f32,
+  output_mode: f32,      // 0.0 = SDR + Blue-Noise IGN Dither, 1.0 = ITU-R BT.2100 Rec.2020 HLG HDR
 };
 
 @group(0) @binding(0) var post_sampler: sampler;
@@ -54,6 +54,84 @@ fn hash_grain(p: vec2f, t: f32) -> f32 {
   var p3 = fract(vec3f(p.xyx) * 0.1031 + t * 0.07);
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z) - 0.5;
+}
+
+// Jorge Jimenez Interleaved Gradient Noise (Blue-noise-like high-frequency spectrum)
+// Converted to Triangular-PDF [-1, +1] per RGB channel to eliminate 8-bit/10-bit dark gradient banding
+fn ign_sample(px: vec2f, seed: f32) -> f32 {
+  let magic = vec3f(0.06711056, 0.00583715, 52.9829189);
+  return fract(magic.z * fract(dot(px + seed * vec2f(5.588238, 3.398155), magic.xy)));
+}
+
+fn tpdf_dither_rgb(px: vec2f, frame_idx: f32) -> vec3f {
+  let t = fract(frame_idx * 0.61803398875) * 64.0;
+  let r = ign_sample(px, t + 0.0) + ign_sample(px + vec2f(17.0, 29.0), t + 0.5) - 1.0;
+  let g = ign_sample(px, t + 11.0) + ign_sample(px + vec2f(31.0, 7.0), t + 11.5) - 1.0;
+  let b = ign_sample(px, t + 23.0) + ign_sample(px + vec2f(13.0, 41.0), t + 23.5) - 1.0;
+  return vec3f(r, g, b);
+}
+
+// C1-continuous scene-styled value -> linear Rec.709 light (preserves rich artistic midtones while keeping linear HDR highlights > 1.0)
+fn scene_to_linear709_ch(x: f32) -> f32 {
+  let s = max(x, 0.0);
+  if (s <= 1.0) {
+    return pow(s, 2.2);
+  }
+  return 1.0 + 2.2 * (s - 1.0);
+}
+
+fn scene_to_linear709(c: vec3f) -> vec3f {
+  return vec3f(
+    scene_to_linear709_ch(c.r),
+    scene_to_linear709_ch(c.g),
+    scene_to_linear709_ch(c.b)
+  );
+}
+
+// Official ITU-R BT.709 -> ITU-R BT.2020 Linear Primaries Matrix
+fn bt709_to_bt2020(c: vec3f) -> vec3f {
+  return max(
+    vec3f(
+      0.627404 * c.r + 0.329283 * c.g + 0.043313 * c.b,
+      0.069097 * c.r + 0.919540 * c.g + 0.011362 * c.b,
+      0.016391 * c.r + 0.088013 * c.g + 0.895595 * c.b
+    ),
+    vec3f(0.0)
+  );
+}
+
+// Official ITU-R BT.2100 Hybrid Log-Gamma (HLG / arib-std-b67) OETF
+fn hlg_oetf_ch(e_raw: f32) -> f32 {
+  let e = clamp(e_raw, 0.0, 1.0);
+  if (e <= (1.0 / 12.0)) {
+    return sqrt(3.0 * e);
+  }
+  let a = 0.17883277;
+  let b = 0.28466892; // 1 - 4a
+  let c = 0.55991073; // 0.5 - a * ln(4a)
+  return a * log(12.0 * e - b) + c;
+}
+
+fn encode_hlg_bt2020(scene_col: vec3f) -> vec3f {
+  let lin709 = scene_to_linear709(scene_col);
+  let lin2020 = bt709_to_bt2020(lin709);
+  // ITU-R BT.2408 HLG reference diffuse white: E = 0.265 -> HLG signal 0.75 (~203 nits on 1000-nit HDR display),
+  // leaving [0.75 .. 1.0] (203 .. 1000 nits) for radiant specular caustics, crystal cores & bloom halos!
+  let scaled = lin2020 * 0.265;
+  let soft_peak = scaled / (vec3f(1.0) + max(scaled - vec3f(0.265), vec3f(0.0)) * 0.42);
+  return vec3f(
+    hlg_oetf_ch(soft_peak.r),
+    hlg_oetf_ch(soft_peak.g),
+    hlg_oetf_ch(soft_peak.b)
+  );
+}
+
+// Pass 4B (Offline SSAA > 1): Exact pixel load for hardware blend-constant subframe accumulation in linear HDR
+@fragment
+fn ssaa_accum_frag(in: QuadOut) -> @location(0) vec4f {
+  let dims = vec2i(textureDimensions(current_hdr_tex, 0));
+  let px = clamp(vec2i(in.position.xy), vec2i(0), max(dims - vec2i(1), vec2i(0)));
+  return vec4f(max(textureLoad(current_hdr_tex, px, 0).rgb, vec3f(0.0)), 1.0);
 }
 
 fn cosine_palette(t: f32, a: vec3f, b: vec3f, c: vec3f, d: vec3f) -> vec3f {
@@ -236,7 +314,24 @@ fn post_frag(in: QuadOut) -> @location(0) vec4f {
     col += chromatic_bloom * (fx.bloom_intensity * 0.42);
   }
 
-  // Smooth highlight shoulder roll-off so HDR cores (>1.0) & bloom halos glow radiantly without harsh clipping
+  // Smooth vignette (applied in HDR space before display transfer)
+  let vig = 1.0 - r2 * (1.35 * fx.vignette);
+
+  // ITU-R BT.2100 Rec.2020 HLG HDR Output Mode (preserves >1.0 specular & bloom up to 1000 nits!)
+  if (fx.output_mode >= 0.5) {
+    var hdr_col = apply_palette(col, i32(fx.palette_mode + 0.5));
+    hdr_col *= clamp(vig, 0.25, 1.0);
+    var hlg = encode_hlg_bt2020(hdr_col);
+    if (fx.grain > 0.001) {
+      let g = hash_grain(in.position.xy, fx.frame_index);
+      hlg += vec3f(g * fx.grain * 0.65);
+    }
+    // True 10-bit sub-LSB triangular blue-noise dither eliminates 10-bit quantization steps in deep gradients
+    hlg += tpdf_dither_rgb(in.position.xy, fx.frame_index) * (0.75 / 1023.0);
+    return vec4f(clamp(hlg, vec3f(0.0), vec3f(1.0)), 1.0);
+  }
+
+  // SDR Mode: Smooth highlight shoulder roll-off so HDR cores (>1.0) & bloom halos glow without harsh clipping
   let max_c = max(col.r, max(col.g, col.b));
   if (max_c > 0.92) {
     let excess = max_c - 0.92;
@@ -246,16 +341,16 @@ fn post_frag(in: QuadOut) -> @location(0) vec4f {
 
   // Optional Cosine Palette color grading
   col = apply_palette(col, i32(fx.palette_mode + 0.5));
-
-  // Smooth vignette
-  let vig = 1.0 - r2 * (1.35 * fx.vignette);
   col *= clamp(vig, 0.25, 1.0);
 
-  // Fine animated film grain (eliminates dark-gradient banding)
+  // Fine animated film grain
   if (fx.grain > 0.001) {
     let g = hash_grain(in.position.xy, fx.frame_index);
     col += vec3f(g * fx.grain);
   }
+
+  // Always apply sub-LSB Triangular Interleaved-Gradient Blue-Noise Dither to prevent platform re-encode color banding
+  col += tpdf_dither_rgb(in.position.xy, fx.frame_index) * (0.80 / 255.0);
 
   return vec4f(clamp(col, vec3f(0.0), vec3f(1.0)), 1.0);
 }

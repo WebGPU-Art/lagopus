@@ -14,11 +14,34 @@ struct FrameUniforms {
   camera_position: vec3f,
   pixel_ratio: f32,
   screen_wh: vec2f,
-  vr180_mode: f32, // 0 = perspective, -1/+1 = VR180 SBS Left/Right, -2/+2 = VR360 Over-Under Left(Top)/Right(Bottom)
+  vr180_mode: f32, // 0 = perspective, -1/+1 = VR180 SBS Left/Right, -2/+2 = VR360 Over-Under Left(Top)/Right(Bottom), -3/+3 = Spatial SBS
   vr180_ipd: f32,  // interpupillary distance in world units (default ~18.0 for comfortable Vision Pro stereo)
+  jitter_ndc: vec2f,     // sub-pixel Halton SSAA jitter in full-canvas NDC units (2/W, 2/H)
+  hdr_exposure: f32,     // optional HDR exposure gain (0 => 1.0)
+  subframe_index: f32,   // active SSAA subframe index (0 .. S-1)
 };
 
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
+
+// Aspect-aware focal length for vertical 9:16 portrait exports (Shorts / Reels / Xiaohongshu / Douyin):
+// Keeps landscape (viewport_ratio <= 1.0) 100% unchanged while framing 3D sculptures at ~75% width in 9:16 without wide-angle vertical distortion.
+fn effective_focal_k(base_k: f32) -> f32 {
+  if (frame.viewport_ratio > 1.05) {
+    let portrait_zoom = clamp(1.0 + (frame.viewport_ratio - 1.0) * 0.24, 1.0, 1.22);
+    return base_k * portrait_zoom;
+  }
+  return base_k;
+}
+
+// Per-eye active viewport dimensions in pixels (accounts for half-width SBS in VR180/Spatial and half-height OU in VR360)
+fn active_viewport_wh() -> vec2f {
+  let abs_vr = abs(frame.vr180_mode);
+  let half_w = (abs_vr > 0.5 && abs_vr < 1.5) || (abs_vr > 2.5);
+  let half_h = abs_vr > 1.5 && abs_vr < 2.5;
+  let vx = select(frame.screen_wh.x, frame.screen_wh.x * 0.5, half_w);
+  let vy = select(frame.screen_wh.y, frame.screen_wh.y * 0.5, half_h);
+  return max(vec2f(vx, vy), vec2f(1.0));
+}
 
 struct ProjectedPoint {
   ndc: vec3f,
@@ -41,8 +64,8 @@ fn project_point(p: vec3f) -> ProjectedPoint {
     let screen_scale_s = (s_sp + 1.0) / (r_sp + s_sp);
     let k_s = 0.002 * frame.scale;
     let eye_aspect = max(frame.viewport_ratio * 2.0, 0.001);
-    let x_ndc_s = dot(moved_s, frame.rightward) * screen_scale_s * k_s;
-    let y_ndc_s = (dot(moved_s, frame.upward) * screen_scale_s / eye_aspect) * k_s;
+    let x_ndc_s = dot(moved_s, frame.rightward) * screen_scale_s * k_s + frame.jitter_ndc.x * 2.0;
+    let y_ndc_s = (dot(moved_s, frame.upward) * screen_scale_s / eye_aspect) * k_s + frame.jitter_ndc.y;
     let z_ndc_s = clamp((r_sp + s_sp * 0.85) / (12.0 + r_sp + s_sp * 0.85), 0.0001, 0.9999);
     return ProjectedPoint(vec3f(x_ndc_s, y_ndc_s, z_ndc_s), r_sp, true);
   }
@@ -68,8 +91,8 @@ fn project_point(p: vec3f) -> ProjectedPoint {
     let dist = max(length(rel), 1.0);
     let lon = atan2(lx, lz); // [-PI, +PI] full 360 deg
     let lat = asin(clamp(ly / dist, -1.0, 1.0)); // [-PI/2, +PI/2]
-    let x_ndc = lon * 0.31830988618; // 1 / PI
-    let y_ndc = lat * 0.63661977237; // 2 / PI
+    let x_ndc = lon * 0.31830988618 + frame.jitter_ndc.x; // 1 / PI
+    let y_ndc = lat * 0.63661977237 + frame.jitter_ndc.y * 2.0; // 2 / PI (half-height viewport)
     let z_ndc = clamp(dist / (dist + 600.0), 0.0001, 0.9999);
     let r_equiv = dist / max(frame.look_distance, 0.001) - frame.cone_back_scale;
     return ProjectedPoint(vec3f(x_ndc, y_ndc, z_ndc), r_equiv, true);
@@ -91,8 +114,8 @@ fn project_point(p: vec3f) -> ProjectedPoint {
     let lon = atan2(lx, lz);
     let lat = asin(clamp(ly / dist, -1.0, 1.0));
     let inv_half_pi = 0.63661977237; // 2 / PI
-    let x_ndc = lon * inv_half_pi;
-    let y_ndc = lat * inv_half_pi;
+    let x_ndc = lon * inv_half_pi + frame.jitter_ndc.x * 2.0; // half-width viewport
+    let y_ndc = lat * inv_half_pi + frame.jitter_ndc.y;
     let z_ndc = clamp(dist / (dist + 600.0), 0.0001, 0.9999);
     let r_equiv = dist / max(frame.look_distance, 0.001) - frame.cone_back_scale;
     return ProjectedPoint(vec3f(x_ndc, y_ndc, z_ndc), r_equiv, true);
@@ -105,9 +128,9 @@ fn project_point(p: vec3f) -> ProjectedPoint {
     return ProjectedPoint(vec3f(0.0, 0.0, 2.0), r, false);
   }
   let screen_scale = (s + 1.0) / (r + s);
-  let k = 0.002 * frame.scale;
-  let x_ndc = dot(moved, frame.rightward) * screen_scale * k;
-  let y_ndc = (dot(moved, frame.upward) * screen_scale / max(frame.viewport_ratio, 0.001)) * k;
+  let k = effective_focal_k(0.002 * frame.scale);
+  let x_ndc = dot(moved, frame.rightward) * screen_scale * k + frame.jitter_ndc.x;
+  let y_ndc = (dot(moved, frame.upward) * screen_scale / max(frame.viewport_ratio, 0.001)) * k + frame.jitter_ndc.y;
   let z_ndc = clamp((r + s * 0.85) / (12.0 + r + s * 0.85), 0.0001, 0.9999);
   return ProjectedPoint(vec3f(x_ndc, y_ndc, z_ndc), r, true);
 }
@@ -119,15 +142,16 @@ struct CameraRay {
 };
 
 // Exact inverse of project_point(p) in perspective, VR180 SBS, and VR360 Over-Under ODS modes!
-fn compute_camera_ray(ndc: vec2f) -> CameraRay {
+fn compute_camera_ray(raw_ndc: vec2f) -> CameraRay {
   let s = frame.cone_back_scale;
   let eye_offset = s * frame.look_distance;
   let eye_center = frame.camera_position - eye_offset * frame.forward;
   let abs_vr = abs(frame.vr180_mode);
+  let ndc = raw_ndc - frame.jitter_ndc;
 
   if (abs_vr > 2.5) {
     // Side-by-Side Rectilinear Perspective Stereo for Apple Spatial Video (floating 3D window)
-    let is_right = ndc.x >= 0.0;
+    let is_right = raw_ndc.x >= 0.0;
     let eye_sign = select(-1.0, 1.0, is_right);
     let eye_ndc_x = select(ndc.x * 2.0 + 1.0, ndc.x * 2.0 - 1.0, is_right);
     let eye_aspect = max(frame.viewport_ratio * 2.0, 0.001);
@@ -141,14 +165,14 @@ fn compute_camera_ray(ndc: vec2f) -> CameraRay {
 
   if (abs_vr > 1.5) {
     // Over-Under (Top-Bottom) Full 360° x 180° Equirectangular ODS VR360:
-    // Top half (ndc.y >= 0) = Left Eye (-1), Bottom half (ndc.y < 0) = Right Eye (+1)
-    let is_right = ndc.y < 0.0;
+    // Top half (raw_ndc.y >= 0) = Left Eye (-1), Bottom half (raw_ndc.y < 0) = Right Eye (+1)
+    let is_right = raw_ndc.y < 0.0;
     let eye_sign = select(-1.0, 1.0, is_right);
     let u = ndc.x * 0.5 + 0.5;                    // [0, 1] left -> right = 360 deg
     let v = select(ndc.y, ndc.y + 1.0, is_right); // [0, 1] bottom -> top per eye = 180 deg
 
     let lon = (u - 0.5) * 6.28318530718; // [-PI, +PI] = 360 deg horizontal FOV
-    let lat = (v - 0.5) * 3.14159265359; // [-PI/2, +PI/2] = 180 deg vertical FOV
+    let lat = clamp(v - 0.5, -0.5, 0.5) * 3.14159265359; // [-PI/2, +PI/2] = 180 deg vertical FOV
     let cl = cos(lat);
     let dir_local = vec3f(cl * sin(lon), sin(lat), cl * cos(lon));
     let dir = normalize(
@@ -165,11 +189,11 @@ fn compute_camera_ray(ndc: vec2f) -> CameraRay {
 
   if (abs_vr > 0.5) {
     // Side-by-Side (SBS) Half-Equirectangular VR180:
-    // Left half (ndc.x < 0) = Left Eye (-1), Right half (ndc.x >= 0) = Right Eye (+1)
-    let is_right = ndc.x >= 0.0;
+    // Left half (raw_ndc.x < 0) = Left Eye (-1), Right half (raw_ndc.x >= 0) = Right Eye (+1)
+    let is_right = raw_ndc.x >= 0.0;
     let eye_sign = select(-1.0, 1.0, is_right);
-    let u = select(ndc.x + 1.0, ndc.x, is_right); // [0, 1] per eye
-    let v = ndc.y * 0.5 + 0.5;                    // [0, 1] bottom -> top
+    let u = clamp(select(ndc.x + 1.0, ndc.x, is_right), 0.0, 1.0); // [0, 1] per eye
+    let v = clamp(ndc.y * 0.5 + 0.5, 0.0, 1.0);                    // [0, 1] bottom -> top
 
     let lon = (u - 0.5) * 3.14159265359; // [-PI/2, +PI/2] = 180 deg horizontal FOV
     let lat = (v - 0.5) * 3.14159265359; // [-PI/2, +PI/2] = 180 deg vertical FOV
@@ -186,7 +210,7 @@ fn compute_camera_ray(ndc: vec2f) -> CameraRay {
     return CameraRay(origin, dir, eye_offset);
   }
 
-  let k = max(0.002 * frame.scale * (s + 1.0), 0.00001);
+  let k = max(effective_focal_k(0.002 * frame.scale) * (s + 1.0), 0.00001);
   let unnorm = (ndc.x / k) * frame.rightward
     + (ndc.y * frame.viewport_ratio / k) * frame.upward
     + frame.look_distance * frame.forward;

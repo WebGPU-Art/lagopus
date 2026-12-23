@@ -377,6 +377,8 @@ async function encodeOfflineOpusAudio(muxer, { durationSec, demoId, mood, volume
   return { encoded: true, mood: resolvedMood };
 }
 
+let offlineExportLock = false;
+
 // WebCodecs Offline Frame-Exact Video + Generative Ambient Audio Renderer (4K UHD 3840x2160@60fps)
 export async function renderOfflineWebCodecsVideo({
   durationSec = 6,
@@ -384,6 +386,9 @@ export async function renderOfflineWebCodecsVideo({
   width: targetWidth = null,
   height: targetHeight = null,
   bitrateMbps = 24,
+  hdr = false,
+  ssaa = 1,
+  shutter = 0.5,
   prefix = "lagopus-offline",
   demoId = sharedAmbientAudio.demoId,
   includeAudio = true,
@@ -395,9 +400,14 @@ export async function renderOfflineWebCodecsVideo({
   if (typeof VideoEncoder === "undefined" || typeof VideoFrame === "undefined") {
     throw new Error("WebCodecs VideoEncoder is not supported in this browser");
   }
+  if (offlineExportLock) {
+    throw new Error("Another offline WebCodecs video export is already in progress");
+  }
   const canvas = document.querySelector("canvas");
   if (!canvas) throw new Error("Canvas not found");
 
+  offlineExportLock = true;
+  try {
   const useResize =
     targetWidth &&
     targetHeight &&
@@ -408,24 +418,35 @@ export async function renderOfflineWebCodecsVideo({
   const height = (useResize ? targetHeight : canvas.height) & ~1;
   const totalFrames = Math.max(1, Math.round(durationSec * fps));
   const dt = 1.0 / fps;
+  const effectiveBitrateMbps = hdr ? Math.max(bitrateMbps, 80) : bitrateMbps;
 
-  // Pick highest supported VP9 level for requested resolution/fps (Level 6.2 supports 8K 7680x3840 / 5760x5760)
-  const vp9Candidates = [
-    "vp09.00.62.08",
-    "vp09.00.61.08",
-    "vp09.00.60.08",
-    "vp09.00.52.08",
-    "vp09.00.51.08",
-    "vp09.00.50.08",
-    "vp09.00.41.08",
-    "vp09.00.31.08",
-    "vp09.00.10.08",
-  ];
-  let chosenCodec = "vp09.00.51.08";
+  // Pick highest supported VP9 level; require 10-bit Profile 2 when HDR is requested so 10-bit precision is guaranteed
+  const vp9Candidates = hdr
+    ? [
+        "vp09.02.62.10",
+        "vp09.02.61.10",
+        "vp09.02.60.10",
+        "vp09.02.52.10",
+        "vp09.02.51.10",
+        "vp09.02.50.10",
+        "vp09.02.41.10",
+      ]
+    : [
+        "vp09.00.62.08",
+        "vp09.00.61.08",
+        "vp09.00.60.08",
+        "vp09.00.52.08",
+        "vp09.00.51.08",
+        "vp09.00.50.08",
+        "vp09.00.41.08",
+        "vp09.00.31.08",
+        "vp09.00.10.08",
+      ];
+  let chosenCodec = null;
   const baseCfg = {
     width,
     height,
-    bitrate: Math.round(bitrateMbps * 1_000_000),
+    bitrate: Math.round(effectiveBitrateMbps * 1_000_000),
     framerate: fps,
   };
   for (const codec of vp9Candidates) {
@@ -437,12 +458,19 @@ export async function renderOfflineWebCodecsVideo({
       }
     } catch (_e) {}
   }
+  if (!chosenCodec) {
+    if (hdr) {
+      throw new Error("10-bit VP9 Profile 2 (vp09.02.*.10) is not supported by this browser for HDR capture");
+    }
+    chosenCodec = "vp09.00.51.08";
+  }
 
   const muxer = new MiniWebmMuxer({
     width,
     height,
     fps,
     codecId: "V_VP9",
+    hdr: Boolean(hdr),
     audioSampleRate: 48000,
     audioChannels: 2,
   });
@@ -472,6 +500,21 @@ export async function renderOfflineWebCodecsVideo({
 
   encoder.configure({ ...baseCfg, codec: chosenCodec });
 
+  const prevHdr =
+    typeof window !== "undefined" && typeof window.__lagopusGetHdrMode === "function"
+      ? window.__lagopusGetHdrMode()
+      : false;
+  const prevSsaa =
+    typeof window !== "undefined" && typeof window.__lagopusGetSsaa === "function"
+      ? window.__lagopusGetSsaa()
+      : { samples: 1, shutter: 0.5 };
+
+  if (typeof window !== "undefined" && typeof window.__lagopusSetHdrMode === "function") {
+    window.__lagopusSetHdrMode(Boolean(hdr));
+  }
+  if (typeof window !== "undefined" && typeof window.__lagopusSetSsaa === "function") {
+    window.__lagopusSetSsaa(ssaa, shutter);
+  }
   if (useResize) {
     window.__lagopusSetExportSize(width, height);
   }
@@ -489,10 +532,20 @@ export async function renderOfflineWebCodecsVideo({
         paintLagopusTree();
       }
 
-      const frame = new VideoFrame(canvas, {
-        timestamp: timestampUs,
-        duration: exactDurationUs,
-      });
+      let frame = null;
+      if (
+        hdr &&
+        typeof window !== "undefined" &&
+        typeof window.__lagopusCreateHdrVideoFrame === "function"
+      ) {
+        frame = await window.__lagopusCreateHdrVideoFrame(timestampUs, exactDurationUs);
+      }
+      if (!frame) {
+        frame = new VideoFrame(canvas, {
+          timestamp: timestampUs,
+          duration: exactDurationUs,
+        });
+      }
       encoder.encode(frame, { keyFrame: i % fps === 0 });
       frame.close();
 
@@ -513,6 +566,12 @@ export async function renderOfflineWebCodecsVideo({
         encoder.close();
       } catch (_e) {}
     }
+    if (typeof window !== "undefined" && typeof window.__lagopusSetHdrMode === "function") {
+      window.__lagopusSetHdrMode(prevHdr);
+    }
+    if (typeof window !== "undefined" && typeof window.__lagopusSetSsaa === "function") {
+      window.__lagopusSetSsaa(prevSsaa.samples, prevSsaa.shutter);
+    }
     if (useResize) {
       window.__lagopusSetExportSize(null);
     }
@@ -529,9 +588,15 @@ export async function renderOfflineWebCodecsVideo({
     width,
     height,
     fps,
+    codec: chosenCodec,
+    hdr: Boolean(hdr),
+    ssaa: Math.max(1, Math.round(Number(ssaa) || 1)),
     hasAudio: audioResult.encoded,
     audioMood: audioResult.mood,
   };
+  } finally {
+    offlineExportLock = false;
+  }
 }
 
 // WebCodecs Offline VR180 Stereoscopic Side-by-Side (Half-Equirectangular ODS) Exporter
@@ -543,6 +608,9 @@ export async function renderOfflineVR180Video({
   eyeSize = 2048,
   ipd = 18.0,
   bitrateMbps = 44,
+  hdr = false,
+  ssaa = 1,
+  shutter = 0.5,
   prefix = "lagopus-vr180",
   demoId = sharedAmbientAudio.demoId,
   includeAudio = true,
@@ -567,6 +635,9 @@ export async function renderOfflineVR180Video({
       width: eyeSize * 2,
       height: eyeSize,
       bitrateMbps,
+      hdr,
+      ssaa,
+      shutter,
       prefix: `${prefix}-${fps}fps`,
       demoId,
       includeAudio,
@@ -594,6 +665,9 @@ export async function renderOfflineVR360Video({
   eyeWidth = 2048,
   ipd = 18.0,
   bitrateMbps = 44,
+  hdr = false,
+  ssaa = 1,
+  shutter = 0.5,
   prefix = "lagopus-vr360",
   demoId = sharedAmbientAudio.demoId,
   includeAudio = true,
@@ -616,6 +690,9 @@ export async function renderOfflineVR360Video({
       width: eyeWidth,
       height: eyeWidth, // Over-Under: 2 stacked 2:1 equirectangular eyes -> W x (W/2 + W/2) = W x W
       bitrateMbps,
+      hdr,
+      ssaa,
+      shutter,
       prefix: `${prefix}-${fps}fps`,
       demoId,
       includeAudio,
@@ -640,6 +717,9 @@ export async function renderOfflineSpatialVideo({
   eyeH = 1080,
   ipd = 18.0,
   bitrateMbps = 36,
+  hdr = false,
+  ssaa = 1,
+  shutter = 0.5,
   prefix = "lagopus-spatial",
   demoId = sharedAmbientAudio.demoId,
   includeAudio = true,
@@ -662,6 +742,9 @@ export async function renderOfflineSpatialVideo({
       width: eyeW * 2,
       height: eyeH,
       bitrateMbps,
+      hdr,
+      ssaa,
+      shutter,
       prefix: `${prefix}-${fps}fps`,
       demoId,
       includeAudio,

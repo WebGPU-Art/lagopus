@@ -17,6 +17,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { injectSpatialMetadataFile, inspectSpatialMetadataFile } from "./spatial-metadata.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
@@ -44,6 +45,26 @@ export const ORIGINAL_VR180_BATCH = [
   { demo: "jellyfish-bloom-vr", mode: "vr180", preset: "60fps-8k", title: "Bioluminescent Deep-Sea Jellyfish Bloom (Original VR180)" },
 ];
 
+// 6 High-Dimensional (4D / 6D / 8D) Mathematical & Sculptural Masterpieces with Generative Light Music
+export const HIGHDIM_SHOWCASE_BATCH = [
+  { demo: "calabi-yau-quintic", mode: "2d", preset: "4k60", title: "6D Quintic Calabi-Yau Manifold (SU(3) Projection)" },
+  { demo: "polytope-120cell", mode: "2d", preset: "4k60", title: "4D Regular 120-Cell Polytope (H4 Stereographic)" },
+  { demo: "e8-gosset-lattice", mode: "2d", preset: "4k60", title: "8D E8 Exceptional Lie Group Root Lattice" },
+  { demo: "clifford-duoprism", mode: "2d", preset: "4k60", title: "4D Clifford Flat Torus Loxodromic Lacework" },
+  { demo: "hyperbolic-4d-honeycomb", mode: "2d", preset: "4k60", title: "4D Minkowski Space {4,3,5} Hyperbolic Honeycomb" },
+  { demo: "riemann-minimal-helicoid", mode: "2d", preset: "4k60", title: "4D Bonnet Associate Minimal-Surface Calyx" },
+];
+
+// 6 High-Dimensional (4D / 6D / 8D) Masterpieces in VR180 Stereoscopic Mode + Generative Light Music
+export const HIGHDIM_VR180_BATCH = [
+  { demo: "calabi-yau-quintic", mode: "vr180", preset: "90fps-4k", title: "6D Quintic Calabi-Yau Manifold (VR180)" },
+  { demo: "polytope-120cell", mode: "vr180", preset: "90fps-4k", title: "4D Regular 120-Cell Polytope (VR180)" },
+  { demo: "e8-gosset-lattice", mode: "vr180", preset: "90fps-4k", title: "8D E8 Exceptional Lie Group Root Lattice (VR180)" },
+  { demo: "clifford-duoprism", mode: "vr180", preset: "90fps-4k", title: "4D Clifford Flat Torus Lacework (VR180)" },
+  { demo: "hyperbolic-4d-honeycomb", mode: "vr180", preset: "90fps-4k", title: "4D Minkowski {4,3,5} Hyperbolic Honeycomb (VR180)" },
+  { demo: "riemann-minimal-helicoid", mode: "vr180", preset: "90fps-4k", title: "4D Bonnet Minimal-Surface Calyx (VR180)" },
+];
+
 // 5 Additional Mathematical / Physical Showcase Demos (VR360 max 6K 5760x2880/eye @ 60fps + 2D 4K60)
 export const OTHER_SHOWCASE_BATCH = [
   { demo: "blackhole-lens", mode: "vr360", preset: "60fps-6k", title: "Relativistic Black Hole Gravity Lens (VR360)" },
@@ -69,7 +90,7 @@ function main() {
   const args = process.argv.slice(2);
   if (args.includes("-h") || args.includes("--help")) {
     console.log(`Lagopus Curated Batch 4K Video Renderer
-Usage: node scripts/render-batch.mjs [--group all|vr180|original|others] [--duration 6] [--format moonplayer|mvhevc|both] [--out ./exports] [--skip-existing] [--open]`);
+Usage: node scripts/render-batch.mjs [--group all|highdim|highdim-vr180|vr180|original|others] [--duration 6] [--format moonplayer|mvhevc|both] [--out ./exports] [--skip-existing] [--open]`);
     process.exit(0);
   }
 
@@ -93,8 +114,10 @@ Usage: node scripts/render-batch.mjs [--group all|vr180|original|others] [--dura
   let jobs = [];
   if (group === "vr180") jobs = SHADERTOY_VR180_BATCH;
   else if (group === "original") jobs = ORIGINAL_VR180_BATCH;
+  else if (group === "highdim") jobs = HIGHDIM_SHOWCASE_BATCH;
+  else if (group === "highdim-vr180") jobs = HIGHDIM_VR180_BATCH;
   else if (group === "others") jobs = OTHER_SHOWCASE_BATCH;
-  else jobs = [...SHADERTOY_VR180_BATCH, ...ORIGINAL_VR180_BATCH, ...OTHER_SHOWCASE_BATCH];
+  else jobs = [...HIGHDIM_SHOWCASE_BATCH, ...HIGHDIM_VR180_BATCH, ...SHADERTOY_VR180_BATCH, ...ORIGINAL_VR180_BATCH, ...OTHER_SHOWCASE_BATCH];
 
   console.log(`\n=== Lagopus Batch 4K Render (${jobs.length} jobs, group=${group}, duration=${durationSec}s, format=${formatMode}) ===\n`);
 
@@ -103,7 +126,19 @@ Usage: node scripts/render-batch.mjs [--group all|vr180|original|others] [--dura
   for (let i = 0; i < jobs.length; i++) {
     const item = jobs[i];
     const targets = expectedOutputFiles(item, outDir, formatMode);
-    if (skipExisting && targets.every((t) => fs.existsSync(t) && fs.statSync(t).size > 1024 * 100)) {
+    if (
+      skipExisting &&
+      targets.every((t) => {
+        if (!fs.existsSync(t) || fs.statSync(t).size <= 1024 * 100) return false;
+        if ((item.mode === "vr180" || item.mode === "vr360") && t.toLowerCase().endsWith(".mp4")) {
+          const meta = inspectSpatialMetadataFile(t);
+          if (!meta.hasSt3d || !meta.hasSv3d) {
+            injectSpatialMetadataFile(t, t, { mode: item.mode });
+          }
+        }
+        return true;
+      })
+    ) {
       console.log(`[${i + 1}/${jobs.length}] SKIP (exists): ${targets.map((t) => path.basename(t)).join(", ")}`);
       skipped++;
       continue;

@@ -2332,6 +2332,12 @@
               demo-spec :bamboo-mist-vr "|翠竹晨雾光林 VR180" :orig-180 wgsl-bamboo-mist-vr 16384 false 135.0 $ [] (param-spec :density "|竹林密度" 1.0 0.5 1.8 0.05) (param-spec :breeze "|清风摇曳" 1.0 0.0 2.5 0.05) (param-spec :mist "|晨雾丁达尔" 1.15 0.3 2.4 0.05) (param-spec :speed "|漫步速度" 0.75 0.0 2.5 0.05)
               demo-spec :kinetic-orrery-vr "|黄金浑天仪星穹 VR180" :orig-180 wgsl-kinetic-orrery-vr 24576 false 135.0 $ [] (param-spec :ring_scale "|星环尺度" 1.0 0.6 1.6 0.05) (param-spec :glow "|星核辉光" 1.2 0.3 2.5 0.05) (param-spec :speed "|运转速度" 0.8 0.0 2.5 0.05)
               demo-spec :jellyfish-bloom-vr "|深海发光水母群 VR180" :orig-180 wgsl-jellyfish-bloom-vr 24576 false 135.0 $ [] (param-spec :pulse "|伞膜律动" 1.0 0.3 2.2 0.05) (param-spec :biolum "|荧光强度" 1.25 0.3 2.5 0.05) (param-spec :speed "|漂游速度" 0.75 0.0 2.5 0.05)
+              demo-spec :calabi-yau-quintic "|六维卡拉比-丘流形" :highdim wgsl-calabi-yau-quintic 32768 false 135.0 $ [] (param-spec :degree "|流形阶数" 5.0 3.0 7.0 1.0) (param-spec :rot6d "|六维旋速" 1.0 0.0 2.5 0.05) (param-spec :filigree "|全纯镂空" 0.85 0.0 2.0 0.05) (param-spec :glow "|金脉辉光" 1.2 0.3 2.5 0.05) (param-spec :speed "|演化速度" 0.85 0.0 2.5 0.05)
+              demo-spec :polytope-120cell "|四维正一百二十胞体" :highdim wgsl-polytope-120cell 32768 false 135.0 $ [] (param-spec :tube "|棱架粗细" 1.0 0.4 2.2 0.05) (param-spec :membrane "|胞膜虹彩" 0.65 0.0 1.5 0.05) (param-spec :rot4d "|四维等倾旋" 1.0 0.0 2.5 0.05) (param-spec :glow "|晶顶辉光" 1.2 0.3 2.5 0.05) (param-spec :speed "|演化速度" 0.85 0.0 2.5 0.05)
+              demo-spec :e8-gosset-lattice "|八维 E8 李群晶格" :highdim wgsl-e8-gosset-lattice 49152 false 135.0 $ [] (param-spec :shell "|晶球半径" 1.0 0.6 1.5 0.05) (param-spec :strut "|根系棱宽" 1.0 0.5 1.8 0.05) (param-spec :rot8d "|八维平面旋" 1.0 0.0 2.5 0.05) (param-spec :glow "|根点辉光" 1.2 0.3 2.5 0.05) (param-spec :speed "|演化速度" 0.85 0.0 2.5 0.05)
+              demo-spec :clifford-duoprism "|四维克利福德双环" :highdim wgsl-clifford-duoprism 32768 false 135.0 $ [] (param-spec :shells "|嵌套层数" 3.0 2.0 5.0 1.0) (param-spec :filigree "|斜航镂空" 1.0 0.2 1.8 0.05) (param-spec :rot4d "|四维翻转" 1.0 0.0 2.5 0.05) (param-spec :glow "|釉面辉光" 1.15 0.3 2.5 0.05) (param-spec :speed "|演化速度" 0.85 0.0 2.5 0.05)
+              demo-spec :hyperbolic-4d-honeycomb "|闵氏四维双曲蜂巢" :highdim wgsl-hyperbolic-4d-honeycomb 24576 false 135.0 $ [] (param-spec :aperture "|穹拱柱宽" 1.0 0.5 1.8 0.05) (param-spec :curvature "|洛伦兹曲率" 1.0 0.88 1.18 0.01) (param-spec :glow "|视界辉光" 1.2 0.3 2.5 0.05) (param-spec :speed "|推进速度" 0.85 0.0 2.5 0.05)
+              demo-spec :riemann-minimal-helicoid "|四维极小曲面花萼" :highdim wgsl-riemann-minimal-helicoid 32768 false 135.0 $ [] (param-spec :bonnet "|Bonnet相变" 1.0 0.0 2.5 0.05) (param-spec :genus "|亏格密度" 1.0 0.6 1.7 0.05) (param-spec :iridescence "|琉璃虹彩" 1.15 0.0 2.2 0.05) (param-spec :glow "|玉质透光" 1.15 0.3 2.5 0.05) (param-spec :speed "|演化速度" 0.85 0.0 2.5 0.05)
           :examples $ []
           :schema $ quote $ List OpticalDemoSpec
         'optical-tab? $ %{} 'CodeEntry (:doc |)
@@ -2361,12 +2367,20 @@
           :code $ quote $ def wgsl-blackhole-lens (inline-shader |demo-blackhole-lens)
           :examples $ []
           :schema $ quote String
+        'wgsl-calabi-yau-quintic $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-calabi-yau-quintic (inline-shader |demo-calabi-yau-quintic)
+          :examples $ []
+          :schema $ quote String
         'wgsl-cathedral-glass-vr $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-cathedral-glass-vr (inline-shader |demo-cathedral-glass-vr)
           :examples $ []
           :schema $ quote String
         'wgsl-circuit-trench $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-circuit-trench (inline-shader |demo-circuit-trench)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-clifford-duoprism $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-clifford-duoprism (inline-shader |demo-clifford-duoprism)
           :examples $ []
           :schema $ quote String
         'wgsl-crystal-sculpture $ %{} 'CodeEntry (:doc |)
@@ -2383,6 +2397,10 @@
           :schema $ quote String
         'wgsl-dyson-orb-360 $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-dyson-orb-360 (inline-shader |demo-dyson-orb-360)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-e8-gosset-lattice $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-e8-gosset-lattice (inline-shader |demo-e8-gosset-lattice)
           :examples $ []
           :schema $ quote String
         'wgsl-escher-lattice $ %{} 'CodeEntry (:doc |)
@@ -2403,6 +2421,10 @@
           :schema $ quote String
         'wgsl-hopf-fibration $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-hopf-fibration (inline-shader |demo-hopf-fibration)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-hyperbolic-4d-honeycomb $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-hyperbolic-4d-honeycomb (inline-shader |demo-hyperbolic-4d-honeycomb)
           :examples $ []
           :schema $ quote String
         'wgsl-hyperbolic-dome $ %{} 'CodeEntry (:doc |)
@@ -2449,6 +2471,10 @@
           :code $ quote $ def wgsl-nebula-flight (inline-shader |demo-nebula-flight)
           :examples $ []
           :schema $ quote String
+        'wgsl-polytope-120cell $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-polytope-120cell (inline-shader |demo-polytope-120cell)
+          :examples $ []
+          :schema $ quote String
         'wgsl-prism-chamber $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-prism-chamber (inline-shader |demo-prism-chamber)
           :examples $ []
@@ -2463,6 +2489,10 @@
           :schema $ quote String
         'wgsl-ribbon-prism $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-ribbon-prism (inline-shader |demo-ribbon-prism)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-riemann-minimal-helicoid $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-riemann-minimal-helicoid (inline-shader |demo-riemann-minimal-helicoid)
           :examples $ []
           :schema $ quote String
         'wgsl-schottky-arch $ %{} 'CodeEntry (:doc |)
