@@ -384,6 +384,9 @@ export async function renderOfflineWebCodecsVideo({
   width: targetWidth = null,
   height: targetHeight = null,
   bitrateMbps = 24,
+  hdr = false,
+  ssaa = 1,
+  shutter = 0.5,
   prefix = "lagopus-offline",
   demoId = sharedAmbientAudio.demoId,
   includeAudio = true,
@@ -408,9 +411,11 @@ export async function renderOfflineWebCodecsVideo({
   const height = (useResize ? targetHeight : canvas.height) & ~1;
   const totalFrames = Math.max(1, Math.round(durationSec * fps));
   const dt = 1.0 / fps;
+  const effectiveBitrateMbps = hdr ? Math.max(bitrateMbps, 80) : bitrateMbps;
 
-  // Pick highest supported VP9 level for requested resolution/fps (Level 6.2 supports 8K 7680x3840 / 5760x5760)
+  // Pick highest supported VP9 level (prefer 10-bit Profile 2 when HDR is enabled, fallback to high-bitrate 8-bit Profile 0)
   const vp9Candidates = [
+    ...(hdr ? ["vp09.02.62.10", "vp09.02.60.10", "vp09.02.51.10"] : []),
     "vp09.00.62.08",
     "vp09.00.61.08",
     "vp09.00.60.08",
@@ -425,7 +430,7 @@ export async function renderOfflineWebCodecsVideo({
   const baseCfg = {
     width,
     height,
-    bitrate: Math.round(bitrateMbps * 1_000_000),
+    bitrate: Math.round(effectiveBitrateMbps * 1_000_000),
     framerate: fps,
   };
   for (const codec of vp9Candidates) {
@@ -472,6 +477,21 @@ export async function renderOfflineWebCodecsVideo({
 
   encoder.configure({ ...baseCfg, codec: chosenCodec });
 
+  const prevHdr =
+    typeof window !== "undefined" && typeof window.__lagopusGetHdrMode === "function"
+      ? window.__lagopusGetHdrMode()
+      : false;
+  const prevSsaa =
+    typeof window !== "undefined" && typeof window.__lagopusGetSsaa === "function"
+      ? window.__lagopusGetSsaa()
+      : { samples: 1, shutter: 0.5 };
+
+  if (typeof window !== "undefined" && typeof window.__lagopusSetHdrMode === "function") {
+    window.__lagopusSetHdrMode(Boolean(hdr));
+  }
+  if (typeof window !== "undefined" && typeof window.__lagopusSetSsaa === "function") {
+    window.__lagopusSetSsaa(ssaa, shutter);
+  }
   if (useResize) {
     window.__lagopusSetExportSize(width, height);
   }
@@ -516,6 +536,12 @@ export async function renderOfflineWebCodecsVideo({
     if (useResize) {
       window.__lagopusSetExportSize(null);
     }
+    if (typeof window !== "undefined" && typeof window.__lagopusSetHdrMode === "function") {
+      window.__lagopusSetHdrMode(prevHdr);
+    }
+    if (typeof window !== "undefined" && typeof window.__lagopusSetSsaa === "function") {
+      window.__lagopusSetSsaa(prevSsaa.samples, prevSsaa.shutter);
+    }
   }
 
   const webmBytes = muxer.finalize();
@@ -529,6 +555,9 @@ export async function renderOfflineWebCodecsVideo({
     width,
     height,
     fps,
+    codec: chosenCodec,
+    hdr: Boolean(hdr),
+    ssaa: Math.max(1, Math.round(Number(ssaa) || 1)),
     hasAudio: audioResult.encoded,
     audioMood: audioResult.mood,
   };
@@ -543,6 +572,9 @@ export async function renderOfflineVR180Video({
   eyeSize = 2048,
   ipd = 18.0,
   bitrateMbps = 44,
+  hdr = false,
+  ssaa = 1,
+  shutter = 0.5,
   prefix = "lagopus-vr180",
   demoId = sharedAmbientAudio.demoId,
   includeAudio = true,
@@ -567,6 +599,9 @@ export async function renderOfflineVR180Video({
       width: eyeSize * 2,
       height: eyeSize,
       bitrateMbps,
+      hdr,
+      ssaa,
+      shutter,
       prefix: `${prefix}-${fps}fps`,
       demoId,
       includeAudio,
@@ -594,6 +629,9 @@ export async function renderOfflineVR360Video({
   eyeWidth = 2048,
   ipd = 18.0,
   bitrateMbps = 44,
+  hdr = false,
+  ssaa = 1,
+  shutter = 0.5,
   prefix = "lagopus-vr360",
   demoId = sharedAmbientAudio.demoId,
   includeAudio = true,
@@ -616,6 +654,9 @@ export async function renderOfflineVR360Video({
       width: eyeWidth,
       height: eyeWidth, // Over-Under: 2 stacked 2:1 equirectangular eyes -> W x (W/2 + W/2) = W x W
       bitrateMbps,
+      hdr,
+      ssaa,
+      shutter,
       prefix: `${prefix}-${fps}fps`,
       demoId,
       includeAudio,
@@ -640,6 +681,9 @@ export async function renderOfflineSpatialVideo({
   eyeH = 1080,
   ipd = 18.0,
   bitrateMbps = 36,
+  hdr = false,
+  ssaa = 1,
+  shutter = 0.5,
   prefix = "lagopus-spatial",
   demoId = sharedAmbientAudio.demoId,
   includeAudio = true,
@@ -662,6 +706,9 @@ export async function renderOfflineSpatialVideo({
       width: eyeW * 2,
       height: eyeH,
       bitrateMbps,
+      hdr,
+      ssaa,
+      shutter,
       prefix: `${prefix}-${fps}fps`,
       demoId,
       includeAudio,

@@ -67,6 +67,12 @@ const ASCII_DEMO_NAMES = {
   "bamboo-mist-vr": "BAMBOO MIST",
   "kinetic-orrery-vr": "CELESTIAL ORRERY",
   "jellyfish-bloom-vr": "JELLYFISH BLOOM",
+  "calabi-yau-quintic": "CALABI YAU 6D",
+  "polytope-120cell": "4D 120-CELL",
+  "e8-gosset-lattice": "8D E8 LATTICE",
+  "clifford-duoprism": "4D CLIFFORD TORI",
+  "hyperbolic-4d-honeycomb": "H3 COXETER CELL",
+  "riemann-minimal-helicoid": "BONNET CALYX 4D",
   control: "3D WIDGETS",
 };
 
@@ -91,6 +97,7 @@ const GROUP_BADGE_META = {
   "vr360-3d": { tag: "360-3D", color: "#c084fc" },
   "st-vr180": { tag: "ST-180", color: "#38bdf8" },
   "orig-180": { tag: "ART-180", color: "#fb7185" },
+  highdim: { tag: "HIGHDIM", color: "#f59e0b" },
   classic: { tag: "3D", color: "#64748b" },
 };
 
@@ -144,6 +151,8 @@ export class LagopusCanvasUI {
     this.statusMsg = "";
     this.statusColor = "#7dd3fc";
     this.recElapsedSec = 0;
+    this.offlineSsaa = 2;
+    this.offlineHdr = false;
 
     // Layout geometry (CSS pixels)
     this.pillRect = { x: 14, y: 14, w: 290, h: 32 };
@@ -507,6 +516,29 @@ export class LagopusCanvasUI {
       },
     });
     items.push({
+      kind: "cycle",
+      label: "OFFLINE SSAA",
+      getLabel: () => `${this.offlineSsaa}X HALTON`,
+      stepBy: (delta) => {
+        const choices = [1, 2, 4, 8];
+        const idx = Math.max(0, choices.indexOf(this.offlineSsaa));
+        this.offlineSsaa = choices[(idx + delta + choices.length) % choices.length];
+        this.setStatus(`OFFLINE SSAA: ${this.offlineSsaa}X`, "#99f6e4");
+      },
+    });
+    items.push({
+      kind: "cycle",
+      label: "OFFLINE HDR",
+      getLabel: () => (this.offlineHdr ? "HLG BT.2020" : "SDR BT.709"),
+      stepBy: () => {
+        this.offlineHdr = !this.offlineHdr;
+        this.setStatus(
+          this.offlineHdr ? "OFFLINE TRANSFER: HLG HDR" : "OFFLINE TRANSFER: SDR",
+          "#fde68a"
+        );
+      },
+    });
+    items.push({
       kind: "action",
       label: "[ OFFLINE VR180 90FPS + BGM ]",
       accent: "#38bdf8",
@@ -523,6 +555,12 @@ export class LagopusCanvasUI {
       label: "[ OFFLINE 4K60 10S + BGM (WEBCODECS) ]",
       accent: "#a78bfa",
       run: () => this.runOfflineExport(),
+    });
+    items.push({
+      kind: "action",
+      label: "[ OFFLINE 9:16 SHORTS 4K60 + BGM ]",
+      accent: "#fb7185",
+      run: () => this.runOfflineShortsExport(),
     });
     items.push({
       kind: "action",
@@ -565,8 +603,10 @@ export class LagopusCanvasUI {
         fps,
         width: 3840,
         height: 2160,
-        bitrateMbps: 44,
-        prefix: `lagopus-${this.activeTab}-4k60`,
+        bitrateMbps: this.offlineHdr ? 85 : 44,
+        hdr: this.offlineHdr,
+        ssaa: this.offlineSsaa,
+        prefix: `lagopus-${this.activeTab}-4k60${this.offlineHdr ? "-hdr" : ""}`,
         demoId: this.activeTab,
         onProgress: (cur, tot) => {
           this.setStatus(`OFFLINE 4K60 ${cur}/${tot}`, "#c4b5fd");
@@ -577,6 +617,41 @@ export class LagopusCanvasUI {
       this.setStatus(`DONE 4K60${tag} ${mb}MB (${res.frames}F)`, "#86efac");
     } catch (err) {
       this.setStatus(`WEBCODECS ERR: ${err.message}`, "#fca5a5");
+    } finally {
+      this.offlineBusy = false;
+    }
+  }
+
+  async runOfflineShortsExport() {
+    if (this.offlineBusy) return;
+    this.offlineBusy = true;
+    const durationSec = 10;
+    const fps = 60;
+    const total = durationSec * fps;
+    if (this.activeTab === "lorenz-attractor") {
+      startLorenzFlythrough();
+    }
+    this.setStatus(`SHORTS 9:16 0/${total}...`, "#fda4af");
+    try {
+      const res = await renderOfflineWebCodecsVideo({
+        durationSec,
+        fps,
+        width: 2160,
+        height: 3840,
+        bitrateMbps: this.offlineHdr ? 75 : 42,
+        hdr: this.offlineHdr,
+        ssaa: this.offlineSsaa,
+        prefix: `lagopus-${this.activeTab}-shorts-9x16${this.offlineHdr ? "-hdr" : ""}`,
+        demoId: this.activeTab,
+        onProgress: (cur, tot) => {
+          this.setStatus(`SHORTS 9:16 ${cur}/${tot}`, "#fda4af");
+        },
+      });
+      const mb = (res.bytes / (1024 * 1024)).toFixed(2);
+      const tag = res.hasAudio ? "+BGM" : "";
+      this.setStatus(`DONE 9:16${tag} ${mb}MB (${res.frames}F)`, "#86efac");
+    } catch (err) {
+      this.setStatus(`SHORTS ERR: ${err.message}`, "#fca5a5");
     } finally {
       this.offlineBusy = false;
     }
@@ -595,8 +670,10 @@ export class LagopusCanvasUI {
         fps: 90,
         eyeSize: 2048, // 4096x2048 SBS @ 90fps (matches Vision Pro 90Hz OLED!)
         ipd: 18.0,
-        bitrateMbps: 44,
-        prefix: `lagopus-${this.activeTab}-vr180`,
+        bitrateMbps: this.offlineHdr ? 85 : 44,
+        hdr: this.offlineHdr,
+        ssaa: this.offlineSsaa,
+        prefix: `lagopus-${this.activeTab}-vr180${this.offlineHdr ? "-hdr" : ""}`,
         demoId: this.activeTab,
         onProgress: (cur, tot) => {
           this.setStatus(`VR180 90FPS ${cur}/${tot}`, "#7dd3fc");
@@ -625,8 +702,10 @@ export class LagopusCanvasUI {
         fps: 60,
         eyeWidth: 2048, // 2048x2048 Over-Under (2048x1024/eye) for fast browser export; use API for 4096x4096
         ipd: 18.0,
-        bitrateMbps: 44,
-        prefix: `lagopus-${this.activeTab}-vr360`,
+        bitrateMbps: this.offlineHdr ? 85 : 44,
+        hdr: this.offlineHdr,
+        ssaa: this.offlineSsaa,
+        prefix: `lagopus-${this.activeTab}-vr360${this.offlineHdr ? "-hdr" : ""}`,
         demoId: this.activeTab,
         onProgress: (cur, tot) => {
           this.setStatus(`VR360 60FPS ${cur}/${tot}`, "#d8b4fe");

@@ -50,7 +50,45 @@ let exportSizeOverride = null; // { width, height } when rendering native 4K off
 let savedExportState = null;
 let vrMode = "off"; // "off" | "vr180" | "vr360" | "spatial"
 let vr180Ipd = 18.0;
+let hdrOutputMode = false; // true = ITU-R BT.2100 Rec.2020 HLG HDR OETF output
+const MAX_SSAA_SAMPLES = 8;
+let offlineSsaaSamples = 1; // 1 (realtime) | 2 | 4 | 8 Halton sub-frame supersampling
+let offlineShutterAngle = 0.5; // 0.0 .. 1.0 (0.5 = 180-deg cinema micro-shutter motion blur)
 const activeSceneHandles = new Set();
+
+function halton(index, base) {
+  let result = 0.0;
+  let f = 1.0 / base;
+  let i = index;
+  while (i > 0) {
+    result += f * (i % base);
+    i = Math.floor(i / base);
+    f /= base;
+  }
+  return result;
+}
+
+export function getHdrMode() {
+  return hdrOutputMode;
+}
+
+export function setHdrMode(enabled) {
+  hdrOutputMode = Boolean(enabled);
+  return hdrOutputMode;
+}
+
+export function getSsaaConfig() {
+  return { samples: offlineSsaaSamples, shutter: offlineShutterAngle };
+}
+
+export function setSsaaConfig(samples = 1, shutter = 0.5) {
+  const n = Math.round(Number(samples) || 1);
+  offlineSsaaSamples = Math.max(1, Math.min(MAX_SSAA_SAMPLES, n));
+  if (typeof shutter === "number" && Number.isFinite(shutter)) {
+    offlineShutterAngle = Math.max(0.0, Math.min(1.0, shutter));
+  }
+  return getSsaaConfig();
+}
 
 export function getVrMode() {
   return vrMode;
@@ -204,6 +242,7 @@ let sharedMipSampler = null;
 let sharedMeshFrontPipeline = null;
 let sharedMeshBackPipeline = null;
 let sharedMeshUniformLayout = null;
+let sharedSsaaAccumPipeline = null;
 let sharedFeedbackPipeline = null;
 let sharedBloomPrefilterPipeline = null;
 let sharedBloomDownsamplePipeline = null;
@@ -359,6 +398,26 @@ function ensureSharedResources(device, mipShaderCode, meshGbufferShaderCode, pos
     primitive: { topology: "triangle-list" },
   });
 
+  sharedSsaaAccumPipeline = device.createRenderPipeline({
+    label: "optics@ssaa-accum-pipeline",
+    layout: postPipeLayout,
+    vertex: { module: postMod, entryPoint: "post_vert" },
+    fragment: {
+      module: postMod,
+      entryPoint: "ssaa_accum_frag",
+      targets: [
+        {
+          format: "rgba16float",
+          blend: {
+            color: { srcFactor: "constant", dstFactor: "one", operation: "add" },
+            alpha: { srcFactor: "constant", dstFactor: "one", operation: "add" },
+          },
+        },
+      ],
+    },
+    primitive: { topology: "triangle-list" },
+  });
+
   sharedBloomPrefilterPipeline = device.createRenderPipeline({
     label: "optics@bloom-prefilter",
     layout: postPipeLayout,
@@ -488,19 +547,29 @@ export function createOpticalSceneV2(options) {
     globalThis.__lagopusHandleCompilationInfo?.(info, shader);
   });
 
-  // FrameUniforms (28 floats = 112 bytes; separate Right-Eye buffer for VR180 dual-eye particle pass)
+  // FrameUniforms (28 floats = 112 bytes; pool of MAX_SSAA_SAMPLES buffers for single-submit multi-subframe SSAA)
   const frameArray = new Float32Array(28);
   const frameArrayRight = new Float32Array(28);
-  const frameUniformBuffer = device.createBuffer({
-    label: `${label}@frame-uniform`,
-    size: frameArray.byteLength,
-    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-  });
-  const frameUniformBufferRight = device.createBuffer({
-    label: `${label}@frame-uniform-right`,
-    size: frameArrayRight.byteLength,
-    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-  });
+  const frameUniformPool = [];
+  const frameUniformRightPool = [];
+  for (let s = 0; s < MAX_SSAA_SAMPLES; s++) {
+    frameUniformPool.push(
+      device.createBuffer({
+        label: `${label}@frame-uniform-${s}`,
+        size: frameArray.byteLength,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      })
+    );
+    frameUniformRightPool.push(
+      device.createBuffer({
+        label: `${label}@frame-uniform-right-${s}`,
+        size: frameArrayRight.byteLength,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      })
+    );
+  }
+  const frameUniformBuffer = frameUniformPool[0];
+  const frameUniformBufferRight = frameUniformRightPool[0];
 
   // DemoParams (32 floats = 128 bytes = 8 x vec4f)
   const paramsArray = new Float32Array(32);
@@ -651,25 +720,31 @@ export function createOpticalSceneV2(options) {
     ],
   });
 
-  const uniformBindGroup = device.createBindGroup({
-    layout: uniformLayout,
-    entries: [
-      { binding: 0, resource: { buffer: frameUniformBuffer } },
-      { binding: 1, resource: { buffer: paramsUniformBuffer } },
-    ],
-  });
-  const uniformBindGroupRight = device.createBindGroup({
-    layout: uniformLayout,
-    entries: [
-      { binding: 0, resource: { buffer: frameUniformBufferRight } },
-      { binding: 1, resource: { buffer: paramsUniformBuffer } },
-    ],
-  });
-
-  const meshFrameBindGroup = device.createBindGroup({
-    layout: sharedMeshUniformLayout,
-    entries: [{ binding: 0, resource: { buffer: frameUniformBuffer } }],
-  });
+  const uniformBindGroupPool = frameUniformPool.map((buf) =>
+    device.createBindGroup({
+      layout: uniformLayout,
+      entries: [
+        { binding: 0, resource: { buffer: buf } },
+        { binding: 1, resource: { buffer: paramsUniformBuffer } },
+      ],
+    })
+  );
+  const uniformBindGroupRightPool = frameUniformRightPool.map((buf) =>
+    device.createBindGroup({
+      layout: uniformLayout,
+      entries: [
+        { binding: 0, resource: { buffer: buf } },
+        { binding: 1, resource: { buffer: paramsUniformBuffer } },
+      ],
+    })
+  );
+  const meshFrameBindGroupPool = frameUniformPool.map((buf) =>
+    device.createBindGroup({
+      layout: sharedMeshUniformLayout,
+      entries: [{ binding: 0, resource: { buffer: buf } }],
+    })
+  );
+  const uniformBindGroup = uniformBindGroupPool[0];
 
   const computeParticleBindGroups = [0, 1].map((i) =>
     device.createBindGroup({
@@ -832,6 +907,8 @@ export function createOpticalSceneV2(options) {
   let sceneMipViews = [];
   let mipBindGroups = [];
   let opticsOutTex = null;
+  let ssaaAccumTex = null;
+  let ssaaAccumBindGroup = null;
   let feedbackTex = [null, null];
   let feedbackBindGroups = [null, null];
   let bloomTex = [];
@@ -852,6 +929,7 @@ export function createOpticalSceneV2(options) {
   function destroyOffscreenTextures() {
     if (sceneTex) { sceneTex.destroy(); sceneTex = null; }
     if (opticsOutTex) { opticsOutTex.destroy(); opticsOutTex = null; }
+    if (ssaaAccumTex) { ssaaAccumTex.destroy(); ssaaAccumTex = null; ssaaAccumBindGroup = null; }
     if (feedbackTex[0]) { feedbackTex[0].destroy(); feedbackTex[0] = null; }
     if (feedbackTex[1]) { feedbackTex[1].destroy(); feedbackTex[1] = null; }
     for (const bt of bloomTex) {
@@ -900,7 +978,10 @@ export function createOpticalSceneV2(options) {
       label: `${label}@optics-hdr-out`,
       size: [texW, texH],
       format: hdrFormat,
-      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      usage:
+        GPUTextureUsage.RENDER_ATTACHMENT |
+        GPUTextureUsage.TEXTURE_BINDING |
+        GPUTextureUsage.COPY_DST,
     });
     feedbackTex = [0, 1].map((i) =>
       device.createTexture({
@@ -1131,8 +1212,8 @@ export function createOpticalSceneV2(options) {
       if (disposed) return;
       disposed = true;
       destroyOffscreenTextures();
-      frameUniformBuffer.destroy();
-      frameUniformBufferRight.destroy();
+      frameUniformPool.forEach((b) => b.destroy());
+      frameUniformRightPool.forEach((b) => b.destroy());
       paramsUniformBuffer.destroy();
       postFxUniformBuffer.destroy();
       volumeAccumBuf.destroy();
@@ -1216,16 +1297,56 @@ export function createOpticalSceneV2(options) {
       frameArray[22] =
         vrMode === "spatial" ? -3.0 : vrMode === "vr360" ? -2.0 : vrMode === "vr180" ? -1.0 : 0.0;
       frameArray[23] = vrMode !== "off" ? vr180Ipd : 0.0;
+      frameArray[24] = 0.0;
+      frameArray[25] = 0.0;
+      frameArray[26] = 1.0;
+      frameArray[27] = 0.0;
 
-      device.queue.writeBuffer(frameUniformBuffer, 0, frameArray);
-      if (vrMode !== "off") {
-        frameArrayRight.set(frameArray);
-        frameArrayRight[22] = vrMode === "spatial" ? 3.0 : vrMode === "vr360" ? 2.0 : 1.0; // Right Eye pass for Stage 3 stereo particles
-        device.queue.writeBuffer(frameUniformBufferRight, 0, frameArrayRight);
+      const ssaaCount = Math.max(1, Math.min(MAX_SSAA_SAMPLES, offlineSsaaSamples));
+      if (ssaaCount > 1 && !ssaaAccumTex) {
+        ssaaAccumTex = device.createTexture({
+          label: `${label}@ssaa-hdr-accum`,
+          size: [texW, texH],
+          format: hdrFormat,
+          usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+        });
+        ssaaAccumBindGroup = device.createBindGroup({
+          layout: sharedPostFxLayout,
+          entries: [
+            { binding: 0, resource: sharedMipSampler },
+            { binding: 1, resource: opticsOutTex.createView() },
+            { binding: 2, resource: sharedDummyTex.createView() },
+            { binding: 3, resource: { buffer: postFxUniformBuffer } },
+          ],
+        });
+      }
+
+      for (let s = 0; s < ssaaCount; s++) {
+        const subTime =
+          ssaaCount > 1
+            ? Math.max(0.0, timeSec + ((s + 0.5) / ssaaCount - 0.5) * dtSec * offlineShutterAngle)
+            : timeSec;
+        // Decorrelated per-frame Halton (2, 3) sub-pixel offset in [-0.5, +0.5] pixel -> full-canvas NDC
+        const haltonIdx = (stepIndex % 16) * ssaaCount + s + 1;
+        const jx = ssaaCount > 1 ? halton(haltonIdx, 2) - 0.5 : 0.0;
+        const jy = ssaaCount > 1 ? halton(haltonIdx, 3) - 0.5 : 0.0;
+
+        frameArray[7] = subTime;
+        frameArray[24] = (jx * 2.0) / Math.max(1, canvasW);
+        frameArray[25] = (jy * 2.0) / Math.max(1, canvasH);
+        frameArray[27] = s;
+        device.queue.writeBuffer(frameUniformPool[s], 0, frameArray);
+
+        if (vrMode !== "off") {
+          frameArrayRight.set(frameArray);
+          frameArrayRight[22] = vrMode === "spatial" ? 3.0 : vrMode === "vr360" ? 2.0 : 1.0;
+          device.queue.writeBuffer(frameUniformRightPool[s], 0, frameArrayRight);
+        }
       }
 
       postFxArray[5] = timeSec;
       postFxArray[6] = stepIndex;
+      postFxArray[11] = hdrOutputMode ? 1.0 : 0.0;
       device.queue.writeBuffer(postFxUniformBuffer, 0, postFxArray);
 
       const workgroups = Math.ceil(particleCount / 64);
@@ -1267,138 +1388,169 @@ export function createOpticalSceneV2(options) {
       volPass.dispatchWorkgroups(volDim / 4, volDim / 4, volDim / 4);
       volPass.end();
 
-      // STAGE 2: Optional Dual-Face Mesh G-Buffer
-      if (hasMesh && meshVertexBuf && meshIndexBuf && meshIndexCount > 0) {
-        const backPass = commandEncoder.beginRenderPass({
-          label: `${label}@mesh-back`,
-          colorAttachments: [
-            { view: meshBackTex.createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: "clear", storeOp: "store" },
-          ],
-          depthStencilAttachment: {
-            view: meshDepthTex.createView(),
-            depthClearValue: 0.0,
-            depthLoadOp: "clear",
-            depthStoreOp: "store",
-          },
-        });
-        backPass.setPipeline(sharedMeshBackPipeline);
-        backPass.setBindGroup(0, meshFrameBindGroup);
-        backPass.setVertexBuffer(0, meshVertexBuf);
-        backPass.setIndexBuffer(meshIndexBuf, "uint32");
-        backPass.drawIndexed(meshIndexCount);
-        backPass.end();
+      const ssaaWeight = 1.0 / ssaaCount;
 
-        const frontPass = commandEncoder.beginRenderPass({
-          label: `${label}@mesh-front`,
+      for (let s = 0; s < ssaaCount; s++) {
+        const subUniformBG = uniformBindGroupPool[s];
+        const subUniformRightBG = uniformBindGroupRightPool[s];
+        const subMeshFrameBG = meshFrameBindGroupPool[s];
+
+        // STAGE 2: Optional Dual-Face Mesh G-Buffer
+        if (hasMesh && meshVertexBuf && meshIndexBuf && meshIndexCount > 0) {
+          const backPass = commandEncoder.beginRenderPass({
+            label: `${label}@mesh-back-${s}`,
+            colorAttachments: [
+              { view: meshBackTex.createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: "clear", storeOp: "store" },
+            ],
+            depthStencilAttachment: {
+              view: meshDepthTex.createView(),
+              depthClearValue: 0.0,
+              depthLoadOp: "clear",
+              depthStoreOp: "store",
+            },
+          });
+          backPass.setPipeline(sharedMeshBackPipeline);
+          backPass.setBindGroup(0, subMeshFrameBG);
+          backPass.setVertexBuffer(0, meshVertexBuf);
+          backPass.setIndexBuffer(meshIndexBuf, "uint32");
+          backPass.drawIndexed(meshIndexCount);
+          backPass.end();
+
+          const frontPass = commandEncoder.beginRenderPass({
+            label: `${label}@mesh-front-${s}`,
+            colorAttachments: [
+              { view: meshFrontTex.createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: "clear", storeOp: "store" },
+              { view: meshIdTex.createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: "clear", storeOp: "store" },
+            ],
+            depthStencilAttachment: {
+              view: meshDepthTex.createView(),
+              depthClearValue: 1.0,
+              depthLoadOp: "clear",
+              depthStoreOp: "store",
+            },
+          });
+          frontPass.setPipeline(sharedMeshFrontPipeline);
+          frontPass.setBindGroup(0, subMeshFrameBG);
+          frontPass.setVertexBuffer(0, meshVertexBuf);
+          frontPass.setIndexBuffer(meshIndexBuf, "uint32");
+          frontPass.drawIndexed(meshIndexCount);
+          frontPass.end();
+        }
+
+        // STAGE 3: HDR Particles (4x MSAA hardware resolve for opaque geometric strips) + 4-Level Mipmap
+        const particlePassDesc = {
+          label: `${label}@particles-hdr-${s}`,
           colorAttachments: [
-            { view: meshFrontTex.createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: "clear", storeOp: "store" },
-            { view: meshIdTex.createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: "clear", storeOp: "store" },
+            opaqueParticles && particleMsaaTex
+              ? {
+                  view: particleMsaaTex.createView(),
+                  resolveTarget: sceneMipViews[0],
+                  clearValue: { r: 0, g: 0, b: 0, a: 0 },
+                  loadOp: "clear",
+                  storeOp: "discard",
+                }
+              : {
+                  view: sceneMipViews[0],
+                  clearValue: { r: 0, g: 0, b: 0, a: 0 },
+                  loadOp: "clear",
+                  storeOp: "store",
+                },
           ],
-          depthStencilAttachment: {
-            view: meshDepthTex.createView(),
+        };
+        if (opaqueParticles && particleDepthTex) {
+          particlePassDesc.depthStencilAttachment = {
+            view: particleDepthTex.createView(),
             depthClearValue: 1.0,
             depthLoadOp: "clear",
-            depthStoreOp: "store",
-          },
-        });
-        frontPass.setPipeline(sharedMeshFrontPipeline);
-        frontPass.setBindGroup(0, meshFrameBindGroup);
-        frontPass.setVertexBuffer(0, meshVertexBuf);
-        frontPass.setIndexBuffer(meshIndexBuf, "uint32");
-        frontPass.drawIndexed(meshIndexCount);
-        frontPass.end();
-      }
+            depthStoreOp: "discard",
+          };
+        }
+        const particlePass = commandEncoder.beginRenderPass(particlePassDesc);
+        particlePass.setPipeline(particlePipeline);
+        particlePass.setBindGroup(1, readParticleBindGroups[ping]);
+        if (vrMode === "vr180" || vrMode === "spatial") {
+          const halfW = Math.max(1, Math.floor(texW / 2));
+          particlePass.setViewport(0, 0, halfW, texH, 0, 1);
+          particlePass.setScissorRect(0, 0, halfW, texH);
+          particlePass.setBindGroup(0, subUniformBG);
+          particlePass.draw(6, particleCount, 0, 0);
+          const rightW = Math.max(1, texW - halfW);
+          particlePass.setViewport(halfW, 0, rightW, texH, 0, 1);
+          particlePass.setScissorRect(halfW, 0, rightW, texH);
+          particlePass.setBindGroup(0, subUniformRightBG);
+          particlePass.draw(6, particleCount, 0, 0);
+        } else if (vrMode === "vr360") {
+          const halfH = Math.max(1, Math.floor(texH / 2));
+          particlePass.setViewport(0, 0, texW, halfH, 0, 1);
+          particlePass.setScissorRect(0, 0, texW, halfH);
+          particlePass.setBindGroup(0, subUniformBG);
+          particlePass.draw(6, particleCount, 0, 0);
+          const botH = Math.max(1, texH - halfH);
+          particlePass.setViewport(0, halfH, texW, botH, 0, 1);
+          particlePass.setScissorRect(0, halfH, texW, botH);
+          particlePass.setBindGroup(0, subUniformRightBG);
+          particlePass.draw(6, particleCount, 0, 0);
+        } else {
+          particlePass.setBindGroup(0, subUniformBG);
+          particlePass.draw(6, particleCount, 0, 0);
+        }
+        particlePass.end();
 
-      // STAGE 3: HDR Particles (4x MSAA hardware resolve for opaque geometric strips) + 4-Level Mipmap
-      const particlePassDesc = {
-        label: `${label}@particles-hdr`,
-        colorAttachments: [
-          opaqueParticles && particleMsaaTex
-            ? {
-                view: particleMsaaTex.createView(),
-                resolveTarget: sceneMipViews[0],
-                clearValue: { r: 0, g: 0, b: 0, a: 0 },
-                loadOp: "clear",
-                storeOp: "discard",
-              }
-            : {
-                view: sceneMipViews[0],
-                clearValue: { r: 0, g: 0, b: 0, a: 0 },
-                loadOp: "clear",
-                storeOp: "store",
-              },
-        ],
-      };
-      if (opaqueParticles && particleDepthTex) {
-        particlePassDesc.depthStencilAttachment = {
-          view: particleDepthTex.createView(),
-          depthClearValue: 1.0,
-          depthLoadOp: "clear",
-          depthStoreOp: "discard",
-        };
-      }
-      const particlePass = commandEncoder.beginRenderPass(particlePassDesc);
-      particlePass.setPipeline(particlePipeline);
-      particlePass.setBindGroup(1, readParticleBindGroups[ping]);
-      if (vrMode === "vr180" || vrMode === "spatial") {
-        const halfW = Math.max(1, Math.floor(texW / 2));
-        // Left Eye VR180 half-equirectangular pass (left half)
-        particlePass.setViewport(0, 0, halfW, texH, 0, 1);
-        particlePass.setScissorRect(0, 0, halfW, texH);
-        particlePass.setBindGroup(0, uniformBindGroup);
-        particlePass.draw(6, particleCount, 0, 0);
-        // Right Eye VR180 half-equirectangular pass (right half)
-        const rightW = Math.max(1, texW - halfW);
-        particlePass.setViewport(halfW, 0, rightW, texH, 0, 1);
-        particlePass.setScissorRect(halfW, 0, rightW, texH);
-        particlePass.setBindGroup(0, uniformBindGroupRight);
-        particlePass.draw(6, particleCount, 0, 0);
-      } else if (vrMode === "vr360") {
-        const halfH = Math.max(1, Math.floor(texH / 2));
-        // Left Eye VR360 full-equirectangular pass (top half, y=0..halfH)
-        particlePass.setViewport(0, 0, texW, halfH, 0, 1);
-        particlePass.setScissorRect(0, 0, texW, halfH);
-        particlePass.setBindGroup(0, uniformBindGroup);
-        particlePass.draw(6, particleCount, 0, 0);
-        // Right Eye VR360 full-equirectangular pass (bottom half, y=halfH..texH)
-        const botH = Math.max(1, texH - halfH);
-        particlePass.setViewport(0, halfH, texW, botH, 0, 1);
-        particlePass.setScissorRect(0, halfH, texW, botH);
-        particlePass.setBindGroup(0, uniformBindGroupRight);
-        particlePass.draw(6, particleCount, 0, 0);
-      } else {
-        particlePass.setBindGroup(0, uniformBindGroup);
-        particlePass.draw(6, particleCount, 0, 0);
-      }
-      particlePass.end();
+        for (let m = 0; m < mipLevels - 1; m++) {
+          const mipPass = commandEncoder.beginRenderPass({
+            label: `${label}@mip-${m + 1}-${s}`,
+            colorAttachments: [
+              { view: sceneMipViews[m + 1], clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: "clear", storeOp: "store" },
+            ],
+          });
+          mipPass.setPipeline(sharedMipPipeline);
+          mipPass.setBindGroup(0, mipBindGroups[m]);
+          mipPass.draw(3, 1, 0, 0);
+          mipPass.end();
+        }
 
-      for (let m = 0; m < mipLevels - 1; m++) {
-        const mipPass = commandEncoder.beginRenderPass({
-          label: `${label}@mip-${m + 1}`,
+        // STAGE 4: Fullscreen Optics Composite -> opticsOutTex (HDR)
+        const opticsPass = commandEncoder.beginRenderPass({
+          label: `${label}@optics-hdr-${s}`,
           colorAttachments: [
-            { view: sceneMipViews[m + 1], clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: "clear", storeOp: "store" },
+            { view: opticsOutTex.createView(), clearValue: { r: 0.01, g: 0.015, b: 0.03, a: 1.0 }, loadOp: "clear", storeOp: "store" },
           ],
         });
-        mipPass.setPipeline(sharedMipPipeline);
-        mipPass.setBindGroup(0, mipBindGroups[m]);
-        mipPass.draw(3, 1, 0, 0);
-        mipPass.end();
+        opticsPass.setPipeline(opticsPipeline);
+        opticsPass.setBindGroup(0, subUniformBG);
+        opticsPass.setBindGroup(1, readParticleBindGroups[ping]);
+        opticsPass.setBindGroup(2, sceneTexBindGroup);
+        opticsPass.setBindGroup(3, meshTriBindGroup);
+        opticsPass.draw(3, 1, 0, 0);
+        opticsPass.end();
+
+        if (ssaaCount > 1 && ssaaAccumTex && ssaaAccumBindGroup) {
+          const accumPass = commandEncoder.beginRenderPass({
+            label: `${label}@ssaa-accum-${s}`,
+            colorAttachments: [
+              {
+                view: ssaaAccumTex.createView(),
+                clearValue: { r: 0, g: 0, b: 0, a: 0 },
+                loadOp: s === 0 ? "clear" : "load",
+                storeOp: "store",
+              },
+            ],
+          });
+          accumPass.setPipeline(sharedSsaaAccumPipeline);
+          accumPass.setBlendConstant({ r: ssaaWeight, g: ssaaWeight, b: ssaaWeight, a: ssaaWeight });
+          accumPass.setBindGroup(0, ssaaAccumBindGroup);
+          accumPass.draw(3, 1, 0, 0);
+          accumPass.end();
+        }
       }
 
-      // STAGE 4: Fullscreen Optics Composite -> opticsOutTex (HDR)
-      const opticsPass = commandEncoder.beginRenderPass({
-        label: `${label}@optics-hdr`,
-        colorAttachments: [
-          { view: opticsOutTex.createView(), clearValue: { r: 0.01, g: 0.015, b: 0.03, a: 1.0 }, loadOp: "clear", storeOp: "store" },
-        ],
-      });
-      opticsPass.setPipeline(opticsPipeline);
-      opticsPass.setBindGroup(0, uniformBindGroup);
-      opticsPass.setBindGroup(1, readParticleBindGroups[ping]);
-      opticsPass.setBindGroup(2, sceneTexBindGroup);
-      opticsPass.setBindGroup(3, meshTriBindGroup);
-      opticsPass.draw(3, 1, 0, 0);
-      opticsPass.end();
+      if (ssaaCount > 1 && ssaaAccumTex) {
+        commandEncoder.copyTextureToTexture(
+          { texture: ssaaAccumTex },
+          { texture: opticsOutTex },
+          [texW, texH, 1]
+        );
+      }
 
       // STAGE 5A: Temporal Feedback Blend -> feedbackTex[(ping+1)%2]
       const fbPass = commandEncoder.beginRenderPass({
@@ -1516,6 +1668,10 @@ if (typeof window !== "undefined") {
   window.__lagopusGetVrMode = getVrMode;
   window.__lagopusSetVr180Mode = setVr180Mode;
   window.__lagopusIsVr180Mode = isVr180Mode;
+  window.__lagopusSetHdrMode = setHdrMode;
+  window.__lagopusGetHdrMode = getHdrMode;
+  window.__lagopusSetSsaa = setSsaaConfig;
+  window.__lagopusGetSsaa = getSsaaConfig;
   window.__lagopusWaitGpuIdle = waitGpuIdle;
   window.__lagopusPauseLoop = () => {
     const wasRunning = animRunning;

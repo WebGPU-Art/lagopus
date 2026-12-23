@@ -18,6 +18,11 @@ import { fileURLToPath } from "node:url";
 import { VR180_PRESETS } from "./encode-vr180.mjs";
 import { VR360_PRESETS } from "./encode-vr360.mjs";
 import { SPATIAL_PRESETS } from "./encode-spatial.mjs";
+import {
+  PLATFORM_PRESETS,
+  buildHevcEncodeArgs,
+  resolvePlatformPreset,
+} from "./platform-presets.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
@@ -35,24 +40,38 @@ const MIME_TYPES = {
 };
 
 function printHelp() {
-  console.log(`Lagopus Headless Node.js WebGPU VR Renderer
+  const platLines = Object.values(PLATFORM_PRESETS)
+    .map((p) => `    ${p.id.padEnd(14)} ${p.desc}`)
+    .join("\n");
+  console.log(`Lagopus Headless Node.js WebGPU VR & Multi-Platform HDR Renderer
 Usage:
   node scripts/render-vr.mjs [options]
 
+Target Platform Shortcuts (--platform <name>):
+${platLines}
+    (Aliases: youtube, bilibili, vimeo, quest, portrait, xiaohongshu, douyin, reels)
+
 Options:
-  --demo <id>           Demo ID (e.g. dyson-orb-360, biolum-abyss-360, mirror-lattice-360,
-                        apollonian-cathedral, kaliset-sanctuary, mandelbox-vault, lorenz-attractor)
-                        [default: dyson-orb-360]
-  --mode <mode>         vr180 | vr360 | 2d [default: vr360]
-  --preset <name>       VR180: 60fps-8k (default, 3840x3840/eye), 90fps-6k (2880x2880/eye), 90fps-4k
-                        VR360: 60fps-6k (default, 5760x2880/eye), 90fps-4k, 60fps-4k
-                        Spatial: 4k-60 (default, 3840x2160/eye), 2k-60, 1080p-60
-  --format <fmt>        moonplayer (*_180_LR.mp4 / *_360_TB.mp4) [default], mvhevc (.mov), or both
+  --demo <id>           Demo ID (e.g. calabi-yau-quintic, polytope-120cell, e8-gosset-lattice,
+                        apollonian-cathedral, dyson-orb-360, lorenz-attractor) [default: dyson-orb-360]
+  --platform <name>     Apply canonical platform resolution, framerate, SSAA, 10-bit & VR metadata preset
+  --mode <mode>         vr180 | vr360 | spatial | 2d | portrait [default: vr360]
+  --preset <name>       VR180: youtube-8k60, youtube-5k60, deovr-6k90, 60fps-8k, 90fps-6k, 90fps-4k
+                        VR360: youtube-6k60, 60fps-6k, 90fps-4k, 60fps-4k
+                        Spatial: 4k-60, 2k-60, 1080p-60
+  --format <fmt>        moonplayer (*_180_LR.mp4 / *_360_TB.mp4 + st3d/sv3d) [default], mvhevc (.mov), or both
+  --hdr                 Render & encode 10-bit ITU-R BT.2100 Rec.2020 HLG HDR (Main 10 yuv420p10le)
+  --10bit / --8bit      10-bit Main10 anti-banding HEVC [default: 10-bit] or legacy 8-bit SDR
+  --ssaa <1|2|4|8>      Offline multi-subframe Halton supersampling + micro-shutter motion blur [default: 1, or 2-4 via --platform]
+  --shutter <0..1>      Shutter angle fraction for multi-subframe motion blur [default: 0.5]
+  --width <W>           Custom width for 2d/portrait mode
+  --height <H>          Custom height for 2d/portrait mode
+  --bitrate <Mbps>      Override output HEVC bitrate in Mbps
   --duration <sec>      Video duration in seconds [default: 8]
-  --fps <N>             Override capture FPS
+  --fps <N>             Override capture & output FPS
   --eye <N>             Override WebGPU capture eyeSize (VR180) or eyeWidth (VR360)
   --ipd <N>             Stereo IPD in world units [default: 18.0]
-  --bgm <mood>          auto | cosmic | crystal | deep-sea | quantum | cathedral | mute [default: auto]
+  --bgm <mood>          auto | ethereal | cosmic | crystal | deep-sea | quantum | cathedral | mute [default: auto]
   --out <dir>           Output directory [default: ./exports]
   --open                Open output folder in Finder when finished`);
 }
@@ -229,12 +248,20 @@ async function main() {
   }
 
   let demo = "dyson-orb-360";
-  let mode = "vr360";
+  let platformName = null;
+  let mode = null;
   let presetName = null;
-  let formatMode = "moonplayer";
+  let formatMode = null;
   let durationSec = 8;
   let fpsOverride = null;
   let eyeOverride = null;
+  let widthOverride = null;
+  let heightOverride = null;
+  let bitrateOverride = null;
+  let hdr = false;
+  let bitDepth = 10;
+  let ssaaOverride = null;
+  let shutter = 0.5;
   let ipd = 18.0;
   let bgmMood = "auto";
   let outDir = path.join(repoRoot, "exports");
@@ -243,24 +270,61 @@ async function main() {
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--demo" && args[i + 1]) demo = args[++i];
+    else if (a === "--platform" && args[i + 1]) platformName = args[++i];
     else if (a === "--mode" && args[i + 1]) mode = args[++i].toLowerCase();
     else if (a === "--preset" && args[i + 1]) presetName = args[++i];
     else if (a === "--format" && args[i + 1]) formatMode = args[++i].toLowerCase();
     else if (a === "--duration" && args[i + 1]) durationSec = Math.max(1, Number(args[++i]) || 8);
     else if (a === "--fps" && args[i + 1]) fpsOverride = Math.max(15, Number(args[++i]) || 60);
     else if (a === "--eye" && args[i + 1]) eyeOverride = Math.max(512, Number(args[++i]) || 2048);
+    else if (a === "--width" && args[i + 1]) widthOverride = Math.max(256, Number(args[++i]) & ~1);
+    else if (a === "--height" && args[i + 1]) heightOverride = Math.max(256, Number(args[++i]) & ~1);
+    else if (a === "--bitrate" && args[i + 1]) bitrateOverride = Math.max(5, Number(args[++i]) || 45);
+    else if (a === "--hdr") {
+      hdr = true;
+      bitDepth = 10;
+    } else if (a === "--10bit") bitDepth = 10;
+    else if (a === "--8bit") bitDepth = 8;
+    else if (a === "--ssaa" && args[i + 1]) ssaaOverride = Math.max(1, Math.min(8, Math.round(Number(args[++i]) || 1)));
+    else if (a === "--shutter" && args[i + 1]) shutter = Math.max(0, Math.min(1, Number(args[++i])));
     else if (a === "--ipd" && args[i + 1]) ipd = Number(args[++i]) || 18.0;
     else if (a === "--bgm" && args[i + 1]) bgmMood = args[++i];
     else if (a === "--out" && args[i + 1]) outDir = path.resolve(args[++i]);
     else if (a === "--open") openFinder = true;
   }
 
-  if (!["vr180", "vr360", "spatial", "2d"].includes(mode)) {
-    throw new Error(`Unsupported --mode "${mode}". Use vr180, vr360, spatial, or 2d.`);
+  let platform = null;
+  if (platformName) {
+    platform = resolvePlatformPreset(platformName);
+    if (!platform) {
+      throw new Error(
+        `Unknown --platform "${platformName}". Valid: ${Object.keys(PLATFORM_PRESETS).join(", ")}`
+      );
+    }
+    if (!mode) mode = platform.mode;
+    if (!presetName && platform.vrPreset) presetName = platform.vrPreset;
+    if (!formatMode && platform.format && platform.format !== "mp4") formatMode = platform.format;
+    if (bitDepth !== 8 && platform.bitDepth) bitDepth = platform.bitDepth;
+  }
+
+  if (!mode) mode = "vr360";
+  if (!formatMode) formatMode = "moonplayer";
+  const ssaa = ssaaOverride ?? (platform ? platform.ssaa : 1);
+
+  if (!["vr180", "vr360", "spatial", "2d", "portrait"].includes(mode)) {
+    throw new Error(`Unsupported --mode "${mode}". Use vr180, vr360, spatial, 2d, or portrait.`);
   }
   if (!presetName) {
     presetName =
-      mode === "vr180" ? "60fps-8k" : mode === "vr360" ? "60fps-6k" : mode === "spatial" ? "4k-60" : "4k60";
+      mode === "vr180"
+        ? "60fps-8k"
+        : mode === "vr360"
+          ? "60fps-6k"
+          : mode === "spatial"
+            ? "4k-60"
+            : mode === "portrait"
+              ? "9x16-4k60"
+              : "4k60";
   }
 
   // Ensure dist/ is built
@@ -334,14 +398,21 @@ async function main() {
       throw new Error(readyRes.exceptionDetails.text || "Init failed");
     }
 
+    const hdrTag = hdr ? "HLG-HDR10bit" : `${bitDepth}bit-SDR`;
     let renderExpr = "";
+    let target2dW = 3840;
+    let target2dH = 2160;
+    let target2dFps = 60;
+    let target2dBitrate = 48;
+
     if (mode === "vr180") {
       const preset = VR180_PRESETS[presetName];
       if (!preset) throw new Error(`Unknown VR180 preset "${presetName}"`);
       const fps = fpsOverride || preset.fps;
       const eyeSize = eyeOverride || preset.eyeW;
+      const capBitrate = Math.max(hdr ? 100 : 48, bitrateOverride || preset.bitrateMbps);
       console.log(
-        `→ Rendering VR180 SBS (native): ${eyeSize * 2}x${eyeSize} @ ${fps}fps (${durationSec}s, ${Math.round(
+        `→ Rendering VR180 SBS (${hdrTag}, ${ssaa}x SSAA): ${eyeSize * 2}x${eyeSize} @ ${fps}fps (${durationSec}s, ${Math.round(
           durationSec * fps
         )} frames) + BGM (${bgmMood})...`
       );
@@ -350,7 +421,10 @@ async function main() {
         fps: ${fps},
         eyeSize: ${eyeSize},
         ipd: ${ipd},
-        bitrateMbps: ${Math.max(44, preset.bitrateMbps)},
+        bitrateMbps: ${capBitrate},
+        hdr: ${hdr},
+        ssaa: ${ssaa},
+        shutter: ${shutter},
         prefix: ${JSON.stringify(`lagopus-${demo}-vr180`)},
         demoId: ${JSON.stringify(demo)},
         includeAudio: ${bgmMood !== "mute"},
@@ -361,17 +435,21 @@ async function main() {
       if (!preset) throw new Error(`Unknown VR360 preset "${presetName}"`);
       const fps = fpsOverride || preset.fps;
       const eyeWidth = eyeOverride || preset.eyeW;
+      const capBitrate = Math.max(hdr ? 110 : 55, bitrateOverride || preset.bitrateMbps);
       console.log(
-        `→ Rendering VR360 Over-Under (native): ${eyeWidth}x${eyeWidth} (${eyeWidth}x${eyeWidth / 2}/eye) @ ${fps}fps (${durationSec}s, ${Math.round(
-          durationSec * fps
-        )} frames) + BGM (${bgmMood})...`
+        `→ Rendering VR360 Over-Under (${hdrTag}, ${ssaa}x SSAA): ${eyeWidth}x${eyeWidth} (${eyeWidth}x${
+          eyeWidth / 2
+        }/eye) @ ${fps}fps (${durationSec}s, ${Math.round(durationSec * fps)} frames) + BGM (${bgmMood})...`
       );
       renderExpr = `window.__lagopusRecorder.renderOfflineVR360Video({
         durationSec: ${durationSec},
         fps: ${fps},
         eyeWidth: ${eyeWidth},
         ipd: ${ipd},
-        bitrateMbps: ${Math.max(55, preset.bitrateMbps)},
+        bitrateMbps: ${capBitrate},
+        hdr: ${hdr},
+        ssaa: ${ssaa},
+        shutter: ${shutter},
         prefix: ${JSON.stringify(`lagopus-${demo}-vr360`)},
         demoId: ${JSON.stringify(demo)},
         includeAudio: ${bgmMood !== "mute"},
@@ -384,7 +462,7 @@ async function main() {
       const eyeW = eyeOverride || preset.eyeW;
       const eyeH = eyeOverride ? Math.round((eyeOverride * 9) / 16) & ~1 : preset.eyeH;
       console.log(
-        `→ Rendering Apple Spatial Video SBS (native): ${eyeW * 2}x${eyeH} (${eyeW}x${eyeH}/eye) @ ${fps}fps (${durationSec}s) + BGM (${bgmMood})...`
+        `→ Rendering Apple Spatial Video SBS (${ssaa}x SSAA): ${eyeW * 2}x${eyeH} (${eyeW}x${eyeH}/eye) @ ${fps}fps (${durationSec}s) + BGM (${bgmMood})...`
       );
       renderExpr = `window.__lagopusRecorder.renderOfflineSpatialVideo({
         durationSec: ${durationSec},
@@ -392,22 +470,34 @@ async function main() {
         eyeW: ${eyeW},
         eyeH: ${eyeH},
         ipd: ${ipd},
-        bitrateMbps: ${Math.max(36, preset.bitrateMbps)},
+        bitrateMbps: ${Math.max(36, bitrateOverride || preset.bitrateMbps)},
+        hdr: false,
+        ssaa: ${ssaa},
+        shutter: ${shutter},
         prefix: ${JSON.stringify(`lagopus-${demo}-spatial`)},
         demoId: ${JSON.stringify(demo)},
         includeAudio: ${bgmMood !== "mute"},
         audioMood: ${JSON.stringify(bgmMood)},
       })`;
     } else {
-      const fps = fpsOverride || 60;
-      console.log(`→ Rendering 2D 4K60: 3840x2160 @ ${fps}fps (${durationSec}s) + BGM (${bgmMood})...`);
+      const isPortrait = mode === "portrait";
+      target2dW = widthOverride || (platform && platform.width) || (isPortrait ? 2160 : 3840);
+      target2dH = heightOverride || (platform && platform.height) || (isPortrait ? 3840 : 2160);
+      target2dFps = fpsOverride || (platform && platform.fps) || 60;
+      target2dBitrate = bitrateOverride || (platform && platform.bitrateMbps) || (isPortrait ? 42 : 48);
+      console.log(
+        `→ Rendering ${isPortrait ? "Vertical 9:16 Portrait" : "2D 16:9"} (${hdrTag}, ${ssaa}x SSAA): ${target2dW}x${target2dH} @ ${target2dFps}fps (${durationSec}s) + BGM (${bgmMood})...`
+      );
       renderExpr = `window.__lagopusRecorder.renderOfflineWebCodecsVideo({
         durationSec: ${durationSec},
-        fps: ${fps},
-        width: 3840,
-        height: 2160,
-        bitrateMbps: 44,
-        prefix: ${JSON.stringify(`lagopus-${demo}-2d`)},
+        fps: ${target2dFps},
+        width: ${target2dW},
+        height: ${target2dH},
+        bitrateMbps: ${Math.max(hdr ? 85 : 44, target2dBitrate)},
+        hdr: ${hdr},
+        ssaa: ${ssaa},
+        shutter: ${shutter},
+        prefix: ${JSON.stringify(`lagopus-${demo}-${mode}`)},
         demoId: ${JSON.stringify(demo)},
         includeAudio: ${bgmMood !== "mute"},
         audioMood: ${JSON.stringify(bgmMood)},
@@ -439,8 +529,10 @@ async function main() {
 
     const webmPath = await waitForDownloadedWebm(downloadDir);
 
+    const hdrSuffix = hdr ? "-hdr" : "";
     if (mode === "vr180") {
-      const outStem = path.join(outDir, `${demo}-${presetName}`);
+      const stemBase = platform ? `${demo}-${platform.id}${hdrSuffix}` : `${demo}-${presetName}${hdrSuffix}`;
+      const outStem = path.join(outDir, stemBase);
       const encArgs = [
         path.join(__dirname, "encode-vr180.mjs"),
         webmPath,
@@ -449,14 +541,17 @@ async function main() {
         presetName,
         "--format",
         formatMode,
+        hdr ? "--hdr" : bitDepth === 8 ? "--8bit" : "--10bit",
       ];
+      if (bitrateOverride) encArgs.push("--bitrate", String(bitrateOverride));
       if (!meta.hasAudio && bgmMood !== "mute") {
         encArgs.push("--bgm", bgmMood);
       }
       const res = spawnSync(process.execPath, encArgs, { stdio: "inherit" });
       if (res.status !== 0) process.exit(res.status || 1);
     } else if (mode === "vr360") {
-      const outStem = path.join(outDir, `${demo}-${presetName}`);
+      const stemBase = platform ? `${demo}-${platform.id}${hdrSuffix}` : `${demo}-${presetName}${hdrSuffix}`;
+      const outStem = path.join(outDir, stemBase);
       const encArgs = [
         path.join(__dirname, "encode-vr360.mjs"),
         webmPath,
@@ -465,7 +560,9 @@ async function main() {
         presetName,
         "--format",
         formatMode,
+        hdr ? "--hdr" : bitDepth === 8 ? "--8bit" : "--10bit",
       ];
+      if (bitrateOverride) encArgs.push("--bitrate", String(bitrateOverride));
       if (!meta.hasAudio && bgmMood !== "mute") {
         encArgs.push("--bgm", bgmMood);
       }
@@ -488,19 +585,24 @@ async function main() {
       const res = spawnSync(process.execPath, encArgs, { stdio: "inherit" });
       if (res.status !== 0) process.exit(res.status || 1);
     } else {
-      const outMp4 = path.join(outDir, `${demo}-4k60.mp4`);
+      const tag = platform
+        ? `${platform.suffix}${hdrSuffix}`
+        : mode === "portrait"
+          ? `9x16-4k60${hdrSuffix}`
+          : `4k60${hdrSuffix}`;
+      const outMp4 = path.join(outDir, `${demo}-${tag}.mp4`);
       const ffArgs = [
         "-y",
         "-i",
         webmPath,
-        "-c:v",
-        "hevc_videotoolbox",
-        "-b:v",
-        "44M",
-        "-tag:v",
-        "hvc1",
-        "-pix_fmt",
-        "yuv420p",
+        ...buildHevcEncodeArgs({
+          targetW: target2dW,
+          targetH: target2dH,
+          fps: target2dFps,
+          bitrateMbps: target2dBitrate,
+          bitDepth,
+          hdr,
+        }),
         "-c:a",
         "aac",
         "-b:a",
@@ -511,7 +613,7 @@ async function main() {
       ];
       const res = spawnSync("ffmpeg", ffArgs, { stdio: "inherit" });
       if (res.status !== 0) process.exit(res.status || 1);
-      console.log(`✓ Saved 2D HEVC MP4: ${outMp4}`);
+      console.log(`✓ Saved ${mode === "portrait" ? "9:16 Portrait" : "2D"} ${hdr ? "10-bit HLG HDR" : `${bitDepth}-bit`} HEVC MP4: ${outMp4}`);
     }
 
     if (openFinder && process.platform === "darwin") {

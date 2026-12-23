@@ -22,25 +22,34 @@ import {
   resolveMoodForDemo,
   synthesizeAmbientTrack,
 } from "../runtime/audio-synth.mjs";
+import { injectSpatialMetadataFile } from "./spatial-metadata.mjs";
+import { buildHevcEncodeArgs } from "./platform-presets.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const swiftEncoderPath = path.join(__dirname, "encode-vr180-mvhevc.swift");
 
-// Curated VR360 presets tuned for 1st-Gen Apple Vision Pro (M2 hardware VideoToolbox MV-HEVC decode)
+// Curated VR360 presets tuned for Apple Vision Pro M2, YouTube VR & Quest
 export const VR360_PRESETS = {
   "60fps-4k": {
     eyeW: 4096,
     eyeH: 2048,
     fps: 60,
     bitrateMbps: 75,
-    desc: "Recommended M2 Vision Pro 360° balance (4096x2048/eye, 60fps, 75 Mbps MV-HEVC)",
+    desc: "Recommended M2 Vision Pro 360° balance (4096x2048/eye, 60fps, 75 Mbps)",
   },
   "90fps-4k": {
     eyeW: 3840,
     eyeH: 1920,
     fps: 90,
     bitrateMbps: 95,
-    desc: "Silky 90Hz OLED native refresh 360° (3840x1920/eye, 90fps, 95 Mbps MV-HEVC)",
+    desc: "Silky 90Hz OLED native refresh 360° (3840x1920/eye, 90fps, 95 Mbps)",
+  },
+  "youtube-6k60": {
+    eyeW: 5760,
+    eyeH: 2880,
+    fps: 60,
+    bitrateMbps: 110,
+    desc: "YouTube VR 360° 6K60 Stereo Master (5760x5760 OU, 60fps, 10-bit HEVC + st3d/sv3d)",
   },
   "60fps-6k": {
     eyeW: 5760,
@@ -63,10 +72,12 @@ Presets (tuned for 1st-Gen Apple Vision Pro M2 Micro-OLED ~3660x3200/eye):
 
 Options:
   --format <mode>     mvhevc (Vision Pro Files/Photos .mov) [default],
-                      moonplayer (HEVC hvc1 *_360_TB.mp4 for Moon Player / Skybox),
+                      moonplayer (10-bit HEVC hvc1 *_360_TB.mp4 + YouTube VR st3d/sv3d),
                       or both
+  --hdr               Encode ITU-R BT.2100 Rec.2020 HLG 10-bit HDR (Main 10 p010le)
+  --10bit / --8bit    Select 10-bit Main10 (default: 10-bit anti-banding) or legacy 8-bit SDR
   --bitrate <Mbps>    Override video bitrate in Mbps
-  --bgm [mood]        Synthesize slow ambient BGM if input has no audio (auto|cosmic|crystal|deep-sea|quantum|cathedral)
+  --bgm [mood]        Synthesize slow ambient BGM if input has no audio (auto|cosmic|crystal|deep-sea|quantum|cathedral|ethereal)
   --bgm-vol <0.72>    BGM volume 0.0..1.0`);
 }
 
@@ -83,6 +94,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   let bitrateOverride = null;
   let bgmMood = null;
   let bgmVol = 0.72;
+  let hdr = false;
+  let bitDepth = 10;
 
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
@@ -93,6 +106,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     } else if (a === "--bitrate" && args[i + 1]) {
       const b = Number(args[++i]);
       if (Number.isFinite(b) && b > 5) bitrateOverride = b;
+    } else if (a === "--hdr") {
+      hdr = true;
+      bitDepth = 10;
+    } else if (a === "--10bit") {
+      bitDepth = 10;
+    } else if (a === "--8bit") {
+      bitDepth = 8;
     } else if (a === "--bgm") {
       const next = args[i + 1];
       bgmMood = next && !next.startsWith("-") ? args[++i] : "auto";
@@ -168,14 +188,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         mpArgs.push("-stream_loop", "-1", "-i", tempWavPath);
       }
       mpArgs.push(
-        "-vf", `scale=${targetW}:${targetH}:flags=lanczos`,
-        "-fps_mode", "cfr",
-        "-r", String(preset.fps),
-        "-c:v", "hevc_videotoolbox",
-        "-b:v", `${bitrateMbps}M`,
-        "-tag:v", "hvc1",
-        "-pix_fmt", "yuv420p",
-        "-movflags", "+faststart"
+        ...buildHevcEncodeArgs({
+          targetW,
+          targetH,
+          fps: preset.fps,
+          bitrateMbps,
+          bitDepth,
+          hdr,
+        }),
+        "-movflags",
+        "+faststart"
       );
       if (tempWavPath) {
         mpArgs.push("-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "192k", "-shortest");
@@ -188,7 +210,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       if (mpRes.status !== 0) {
         process.exit(mpRes.status || 1);
       }
-      console.log(`✓ Ready for Moon Player / Skybox VR360 (_360_TB HEVC): ${moonOutput}`);
+      injectSpatialMetadataFile(moonOutput, moonOutput, { mode: "vr360" });
+      console.log(
+        `✓ Ready for YouTube VR / Quest / Moon Player VR360 (${hdr ? "10-bit HLG HDR" : `${bitDepth}-bit`} + st3d/sv3d): ${moonOutput}`
+      );
     }
 
     if (formatMode === "mvhevc" || formatMode === "both") {

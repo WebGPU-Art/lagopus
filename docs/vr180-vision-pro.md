@@ -85,6 +85,41 @@ node scripts/render-vr.mjs --demo dyson-orb-360 --mode vr360 --preset 60fps-4k -
 
 ---
 
+## Multi-Platform Publishing, 10-Bit HLG HDR, Halton SSAA & Spatial Metadata (`st3d` / `sv3d`)
+
+When publishing videos to streaming platforms (**YouTube / YouTube VR, DeoVR, Bilibili, Shorts / Xiaohongshu / Douyin / Reels, Vimeo**), use `--platform <name>` alongside `--hdr` and `--ssaa <1|2|4|8>`:
+
+| `--platform` | Mode & Resolution | FPS | Default SSAA | Encoding & Metadata |
+|---|---|---|---|---|
+| `youtube-vr` (`quest`) | VR180 `7680 × 3840` SBS (`3840²/eye`) | **60 fps** *(avoids 90→60 judder)* | `2x Halton` | 10-bit Main10 HEVC + ISO-BMFF `st3d` (left-right) & `sv3d` (`equi` 180° crop) |
+| `youtube-vr360` | VR360 `5760 × 5760` OU (`5760×2880/eye`) | **60 fps** | `2x Halton` | 10-bit Main10 HEVC + ISO-BMFF `st3d` (top-bottom) & `sv3d` (`equi` 360°) |
+| `deovr` | VR180 `5760 × 2880` SBS (`2880²/eye`) | **90 fps** | `2x Halton` | 10-bit Main10 HEVC + `st3d` & `sv3d` |
+| `youtube-4k` (`vimeo`) | 2D `16:9` `3840 × 2160` | **60 fps** | `4x Halton` | 10-bit Main10 HEVC (`55 Mbps`, supports `--hdr` Rec.2020 HLG) |
+| `bilibili-4k` (`bilibili`) | 2D `16:9` `3840 × 2160` | **60 fps** | `4x Halton` | 10-bit Main10 HEVC (`45 Mbps`, supports `--hdr` B站 HDR 真彩) |
+| `shorts` (`xiaohongshu`, `douyin`) | Portrait `9:16` `2160 × 3840` | **60 fps** | `4x Halton` | Aspect-adapted portrait FOV + 10-bit Main10 HEVC (`42 Mbps`, supports `--hdr`) |
+| `visionpro` | VR180 `5760 × 2880` SBS (`2880²/eye`) | **90 fps** | `2x Halton` | Both native MV-HEVC `.mov` + 10-bit `*_180_LR.mp4` (`st3d`/`sv3d`) |
+
+### Key Quality & Metadata Capabilities
+- **10-bit ITU-R BT.2100 Rec.2020 HLG HDR (`--hdr`)**: Evaluates wide-gamut BT.2020 primaries and the official HLG (`arib-std-b67`) OETF in `shaders/optics-postfx.wgsl` (mapping diffuse scene white `1.0` to `0.75` HLG / ~203 nits while preserving specular caustics & 5-level HDR bloom up to 1000 nits), then hardware-encodes `Main 10` (`yuv420p10le`, `bt2020nc / bt2020 / arib-std-b67`). Even in SDR mode, 10-bit Main10 + Triangular Blue-Noise IGN Dithering is enabled by default to eliminate dark-gradient color banding after platform re-compression.
+- **Offline Multi-Subframe Halton SSAA + Micro-Shutter Blur (`--ssaa 4 --shutter 0.5`)**: Accumulates up to 8 `(2, 3)` Halton sub-pixel jittered & micro-shutter time-offset sub-passes per frame in linear `rgba16float` HDR before bloom and tone-mapping, eliminating sub-pixel fractal/lattice shimmering.
+- **Zero-Dependency Spatial Metadata Injector ([scripts/spatial-metadata.mjs](../scripts/spatial-metadata.mjs))**: Automatically called on every VR180/VR360 `.mp4` export, or run standalone / in batch:
+  ```bash
+  # Render YouTube VR180 10-bit HLG HDR with 2x SSAA + st3d/sv3d + Light-Music BGM
+  node scripts/render-vr.mjs --demo calabi-yau-quintic --platform youtube-vr --hdr --duration 12
+
+  # Render Bilibili / YouTube 4K60 10-bit HLG HDR with 4x Halton SSAA
+  node scripts/render-vr.mjs --demo e8-gosset-lattice --platform bilibili-4k --hdr --ssaa 4 --duration 12
+
+  # Render Vertical 9:16 4K60 for Shorts / Xiaohongshu / Douyin
+  node scripts/render-vr.mjs --demo polytope-120cell --platform shorts --ssaa 4 --duration 12
+
+  # Inspect or retro-inject YouTube VR st3d + sv3d metadata onto existing MP4s
+  node scripts/spatial-metadata.mjs --batch-exports exports
+  node scripts/spatial-metadata.mjs --inspect exports/highdim/calabi-yau-quintic-90fps-4k_180_LR.mp4
+  ```
+
+---
+
 ## Additional Apple Vision Pro Spatial Formats
 
 Beyond VR180 & VR360, Lagopus also supports 3 additional Apple Vision Pro spatial media pipelines:

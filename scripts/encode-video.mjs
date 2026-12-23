@@ -22,6 +22,7 @@ import {
   resolveMoodForDemo,
   synthesizeAmbientTrack,
 } from "../runtime/audio-synth.mjs";
+import { buildHevcEncodeArgs } from "./platform-presets.mjs";
 
 const args = process.argv.slice(2);
 if (args.length === 0 || args.includes("-h") || args.includes("--help")) {
@@ -33,6 +34,8 @@ Usage:
 Options:
   --fps <60>             Output framerate (default: 60)
   --crf <16>             H.264 quality CRF (default: 16)
+  --hevc / --10bit       Use Apple VideoToolbox 10-bit Main10 HEVC (hvc1, anti-banding)
+  --hdr                  Encode 10-bit ITU-R BT.2100 Rec.2020 HLG HDR (Main 10 yuv420p10le)
   --scale <W:H>          Scale filter, e.g. 1920:-2
   --bgm [mood]           Generate & mux slow ambient BGM (${AMBIENT_MOODS.filter((m) => m !== "mute").join("|")})
   --bgm-vol <0.72>       BGM volume 0.0..1.0 (default: 0.72)
@@ -51,6 +54,8 @@ let bgmMood = null;
 let bgmVol = 0.72;
 let explicitDuration = null;
 let exportWavPath = null;
+let useHevc10 = false;
+let useHdr = false;
 
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
@@ -58,6 +63,11 @@ for (let i = 0; i < args.length; i++) {
     fps = args[++i];
   } else if (a === "--crf" && args[i + 1]) {
     crf = args[++i];
+  } else if (a === "--hevc" || a === "--10bit") {
+    useHevc10 = true;
+  } else if (a === "--hdr") {
+    useHevc10 = true;
+    useHdr = true;
   } else if (a === "--scale" && args[i + 1]) {
     scale = args[++i];
   } else if (a === "--bgm") {
@@ -192,20 +202,42 @@ if (tempWavPath) {
   ffmpegArgs.push("-stream_loop", "-1", "-i", tempWavPath);
 }
 
-ffmpegArgs.push(
-  "-fps_mode", "cfr",
-  "-r", fps,
-  "-vf", vfParts.join(","),
-  "-c:v", "libx264",
-  "-profile:v", "high",
-  "-level:v", "5.2",
-  "-preset", "slow",
-  "-crf", crf,
-  "-maxrate", "48M",
-  "-bufsize", "96M",
-  "-g", gop,
-  "-pix_fmt", "yuv420p"
-);
+if (useHevc10) {
+  let targetW = null;
+  let targetH = null;
+  if (scale && /^\d+:\d+$/.test(scale)) {
+    const [sw, sh] = scale.split(":").map(Number);
+    targetW = sw;
+    targetH = sh;
+  }
+  const extraVf = isImageSeq ? [`setpts=N/(${fps}*TB)`] : [];
+  ffmpegArgs.push(
+    ...buildHevcEncodeArgs({
+      targetW,
+      targetH,
+      fps: Number(fps) || 60,
+      bitrateMbps: useHdr ? 55 : 45,
+      bitDepth: 10,
+      hdr: useHdr,
+      extraVfPrefix: extraVf,
+    })
+  );
+} else {
+  ffmpegArgs.push(
+    "-fps_mode", "cfr",
+    "-r", fps,
+    "-vf", vfParts.join(","),
+    "-c:v", "libx264",
+    "-profile:v", "high",
+    "-level:v", "5.2",
+    "-preset", "slow",
+    "-crf", crf,
+    "-maxrate", "48M",
+    "-bufsize", "96M",
+    "-g", gop,
+    "-pix_fmt", "yuv420p"
+  );
+}
 
 if (tempWavPath) {
   ffmpegArgs.push("-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "192k", "-shortest");
