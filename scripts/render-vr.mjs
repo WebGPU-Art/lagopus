@@ -114,6 +114,13 @@ class CdpClient {
       ws.addEventListener("error", (ev) => reject(new Error(`CDP WebSocket error: ${ev.message || "failed"}`)));
       ws.addEventListener("message", (ev) => {
         const msg = JSON.parse(String(ev.data));
+        if (msg.method === "Runtime.consoleAPICalled" && msg.params) {
+          const lvl = msg.params.type;
+          if (lvl === "error" || lvl === "warning") {
+            const txt = (msg.params.args || []).map((a) => a.value ?? a.description ?? "").join(" ");
+            if (txt) console.error(`[chrome ${lvl}] ${txt}`);
+          }
+        }
         if (msg.id && this.pending.has(msg.id)) {
           const { resolve: res, reject: rej } = this.pending.get(msg.id);
           this.pending.delete(msg.id);
@@ -394,6 +401,11 @@ async function main() {
       throw new Error(`WebGPU offline render failed: ${desc}`);
     }
     const meta = renderRes.result?.value || {};
+    if ((meta.bytes || 0) < 1_500_000 && durationSec >= 3) {
+      throw new Error(
+        `Captured WebM is suspiciously small (${meta.bytes} bytes) — likely a WGSL shader error on "${demo}"!`
+      );
+    }
     console.log(
       `✓ WebGPU capture complete: ${meta.frames} frames (${meta.width}x${meta.height} @ ${meta.fps}fps, ${(
         (meta.bytes || 0) /

@@ -51,6 +51,15 @@ const DEMO_MOOD_MAP = {
   "dyson-orb-360": "cosmic",
   "biolum-abyss-360": "deep-sea",
   "mirror-lattice-360": "crystal",
+  "menger-tunnel": "cathedral",
+  "sierpinski-vault": "crystal",
+  "schottky-arch": "cathedral",
+  "truchet-tubes": "quantum",
+  "voronoi-cavern": "deep-sea",
+  "gyroid-reef": "deep-sea",
+  "nebula-flight": "cosmic",
+  "escher-lattice": "cathedral",
+  "circuit-trench": "quantum",
   control: "cathedral",
 };
 

@@ -164,3 +164,11 @@ fn world_to_uv(p: vec3f) -> vec2f {
   let proj = project_point(p);
   return vec2f(proj.ndc.x * 0.5 + 0.5, 0.5 - proj.ndc.y * 0.5);
 }
+
+fn quad_corner(vid: u32) -> vec2f {
+  let corners = array<vec2f, 6>(
+    vec2f(-1.0, -1.0), vec2f( 1.0, -1.0), vec2f(-1.0,  1.0),
+    vec2f( 1.0, -1.0), vec2f( 1.0,  1.0), vec2f(-1.0,  1.0)
+  );
+  return corners[vid % 6u];
+}

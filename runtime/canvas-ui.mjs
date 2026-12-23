@@ -53,6 +53,15 @@ const ASCII_DEMO_NAMES = {
   "dyson-orb-360": "DYSON ORB 360",
   "biolum-abyss-360": "ABYSS DOME 360",
   "mirror-lattice-360": "LATTICE 360",
+  "menger-tunnel": "MENGER TUNNEL",
+  "sierpinski-vault": "SIERPINSKI VAULT",
+  "schottky-arch": "SCHOTTKY ARCH",
+  "truchet-tubes": "TRUCHET TUBES",
+  "voronoi-cavern": "VORONOI CAVERN",
+  "gyroid-reef": "GYROID REEF",
+  "nebula-flight": "NEBULA FLIGHT",
+  "escher-lattice": "ESCHER LATTICE",
+  "circuit-trench": "CIRCUIT TRENCH",
   control: "3D WIDGETS",
 };
 
@@ -75,6 +84,7 @@ const GROUP_BADGE_META = {
   "vr360-sf": { tag: "360-SF", color: "#fbbf24" },
   "vr360-bio": { tag: "360-BIO", color: "#2dd4bf" },
   "vr360-3d": { tag: "360-3D", color: "#c084fc" },
+  "st-vr180": { tag: "ST-180", color: "#38bdf8" },
   classic: { tag: "3D", color: "#64748b" },
 };
 

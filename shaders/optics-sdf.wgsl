@@ -4,6 +4,11 @@ fn sd_sphere(p: vec3f, r: f32) -> f32 {
   return length(p) - r;
 }
 
+fn sd_box(p: vec3f, b: vec3f) -> f32 {
+  let q = abs(p) - b;
+  return length(max(q, vec3f(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0);
+}
+
 fn sd_octahedron(p_in: vec3f, s: f32) -> f32 {
   let p = abs(p_in);
   return (p.x + p.y + p.z - s) * 0.57735027;

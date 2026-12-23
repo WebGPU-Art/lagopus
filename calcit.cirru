@@ -2275,6 +2275,15 @@
               demo-spec :dyson-orb-360 "|戴森球穹顶 360" :vr360-sf wgsl-dyson-orb-360 32768 false 135.0 $ [] (param-spec :lattice_density "|穹壳密格" 1.0 0.5 2.0 0.05) (param-spec :ring_scale "|星环尺度" 1.0 0.6 1.8 0.05) (param-spec :glow "|星核辉光" 1.15 0.3 2.4 0.05) (param-spec :speed "|环流速度" 0.75 0.0 2.5 0.05)
               demo-spec :biolum-abyss-360 "|荧光深海穹 360" :vr360-bio wgsl-biolum-abyss-360 32768 false 135.0 $ [] (param-spec :coral_freq "|珊瑚频率" 1.0 0.5 2.0 0.05) (param-spec :buoyancy "|浮游升力" 1.0 0.0 2.5 0.05) (param-spec :biolum "|荧光强度" 1.2 0.3 2.5 0.05) (param-spec :speed "|洋流速度" 0.75 0.0 2.5 0.05)
               demo-spec :mirror-lattice-360 "|全景晶镜阵 360" :vr360-3d wgsl-mirror-lattice-360 24576 false 135.0 $ [] (param-spec :twist "|晶格扭转" 0.35 -1.5 1.5 0.03) (param-spec :strut "|晶柱粗细" 1.0 0.5 1.8 0.05) (param-spec :prism "|色散强度" 1.15 0.2 2.4 0.05) (param-spec :speed "|演进速度" 0.75 0.0 2.5 0.05)
+              demo-spec :menger-tunnel "|门格尔海绵圣廊" :st-vr180 wgsl-menger-tunnel 16384 false 135.0 $ [] (param-spec :twist "|廊道扭转" 1.0 -2.0 2.0 0.05) (param-spec :carve "|通道宽幅" 1.0 0.6 1.5 0.05) (param-spec :glow "|光柱辉光" 1.15 0.2 2.5 0.05) (param-spec :speed "|穿行速度" 0.8 0.0 2.5 0.05)
+              demo-spec :sierpinski-vault "|谢尔宾斯基八面体穹" :st-vr180 wgsl-sierpinski-vault 16384 false 135.0 $ [] (param-spec :fold_angle "|折迭旋角" 0.28 0.0 1.2 0.02) (param-spec :scale "|分形倍率" 1.88 1.55 2.15 0.02) (param-spec :glow "|晶穹辉光" 1.15 0.2 2.5 0.05) (param-spec :speed "|穿行速度" 0.8 0.0 2.5 0.05)
+              demo-spec :schottky-arch "|伪克莱因大理石拱廊" :st-vr180 wgsl-schottky-arch 16384 false 135.0 $ [] (param-spec :csize "|球反演尺度" 1.08 0.82 1.38 0.02) (param-spec :morph "|拱廊呼吸" 1.0 0.0 2.0 0.05) (param-spec :glow "|金辉强度" 1.15 0.2 2.5 0.05) (param-spec :speed "|穿行速度" 0.8 0.0 2.5 0.05)
+              demo-spec :truchet-tubes "|特鲁谢霓虹管网" :st-vr180 wgsl-truchet-tubes 16384 false 135.0 $ [] (param-spec :tube_r "|管径粗细" 1.0 0.5 1.8 0.05) (param-spec :twist "|空间螺旋" 1.0 -2.0 2.0 0.05) (param-spec :neon "|霓虹辉光" 1.2 0.2 2.5 0.05) (param-spec :speed "|穿行速度" 0.85 0.0 2.5 0.05)
+              demo-spec :voronoi-cavern "|沃罗诺伊晶洞" :st-vr180 wgsl-voronoi-cavern 16384 false 135.0 $ [] (param-spec :cell_freq "|晶胞密度" 1.0 0.5 1.8 0.05) (param-spec :vein_glow "|矿脉辉光" 1.25 0.2 2.5 0.05) (param-spec :carve "|洞道宽度" 1.0 0.65 1.4 0.05) (param-spec :speed "|穿行速度" 0.8 0.0 2.5 0.05)
+              demo-spec :gyroid-reef "|极小曲面珊瑚峡谷" :st-vr180 wgsl-gyroid-reef 16384 false 135.0 $ [] (param-spec :freq "|珊瑚频率" 1.0 0.5 1.8 0.05) (param-spec :caustics "|焦散光幕" 1.2 0.2 2.5 0.05) (param-spec :glow "|水光辉度" 1.1 0.2 2.5 0.05) (param-spec :speed "|穿行速度" 0.8 0.0 2.5 0.05)
+              demo-spec :nebula-flight "|星云体积光飞行" :st-vr180 wgsl-nebula-flight 32768 false 135.0 $ [] (param-spec :density "|星云密度" 1.0 0.4 2.0 0.05) (param-spec :swirl "|旋臂扭转" 1.0 -2.0 2.0 0.05) (param-spec :glow "|星云辉光" 1.2 0.3 2.5 0.05) (param-spec :speed "|航行速度" 0.85 0.0 2.5 0.05)
+              demo-spec :escher-lattice "|埃舍尔螺旋回廊" :st-vr180 wgsl-escher-lattice 16384 false 135.0 $ [] (param-spec :twist "|回廊扭转" 1.0 -2.0 2.0 0.05) (param-spec :arch "|拱门张度" 1.0 0.6 1.4 0.05) (param-spec :glow "|灯火辉光" 1.2 0.2 2.5 0.05) (param-spec :speed "|穿行速度" 0.8 0.0 2.5 0.05)
+              demo-spec :circuit-trench "|赛博分形电路峡谷" :st-vr180 wgsl-circuit-trench 24576 false 135.0 $ [] (param-spec :fold "|折迭尺度" 1.0 0.7 1.35 0.02) (param-spec :trace "|电路光迹" 1.25 0.2 2.5 0.05) (param-spec :glow "|霓虹辉度" 1.2 0.2 2.5 0.05) (param-spec :speed "|穿行速度" 0.85 0.0 2.5 0.05)
           :examples $ []
           :schema $ quote $ List OpticalDemoSpec
         'optical-tab? $ %{} 'CodeEntry (:doc |)
@@ -2300,6 +2309,10 @@
           :code $ quote $ def wgsl-blackhole-lens (inline-shader |demo-blackhole-lens)
           :examples $ []
           :schema $ quote String
+        'wgsl-circuit-trench $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-circuit-trench (inline-shader |demo-circuit-trench)
+          :examples $ []
+          :schema $ quote String
         'wgsl-crystal-sculpture $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-crystal-sculpture (inline-shader |demo-crystal-sculpture)
           :examples $ []
@@ -2316,12 +2329,20 @@
           :code $ quote $ def wgsl-dyson-orb-360 (inline-shader |demo-dyson-orb-360)
           :examples $ []
           :schema $ quote String
+        'wgsl-escher-lattice $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-escher-lattice (inline-shader |demo-escher-lattice)
+          :examples $ []
+          :schema $ quote String
         'wgsl-fractal-zoom $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-fractal-zoom (inline-shader |demo-fractal-zoom)
           :examples $ []
           :schema $ quote String
         'wgsl-gyroid-cathedral $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-gyroid-cathedral (inline-shader |demo-gyroid-cathedral)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-gyroid-reef $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-gyroid-reef (inline-shader |demo-gyroid-reef)
           :examples $ []
           :schema $ quote String
         'wgsl-hopf-fibration $ %{} 'CodeEntry (:doc |)
@@ -2348,12 +2369,20 @@
           :code $ quote $ def wgsl-mandelbox-vault (inline-shader |demo-mandelbox-vault)
           :examples $ []
           :schema $ quote String
+        'wgsl-menger-tunnel $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-menger-tunnel (inline-shader |demo-menger-tunnel)
+          :examples $ []
+          :schema $ quote String
         'wgsl-mesh-nebula $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-mesh-nebula (inline-shader |demo-mesh-nebula)
           :examples $ []
           :schema $ quote String
         'wgsl-mirror-lattice-360 $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-mirror-lattice-360 (inline-shader |demo-mirror-lattice-360)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-nebula-flight $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-nebula-flight (inline-shader |demo-nebula-flight)
           :examples $ []
           :schema $ quote String
         'wgsl-prism-chamber $ %{} 'CodeEntry (:doc |)
@@ -2372,8 +2401,24 @@
           :code $ quote $ def wgsl-ribbon-prism (inline-shader |demo-ribbon-prism)
           :examples $ []
           :schema $ quote String
+        'wgsl-schottky-arch $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-schottky-arch (inline-shader |demo-schottky-arch)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-sierpinski-vault $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-sierpinski-vault (inline-shader |demo-sierpinski-vault)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-truchet-tubes $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-truchet-tubes (inline-shader |demo-truchet-tubes)
+          :examples $ []
+          :schema $ quote String
         'wgsl-tyndall-beams $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-tyndall-beams (inline-shader |demo-tyndall-beams)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-voronoi-cavern $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-voronoi-cavern (inline-shader |demo-voronoi-cavern)
           :examples $ []
           :schema $ quote String
         'wgsl-water-scatter $ %{} 'CodeEntry (:doc |)
