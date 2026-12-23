@@ -44,8 +44,9 @@ Options:
                         apollonian-cathedral, kaliset-sanctuary, mandelbox-vault, lorenz-attractor)
                         [default: dyson-orb-360]
   --mode <mode>         vr180 | vr360 | 2d [default: vr360]
-  --preset <name>       VR180: 90fps-4k (default), 90fps-6k, 60fps-8k
-                        VR360: 60fps-4k (default), 90fps-4k, 60fps-6k
+  --preset <name>       VR180: 60fps-8k (default, 3840x3840/eye), 90fps-6k (2880x2880/eye), 90fps-4k
+                        VR360: 60fps-6k (default, 5760x2880/eye), 90fps-4k, 60fps-4k
+                        Spatial: 4k-60 (default, 3840x2160/eye), 2k-60, 1080p-60
   --format <fmt>        moonplayer (*_180_LR.mp4 / *_360_TB.mp4) [default], mvhevc (.mov), or both
   --duration <sec>      Video duration in seconds [default: 8]
   --fps <N>             Override capture FPS
@@ -259,7 +260,7 @@ async function main() {
   }
   if (!presetName) {
     presetName =
-      mode === "vr180" ? "90fps-4k" : mode === "vr360" ? "60fps-4k" : mode === "spatial" ? "1080p-60" : "4k60";
+      mode === "vr180" ? "60fps-8k" : mode === "vr360" ? "60fps-6k" : mode === "spatial" ? "4k-60" : "4k60";
   }
 
   // Ensure dist/ is built

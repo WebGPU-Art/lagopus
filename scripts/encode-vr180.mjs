@@ -6,7 +6,7 @@
 // Usage:
 //   node scripts/encode-vr180.mjs <input_sbs.webm|mp4|mov> [output_vr180.mov] [options]
 // Options:
-//   --preset <90fps-6k|90fps-4k|60fps-8k>  Vision Pro M2 preset (default: 90fps-6k)
+//   --preset <60fps-8k|90fps-6k|90fps-4k>  Vision Pro M2 preset (default: 60fps-8k = 3840x3840/eye max Micro-OLED clarity)
 //   --format <mvhevc|moonplayer|both>       Output format (default: mvhevc; moonplayer outputs *_180_LR.mp4 HEVC)
 //   --bitrate <Mbps>                        Override video bitrate in Mbps
 //   --bgm [mood]                            Synthesize & mux slow ambient soundtrack (auto|cosmic|crystal|deep-sea|quantum|cathedral)
@@ -46,8 +46,8 @@ export const VR180_PRESETS = {
     eyeW: 3840,
     eyeH: 3840,
     fps: 60,
-    bitrateMbps: 115,
-    desc: "Maximum micro-OLED clarity (3840x3840/eye, 60fps, 115 Mbps MV-HEVC)",
+    bitrateMbps: 120,
+    desc: "Maximum Vision Pro Micro-OLED clarity (3840x3840/eye, 7680x3840 SBS, 60fps, 120 Mbps)",
   },
 };
 
@@ -56,10 +56,10 @@ function printHelp() {
 Usage:
   node scripts/encode-vr180.mjs <input_sbs.webm|mp4|mov> [output_vr180.mov] [options]
 
-Presets (tuned for 1st-Gen Apple Vision Pro M2):
+Presets (tuned for 1st-Gen Apple Vision Pro M2 Micro-OLED ~3660x3200/eye):
+  --preset 60fps-8k   ${VR180_PRESETS["60fps-8k"].desc}  [default]
+  --preset 90fps-6k   ${VR180_PRESETS["90fps-6k"].desc}
   --preset 90fps-4k   ${VR180_PRESETS["90fps-4k"].desc}
-  --preset 90fps-6k   ${VR180_PRESETS["90fps-6k"].desc}  [default]
-  --preset 60fps-8k   ${VR180_PRESETS["60fps-8k"].desc}
 
 Options:
   --format <mode>     mvhevc (Vision Pro Files/Photos .mov) [default],
@@ -78,7 +78,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
 
   const positional = [];
-  let presetName = "90fps-6k";
+  let presetName = "60fps-8k";
   let formatMode = "mvhevc";
   let bitrateOverride = null;
   let bgmMood = null;

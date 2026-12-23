@@ -6,7 +6,7 @@
 // Usage:
 //   node scripts/encode-vr360.mjs <input_ou.webm|mp4|mov> [output_vr360.mov] [options]
 // Options:
-//   --preset <60fps-4k|90fps-4k|60fps-6k>  Vision Pro M2 preset (default: 60fps-4k)
+//   --preset <60fps-6k|90fps-4k|60fps-4k>  Vision Pro M2 preset (default: 60fps-6k = 5760x2880/eye max Micro-OLED 360°)
 //   --format <mvhevc|moonplayer|both>       Output format (default: mvhevc; moonplayer outputs *_360_TB.mp4 HEVC)
 //   --bitrate <Mbps>                        Override video bitrate in Mbps
 //   --bgm [mood]                            Synthesize & mux slow ambient soundtrack (auto|cosmic|crystal|deep-sea|quantum|cathedral)
@@ -46,8 +46,8 @@ export const VR360_PRESETS = {
     eyeW: 5760,
     eyeH: 2880,
     fps: 60,
-    bitrateMbps: 115,
-    desc: "High-detail 360° dome clarity (5760x2880/eye, 60fps, 115 Mbps MV-HEVC)",
+    bitrateMbps: 120,
+    desc: "Maximum Vision Pro Micro-OLED 360° clarity (5760x2880/eye, 5760x5760 OU, 60fps, 120 Mbps)",
   },
 };
 
@@ -56,10 +56,10 @@ function printHelp() {
 Usage:
   node scripts/encode-vr360.mjs <input_ou.webm|mp4|mov> [output_vr360.mov] [options]
 
-Presets (tuned for 1st-Gen Apple Vision Pro M2):
-  --preset 60fps-4k   ${VR360_PRESETS["60fps-4k"].desc}  [default]
+Presets (tuned for 1st-Gen Apple Vision Pro M2 Micro-OLED ~3660x3200/eye):
+  --preset 60fps-6k   ${VR360_PRESETS["60fps-6k"].desc}  [default]
   --preset 90fps-4k   ${VR360_PRESETS["90fps-4k"].desc}
-  --preset 60fps-6k   ${VR360_PRESETS["60fps-6k"].desc}
+  --preset 60fps-4k   ${VR360_PRESETS["60fps-4k"].desc}
 
 Options:
   --format <mode>     mvhevc (Vision Pro Files/Photos .mov) [default],
@@ -78,7 +78,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
 
   const positional = [];
-  let presetName = "60fps-4k";
+  let presetName = "60fps-6k";
   let formatMode = "mvhevc";
   let bitrateOverride = null;
   let bgmMood = null;

@@ -22,33 +22,33 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
 const renderScript = path.join(__dirname, "render-vr.mjs");
 
-// 9 Shadertoy-inspired 3D Spatial Flythroughs tailored for VR180 (native 4096x2048 @ 90fps)
+// 9 Shadertoy-inspired 3D Spatial Flythroughs tailored for VR180 (Vision Pro Micro-OLED max 8K: 3840x3840/eye @ 60fps)
 export const SHADERTOY_VR180_BATCH = [
-  { demo: "menger-tunnel", mode: "vr180", preset: "90fps-4k", title: "Menger Sponge Cathedral (Shane/IQ)" },
-  { demo: "sierpinski-vault", mode: "vr180", preset: "90fps-4k", title: "Sierpinski Octahedral Vault (Knighty)" },
-  { demo: "schottky-arch", mode: "vr180", preset: "90fps-4k", title: "Pseudo-Kleinian Marble Aqueduct (Knighty/Jos Leys)" },
-  { demo: "truchet-tubes", mode: "vr180", preset: "90fps-4k", title: "3D Truchet Neon Pipe Matrix (Shane)" },
-  { demo: "voronoi-cavern", mode: "vr180", preset: "90fps-4k", title: "Voronoi Crystal Cavern (Shane Biomine)" },
-  { demo: "gyroid-reef", mode: "vr180", preset: "90fps-4k", title: "Gyroid Organic Coral Reef (Shane/Kali)" },
-  { demo: "nebula-flight", mode: "vr180", preset: "90fps-4k", title: "Volumetric Cosmic Nebula Flight (Nimitz)" },
-  { demo: "escher-lattice", mode: "vr180", preset: "90fps-4k", title: "Escher Helical Mirror Viaduct (Knighty)" },
-  { demo: "circuit-trench", mode: "vr180", preset: "90fps-4k", title: "Cybernetic Fractal Circuit Trench (Kali)" },
+  { demo: "menger-tunnel", mode: "vr180", preset: "60fps-8k", title: "Menger Sponge Cathedral (Shane/IQ)" },
+  { demo: "sierpinski-vault", mode: "vr180", preset: "60fps-8k", title: "Sierpinski Octahedral Vault (Knighty)" },
+  { demo: "schottky-arch", mode: "vr180", preset: "60fps-8k", title: "Pseudo-Kleinian Marble Aqueduct (Knighty/Jos Leys)" },
+  { demo: "truchet-tubes", mode: "vr180", preset: "60fps-8k", title: "3D Truchet Neon Pipe Matrix (Shane)" },
+  { demo: "voronoi-cavern", mode: "vr180", preset: "60fps-8k", title: "Voronoi Crystal Cavern (Shane Biomine)" },
+  { demo: "gyroid-reef", mode: "vr180", preset: "60fps-8k", title: "Gyroid Organic Coral Reef (Shane/Kali)" },
+  { demo: "nebula-flight", mode: "vr180", preset: "60fps-8k", title: "Volumetric Cosmic Nebula Flight (Nimitz)" },
+  { demo: "escher-lattice", mode: "vr180", preset: "60fps-8k", title: "Escher Helical Mirror Viaduct (Knighty)" },
+  { demo: "circuit-trench", mode: "vr180", preset: "60fps-8k", title: "Cybernetic Fractal Circuit Trench (Kali)" },
 ];
 
-// 5 Original Non-Shadertoy VR180 3D Spatial Art Worlds (Architectural, Natural, Kinetic, Marine)
+// 5 Original Non-Shadertoy VR180 3D Spatial Art Worlds (Vision Pro Micro-OLED max 8K: 3840x3840/eye @ 60fps)
 export const ORIGINAL_VR180_BATCH = [
-  { demo: "cathedral-glass-vr", mode: "vr180", preset: "90fps-4k", title: "Gothic Stained-Glass Cathedral Nave (Original VR180)" },
-  { demo: "torii-lantern-vr", mode: "vr180", preset: "90fps-4k", title: "Thousand Vermilion Torii & Lanterns (Original VR180)" },
-  { demo: "bamboo-mist-vr", mode: "vr180", preset: "90fps-4k", title: "Sunlit Emerald Bamboo Forest & Mist (Original VR180)" },
-  { demo: "kinetic-orrery-vr", mode: "vr180", preset: "90fps-4k", title: "Renaissance Brass Celestial Orrery (Original VR180)" },
-  { demo: "jellyfish-bloom-vr", mode: "vr180", preset: "90fps-4k", title: "Bioluminescent Deep-Sea Jellyfish Bloom (Original VR180)" },
+  { demo: "cathedral-glass-vr", mode: "vr180", preset: "60fps-8k", title: "Gothic Stained-Glass Cathedral Nave (Original VR180)" },
+  { demo: "torii-lantern-vr", mode: "vr180", preset: "60fps-8k", title: "Thousand Vermilion Torii & Lanterns (Original VR180)" },
+  { demo: "bamboo-mist-vr", mode: "vr180", preset: "60fps-8k", title: "Sunlit Emerald Bamboo Forest & Mist (Original VR180)" },
+  { demo: "kinetic-orrery-vr", mode: "vr180", preset: "60fps-8k", title: "Renaissance Brass Celestial Orrery (Original VR180)" },
+  { demo: "jellyfish-bloom-vr", mode: "vr180", preset: "60fps-8k", title: "Bioluminescent Deep-Sea Jellyfish Bloom (Original VR180)" },
 ];
 
-// 5 Additional Mathematical / Physical 4K Showcase Demos (VR360 native 4096x4096@60fps + 2D 4K60)
+// 5 Additional Mathematical / Physical Showcase Demos (VR360 max 6K 5760x2880/eye @ 60fps + 2D 4K60)
 export const OTHER_SHOWCASE_BATCH = [
-  { demo: "blackhole-lens", mode: "vr360", preset: "60fps-4k", title: "Relativistic Black Hole Gravity Lens (VR360)" },
-  { demo: "curl-aurora", mode: "vr360", preset: "60fps-4k", title: "3D Curl-Noise Fluid Aurora (VR360)" },
-  { demo: "kleinian-limit", mode: "vr360", preset: "60fps-4k", title: "Kleinian Limit-Set Crystal Lattice (VR360)" },
+  { demo: "blackhole-lens", mode: "vr360", preset: "60fps-6k", title: "Relativistic Black Hole Gravity Lens (VR360)" },
+  { demo: "curl-aurora", mode: "vr360", preset: "60fps-6k", title: "3D Curl-Noise Fluid Aurora (VR360)" },
+  { demo: "kleinian-limit", mode: "vr360", preset: "60fps-6k", title: "Kleinian Limit-Set Crystal Lattice (VR360)" },
   { demo: "hopf-fibration", mode: "2d", preset: "4k60", title: "4D Hopf Fibration Stereographic Fibers (4K60)" },
   { demo: "quaternion-julia", mode: "2d", preset: "4k60", title: "4D Quaternion Julia Porcelain Sculpture (4K60)" },
 ];

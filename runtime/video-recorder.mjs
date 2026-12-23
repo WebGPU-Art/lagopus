@@ -409,8 +409,9 @@ export async function renderOfflineWebCodecsVideo({
   const totalFrames = Math.max(1, Math.round(durationSec * fps));
   const dt = 1.0 / fps;
 
-  // Pick highest supported VP9 level for requested resolution/fps (Level 6.0/6.1 supports 4096x4096@60fps & 8K)
+  // Pick highest supported VP9 level for requested resolution/fps (Level 6.2 supports 8K 7680x3840 / 5760x5760)
   const vp9Candidates = [
+    "vp09.00.62.08",
     "vp09.00.61.08",
     "vp09.00.60.08",
     "vp09.00.52.08",

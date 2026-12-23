@@ -37,8 +37,8 @@ export const SPATIAL_PRESETS = {
     eyeW: 3840,
     eyeH: 2160,
     fps: 60,
-    bitrateMbps: 75,
-    desc: "Ultra-sharp 4K per-eye Spatial Window (3840x2160/eye, 60fps, 75 Mbps MV-HEVC)",
+    bitrateMbps: 85,
+    desc: "Maximum Vision Pro Micro-OLED Spatial Window (3840x2160/eye, 7680x2160 SBS, 60fps, 85 Mbps)",
   },
 };
 
@@ -51,7 +51,7 @@ Usage: node scripts/encode-spatial.mjs <input_sbs.webm|mp4|mov> [output_stem] [-
   }
 
   const positional = [];
-  let presetName = "1080p-60";
+  let presetName = "4k-60";
   let formatMode = "mvhevc";
   let bitrateOverride = null;
   let bgmMood = null;
