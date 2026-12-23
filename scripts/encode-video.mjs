@@ -68,9 +68,11 @@ for (let i = 0; i < args.length; i++) {
       bgmMood = "auto";
     }
   } else if (a === "--bgm-vol" && args[i + 1]) {
-    bgmVol = Math.max(0, Math.min(1, Number(args[++i]) || 0.72));
+    const v = Number(args[++i]);
+    bgmVol = Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.72;
   } else if (a === "--duration" && args[i + 1]) {
-    explicitDuration = Math.max(1, Number(args[++i]) || 10);
+    const d = Number(args[++i]);
+    explicitDuration = Number.isFinite(d) && d > 0 ? d : 10;
   } else if (a === "--export-wav" && args[i + 1]) {
     exportWavPath = args[++i];
   } else if (a === "--gif") {
@@ -147,21 +149,26 @@ function inferDemoIdFromFilename(name) {
   return "";
 }
 
+let tempDir = null;
 let tempWavPath = null;
 if (bgmMood && bgmMood !== "mute") {
-  const dur = explicitDuration || probeDurationSec(input) || 15;
+  const probedDur = probeDurationSec(input);
+  const dur = explicitDuration || probedDur || 32;
   const demoHint = inferDemoIdFromFilename(parsed.name);
   const resolved = resolveMoodForDemo(demoHint, bgmMood);
+  const loopable = !probedDur || Boolean(explicitDuration && probedDur > explicitDuration);
   const track = synthesizeAmbientTrack({
-    durationSec: dur,
+    durationSec: loopable ? Math.max(12, dur) + 2.5 : dur,
     sampleRate: 48000,
     mood: resolved,
     demoId: demoHint,
     volume: bgmVol,
+    seamlessLoop: loopable,
   });
-  tempWavPath = path.join(os.tmpdir(), `lagopus-bgm-${process.pid}-${Date.now()}.wav`);
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "lagopus-bgm-"));
+  tempWavPath = path.join(tempDir, "bgm.wav");
   fs.writeFileSync(tempWavPath, encodeWavBytes(track.left, track.right, track.sampleRate));
-  console.log(`♪ Synthesized ${dur.toFixed(1)}s ambient soundtrack (mood: ${track.mood})`);
+  console.log(`♪ Synthesized ${track.durationSec.toFixed(1)}s ambient soundtrack (mood: ${track.mood})`);
 }
 
 const vfParts = [];
@@ -181,7 +188,8 @@ if (isImageSeq) {
 }
 ffmpegArgs.push("-i", input);
 if (tempWavPath) {
-  ffmpegArgs.push("-i", tempWavPath);
+  // Loop BGM seamlessly so video is never truncated by a shorter audio track; -shortest ends on video end
+  ffmpegArgs.push("-stream_loop", "-1", "-i", tempWavPath);
 }
 
 ffmpegArgs.push(
@@ -213,8 +221,8 @@ let res;
 try {
   res = spawnSync("ffmpeg", ffmpegArgs, { stdio: "inherit" });
 } finally {
-  if (tempWavPath && fs.existsSync(tempWavPath)) {
-    fs.unlinkSync(tempWavPath);
+  if (tempDir && fs.existsSync(tempDir)) {
+    fs.rmSync(tempDir, { recursive: true, force: true });
   }
 }
 

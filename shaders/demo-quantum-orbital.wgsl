@@ -102,17 +102,19 @@ fn compute_main(@builtin(global_invocation_id) gid: vec3u) {
   var curr_psi = eval_psi(p_norm, mode);
   var curr_prob = curr_psi * curr_psi + 1e-8;
 
-  // 2 Metropolis-Hastings proposals per frame keep the probability density continuously exact during morphing
-  for (var step = 0u; step < 2u; step++) {
-    let h_base = f32(idx) * 0.137 + fract(t * 17.3) * 97.1 + f32(step) * 31.7;
-    let jitter = (vec3f(hash11(h_base + 0.13), hash11(h_base + 1.71), hash11(h_base + 3.29)) - vec3f(0.5)) * 0.24;
-    let cand = p_norm + jitter;
-    let c_psi = eval_psi(cand, mode);
-    let c_prob = c_psi * c_psi + 1e-8;
-    if (length(cand) < 2.35 && (c_prob >= curr_prob || hash11(h_base + 5.91) < c_prob / curr_prob)) {
-      p_norm = cand;
-      curr_psi = c_psi;
-      curr_prob = c_prob;
+  // Gate Metropolis-Hastings evolution on positive speed so speed = 0.0 cleanly freezes the orbital cloud
+  if (speed > 0.001) {
+    for (var step = 0u; step < 2u; step++) {
+      let h_base = f32(idx) * 0.137 + fract(t * 17.3) * 97.1 + f32(step) * 31.7;
+      let jitter = (vec3f(hash11(h_base + 0.13), hash11(h_base + 1.71), hash11(h_base + 3.29)) - vec3f(0.5)) * 0.24;
+      let cand = p_norm + jitter;
+      let c_psi = eval_psi(cand, mode);
+      let c_prob = c_psi * c_psi + 1e-8;
+      if (length(cand) < 2.35 && (c_prob >= curr_prob || hash11(h_base + 5.91) < c_prob / curr_prob)) {
+        p_norm = cand;
+        curr_psi = c_psi;
+        curr_prob = c_prob;
+      }
     }
   }
 

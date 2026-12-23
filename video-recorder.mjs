@@ -84,84 +84,103 @@ export function startCanvasRecording({
 
   if (demoId) sharedAmbientAudio.setDemo(demoId);
   let audioTrack = null;
+  let audioReleased = false;
+  const releaseAudioOnce = () => {
+    if (audioTrack && !audioReleased) {
+      audioReleased = true;
+      sharedAmbientAudio.releaseRecordingTrack();
+    }
+  };
   if (includeAudio && sharedAmbientAudio.effectiveMood() !== "mute") {
     audioTrack = sharedAmbientAudio.acquireRecordingTrack();
   }
 
-  const fmt = pickSupportedVideoFormat(Boolean(audioTrack));
-  if (!fmt) {
-    if (audioTrack) sharedAmbientAudio.releaseRecordingTrack();
-    throw new Error("MediaRecorder is not supported in this browser.");
-  }
-
-  const sessionChunks = [];
-  const sessionStream = canvas.captureStream(fps);
-  let attachedAudio = false;
-  if (audioTrack) {
-    sessionStream.addTrack(audioTrack);
-    attachedAudio = true;
-  }
-
-  let sessionFmt = fmt;
-  const sessionPrefix = prefix;
+  let sessionStream = null;
   let sessionRecorder = null;
+  let sessionFmt = null;
+  let attachedAudio = false;
+  const sessionChunks = [];
+  const sessionPrefix = prefix;
+
   try {
-    const options = {
-      videoBitsPerSecond: Math.round(bitrateMbps * 1_000_000),
+    const fmt = pickSupportedVideoFormat(Boolean(audioTrack));
+    if (!fmt) {
+      throw new Error("MediaRecorder is not supported in this browser.");
+    }
+
+    sessionStream = canvas.captureStream(fps);
+    if (audioTrack) {
+      sessionStream.addTrack(audioTrack);
+      attachedAudio = true;
+    }
+
+    sessionFmt = fmt;
+    try {
+      const options = {
+        videoBitsPerSecond: Math.round(bitrateMbps * 1_000_000),
+      };
+      if (attachedAudio) {
+        options.audioBitsPerSecond = 128_000;
+      }
+      if (sessionFmt.mime) {
+        options.mimeType = sessionFmt.mime;
+      }
+      sessionRecorder = new MediaRecorder(sessionStream, options);
+    } catch (_err) {
+      // Graceful fallback to video-only stream if browser rejects combined AV codec container
+      if (attachedAudio) {
+        sessionStream.removeTrack(audioTrack);
+        releaseAudioOnce();
+        attachedAudio = false;
+      }
+      sessionFmt = pickSupportedVideoFormat(false);
+      const fallbackOpts = { videoBitsPerSecond: Math.round(bitrateMbps * 1_000_000) };
+      if (sessionFmt && sessionFmt.mime) fallbackOpts.mimeType = sessionFmt.mime;
+      sessionRecorder = new MediaRecorder(sessionStream, fallbackOpts);
+    }
+
+    recorder = sessionRecorder;
+    recordingBusy = true;
+
+    sessionRecorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) {
+        sessionChunks.push(ev.data);
+      }
     };
-    if (attachedAudio) {
-      options.audioBitsPerSecond = 128_000;
-    }
-    if (sessionFmt.mime) {
-      options.mimeType = sessionFmt.mime;
-    }
-    sessionRecorder = new MediaRecorder(sessionStream, options);
-  } catch (_err) {
-    // Graceful fallback to video-only stream if browser rejects combined AV codec container
-    if (attachedAudio) {
-      sessionStream.removeTrack(audioTrack);
-      sharedAmbientAudio.releaseRecordingTrack();
-      attachedAudio = false;
-    }
-    sessionFmt = pickSupportedVideoFormat(false);
-    const fallbackOpts = { videoBitsPerSecond: Math.round(bitrateMbps * 1_000_000) };
-    if (sessionFmt && sessionFmt.mime) fallbackOpts.mimeType = sessionFmt.mime;
-    sessionRecorder = new MediaRecorder(sessionStream, fallbackOpts);
-  }
+    sessionRecorder.onstop = () => {
+      if (timerInterval) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+      }
+      sessionStream.getVideoTracks().forEach((t) => t.stop());
+      releaseAudioOnce();
+      const blob = new Blob(sessionChunks, {
+        type: (sessionFmt && sessionFmt.mime) || "video/webm",
+      });
+      const filename = `${sessionPrefix}-${formatTimestamp()}.${(sessionFmt && sessionFmt.ext) || "webm"}`;
+      if (blob.size > 0) {
+        triggerDownload(blob, filename);
+      }
+      if (recorder === sessionRecorder) {
+        recorder = null;
+      }
+      recordingBusy = false;
+      if (onStop) onStop(filename, blob.size, attachedAudio);
+    };
 
-  recorder = sessionRecorder;
-  recordingBusy = true;
-
-  sessionRecorder.ondataavailable = (ev) => {
-    if (ev.data && ev.data.size > 0) {
-      sessionChunks.push(ev.data);
+    recordingStartMs = performance.now();
+    sessionRecorder.start(250);
+  } catch (setupErr) {
+    if (sessionStream) {
+      sessionStream.getVideoTracks().forEach((t) => t.stop());
     }
-  };
-  sessionRecorder.onstop = () => {
-    if (timerInterval) {
-      clearInterval(timerInterval);
-      timerInterval = null;
-    }
-    sessionStream.getVideoTracks().forEach((t) => t.stop());
-    if (attachedAudio) {
-      sharedAmbientAudio.releaseRecordingTrack();
-    }
-    const blob = new Blob(sessionChunks, {
-      type: sessionFmt.mime || "video/webm",
-    });
-    const filename = `${sessionPrefix}-${formatTimestamp()}.${sessionFmt.ext}`;
-    if (blob.size > 0) {
-      triggerDownload(blob, filename);
-    }
+    releaseAudioOnce();
     if (recorder === sessionRecorder) {
       recorder = null;
     }
     recordingBusy = false;
-    if (onStop) onStop(filename, blob.size, attachedAudio);
-  };
-
-  recordingStartMs = performance.now();
-  sessionRecorder.start(250);
+    throw setupErr;
+  }
   if (onTick) {
     onTick(0);
     timerInterval = setInterval(() => {
@@ -289,52 +308,73 @@ async function encodeOfflineOpusAudio(muxer, { durationSec, demoId, mood, volume
   });
 
   let audioErr = null;
-  let chunkCount = 0;
-  const aEncoder = new AudioEncoder({
-    output: (chunk, meta) => {
-      if (meta && meta.decoderConfig && meta.decoderConfig.description) {
-        muxer.setAudioCodecPrivate(meta.decoderConfig.description);
-      }
-      const buf = new Uint8Array(chunk.byteLength);
-      chunk.copyTo(buf);
-      muxer.addAudioChunk(buf, chunk.timestamp);
-      chunkCount++;
-    },
-    error: (err) => {
-      audioErr = err;
-    },
-  });
-
-  aEncoder.configure(audioCfg);
-
-  // Feed 20ms (960 frames @ 48kHz) f32-planar AudioData packets
-  const frameSize = 960;
-  const totalSamples = track.left.length;
-  for (let offset = 0; offset < totalSamples; offset += frameSize) {
-    if (audioErr) break;
-    const count = Math.min(frameSize, totalSamples - offset);
-    const planar = new Float32Array(count * 2);
-    planar.set(track.left.subarray(offset, offset + count), 0);
-    planar.set(track.right.subarray(offset, offset + count), count);
-
-    const ad = new AudioData({
-      format: "f32-planar",
-      sampleRate: 48000,
-      numberOfFrames: count,
-      numberOfChannels: 2,
-      timestamp: Math.round((offset * 1_000_000) / 48000),
-      data: planar,
+  let codecPrivate = null;
+  const pendingAudioChunks = [];
+  let aEncoder = null;
+  try {
+    aEncoder = new AudioEncoder({
+      output: (chunk, meta) => {
+        if (meta && meta.decoderConfig && meta.decoderConfig.description) {
+          codecPrivate = meta.decoderConfig.description;
+        }
+        const buf = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(buf);
+        pendingAudioChunks.push({ buf, timestamp: chunk.timestamp });
+      },
+      error: (err) => {
+        audioErr = err;
+      },
     });
-    aEncoder.encode(ad);
-    ad.close();
-  }
 
-  await aEncoder.flush();
-  aEncoder.close();
-  if (audioErr) {
+    aEncoder.configure(audioCfg);
+
+    // Feed 20ms (960 frames @ 48kHz) f32-planar AudioData packets
+    const frameSize = 960;
+    const totalSamples = track.left.length;
+    for (let offset = 0; offset < totalSamples; offset += frameSize) {
+      if (audioErr || aEncoder.state !== "configured") break;
+      const count = Math.min(frameSize, totalSamples - offset);
+      const planar = new Float32Array(count * 2);
+      planar.set(track.left.subarray(offset, offset + count), 0);
+      planar.set(track.right.subarray(offset, offset + count), count);
+
+      const ad = new AudioData({
+        format: "f32-planar",
+        sampleRate: 48000,
+        numberOfFrames: count,
+        numberOfChannels: 2,
+        timestamp: Math.round((offset * 1_000_000) / 48000),
+        data: planar,
+      });
+      try {
+        aEncoder.encode(ad);
+      } finally {
+        ad.close();
+      }
+    }
+
+    if (!audioErr && aEncoder.state === "configured") {
+      await aEncoder.flush();
+    }
+  } catch (err) {
+    audioErr = err;
+  } finally {
+    if (aEncoder && aEncoder.state !== "closed") {
+      try {
+        aEncoder.close();
+      } catch (_e) {}
+    }
+  }
+  if (audioErr || pendingAudioChunks.length === 0) {
     return { encoded: false, mood: resolvedMood };
   }
-  return { encoded: chunkCount > 0, mood: resolvedMood };
+  if (codecPrivate) {
+    muxer.setAudioCodecPrivate(codecPrivate);
+  }
+  for (const item of pendingAudioChunks) {
+    muxer.addAudioChunk(item.buf, item.timestamp);
+  }
+  return { encoded: true, mood: resolvedMood };
 }
 
 // WebCodecs Offline Frame-Exact Video + Generative Ambient Audio Renderer (4K UHD 3840x2160@60fps)
