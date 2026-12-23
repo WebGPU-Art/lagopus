@@ -102,7 +102,7 @@ When publishing videos to streaming platforms (**YouTube / YouTube VR, DeoVR, Bi
 ### Key Quality & Metadata Capabilities
 - **10-bit ITU-R BT.2100 Rec.2020 HLG HDR (`--hdr`)**: Evaluates wide-gamut BT.2020 primaries and the official HLG (`arib-std-b67`) OETF in `shaders/optics-postfx.wgsl` (mapping diffuse scene white `1.0` to `0.75` HLG / ~203 nits while preserving specular caustics & 5-level HDR bloom up to 1000 nits), then hardware-encodes `Main 10` (`yuv420p10le`, `bt2020nc / bt2020 / arib-std-b67`). Even in SDR mode, 10-bit Main10 + Triangular Blue-Noise IGN Dithering is enabled by default to eliminate dark-gradient color banding after platform re-compression.
 - **Offline Multi-Subframe Halton SSAA + Micro-Shutter Blur (`--ssaa 4 --shutter 0.5`)**: Accumulates up to 8 `(2, 3)` Halton sub-pixel jittered & micro-shutter time-offset sub-passes per frame in linear `rgba16float` HDR before bloom and tone-mapping, eliminating sub-pixel fractal/lattice shimmering.
-- **Zero-Dependency Spatial Metadata Injector ([scripts/spatial-metadata.mjs](../scripts/spatial-metadata.mjs))**: Automatically called on every VR180/VR360 `.mp4` export, or run standalone / in batch:
+- **Zero-Dependency Spatial Metadata Injector ([scripts/spatial-metadata.mjs](../scripts/spatial-metadata.mjs))**: Automatically invoked by the CLI VR encoders (`render-vr.mjs`, `encode-vr180.mjs`, `encode-vr360.mjs`, and `refresh-bgm.mjs`). For standalone browser recordings downloaded via `startCanvasRecording` or existing MP4 folders, run directly:
   ```bash
   # Render YouTube VR180 10-bit HLG HDR with 2x SSAA + st3d/sv3d + Light-Music BGM
   node scripts/render-vr.mjs --demo calabi-yau-quintic --platform youtube-vr --hdr --duration 12
@@ -113,9 +113,10 @@ When publishing videos to streaming platforms (**YouTube / YouTube VR, DeoVR, Bi
   # Render Vertical 9:16 4K60 for Shorts / Xiaohongshu / Douyin
   node scripts/render-vr.mjs --demo polytope-120cell --platform shorts --ssaa 4 --duration 12
 
-  # Inspect or retro-inject YouTube VR st3d + sv3d metadata onto existing MP4s
+  # Tag a standalone browser-recorded MP4 or batch-tag existing *_180_LR / *_360_TB exports
+  node scripts/spatial-metadata.mjs --mode vr180 ~/Downloads/lagopus-recording.mp4
   node scripts/spatial-metadata.mjs --batch-exports exports
-  node scripts/spatial-metadata.mjs --inspect exports/highdim/calabi-yau-quintic-90fps-4k_180_LR.mp4
+  node scripts/spatial-metadata.mjs --inspect exports/calabi-yau-quintic-youtube-vr-hdr_180_LR.mp4
   ```
 
 ---

@@ -148,8 +148,7 @@ export function buildHevcEncodeArgs({
 
   if (hdr) {
     vf.push(
-      "format=gbrp10le",
-      `scale=${wExpr}:${hExpr}:out_color_matrix=bt2020:out_range=tv:flags=lanczos`,
+      `scale=${wExpr}:${hExpr}:flags=lanczos`,
       "format=p010le",
       "setparams=range=tv:color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc"
     );

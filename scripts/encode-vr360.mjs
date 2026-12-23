@@ -133,6 +133,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.error(`Unknown format "${formatMode}". Valid: mvhevc, moonplayer, both`);
     process.exit(1);
   }
+  if (hdr && (formatMode === "mvhevc" || formatMode === "both")) {
+    console.error(
+      "Error: --hdr (10-bit Rec.2020 HLG) is supported with --format moonplayer (.mp4); native MV-HEVC .mov splitter uses 8-bit SDR. Pass --format moonplayer with --hdr, or omit --hdr for MV-HEVC."
+    );
+    process.exit(1);
+  }
 
   const input = positional[0];
   if (!input || !fs.existsSync(input)) {
@@ -204,13 +210,21 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       } else {
         mpArgs.push("-c:a", "aac", "-b:a", "192k");
       }
-      mpArgs.push(moonOutput);
+      const stagingMp4 = `${moonOutput}.enc-tmp-${process.pid}.mp4`;
+      mpArgs.push(stagingMp4);
       console.log(`> ffmpeg ${mpArgs.join(" ")}`);
       const mpRes = spawnSync("ffmpeg", mpArgs, { stdio: "inherit" });
       if (mpRes.status !== 0) {
+        try { if (fs.existsSync(stagingMp4)) fs.unlinkSync(stagingMp4); } catch (_e) {}
         process.exit(mpRes.status || 1);
       }
-      injectSpatialMetadataFile(moonOutput, moonOutput, { mode: "vr360" });
+      try {
+        injectSpatialMetadataFile(stagingMp4, stagingMp4, { mode: "vr360" });
+        fs.renameSync(stagingMp4, moonOutput);
+      } catch (err) {
+        try { if (fs.existsSync(stagingMp4)) fs.unlinkSync(stagingMp4); } catch (_e) {}
+        throw err;
+      }
       console.log(
         `✓ Ready for YouTube VR / Quest / Moon Player VR360 (${hdr ? "10-bit HLG HDR" : `${bitDepth}-bit`} + st3d/sv3d): ${moonOutput}`
       );

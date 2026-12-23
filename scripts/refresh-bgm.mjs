@@ -71,8 +71,12 @@ function inferDemoId(filename) {
   if (base.startsWith("lorenz-flythrough")) return "lorenz-attractor";
   if (base.startsWith("mandelbulb-zoom")) return "fractal-zoom";
   return base
-    .replace(/-(?:90fps-4k|90fps-6k|60fps-8k|60fps-6k|60fps-4k|4k-60|2k-60|1080p-60|4k60|60fps|4k).*$/i, "")
-    .replace(/_(?:180_LR|360_TB|3D_LR)$/i, "");
+    .replace(/_(?:180_LR|360_TB|3D_LR)$/i, "")
+    .replace(/-(?:hdr|spatial)$/i, "")
+    .replace(
+      /-(?:youtube-vr180|youtube-vr360|youtube-vr|youtube-8k60|youtube-6k60|youtube-5k60|youtube-4k60|bilibili-4k60|shorts-9x16-4k60|9x16-4k60|deovr-6k90|deovr|visionpro-6k90|visionpro-vr180|visionpro-vr360|visionpro|90fps-4k|90fps-6k|60fps-8k|60fps-6k|60fps-4k|4k-60|2k-60|1080p-60|4k60|60fps|4k)(?:-hdr|-spatial)?$/i,
+      ""
+    );
 }
 
 function collectVideos(dir) {
@@ -96,7 +100,41 @@ function probeDuration(filePath) {
     { encoding: "utf8" }
   );
   const d = Number((pr.stdout || "").trim());
-  return pr.status === 0 && Number.isFinite(d) && d > 0.2 ? d : 6.0;
+  if (pr.status !== 0 || !Number.isFinite(d) || d <= 0.1) {
+    throw new Error(`ffprobe failed to determine valid duration for ${filePath} (status=${pr.status})`);
+  }
+  return d;
+}
+
+function replaceFileAtomically(srcPath, destPath) {
+  const absDest = path.resolve(destPath);
+  const siblingTmp = `${absDest}.refresh-tmp-${process.pid}-${Date.now()}`;
+  let inFd = null;
+  let outFd = null;
+  try {
+    inFd = fs.openSync(srcPath, "r");
+    outFd = fs.openSync(siblingTmp, "w");
+    const buf = Buffer.allocUnsafe(4 * 1024 * 1024);
+    let pos = 0;
+    const total = fs.fstatSync(inFd).size;
+    while (pos < total) {
+      const n = fs.readSync(inFd, buf, 0, Math.min(buf.length, total - pos), pos);
+      if (n <= 0) throw new Error(`Unexpected EOF copying ${srcPath}`);
+      fs.writeSync(outFd, buf, 0, n);
+      pos += n;
+    }
+    fs.fsyncSync(outFd);
+    fs.closeSync(outFd);
+    outFd = null;
+    fs.closeSync(inFd);
+    inFd = null;
+    fs.renameSync(siblingTmp, absDest);
+  } catch (err) {
+    if (outFd !== null) { try { fs.closeSync(outFd); } catch (_e) {} }
+    if (inFd !== null) { try { fs.closeSync(inFd); } catch (_e) {} }
+    try { if (fs.existsSync(siblingTmp)) fs.unlinkSync(siblingTmp); } catch (_e) {}
+    throw err;
+  }
 }
 
 function main() {
@@ -144,7 +182,11 @@ function main() {
         if (encAac.status !== 0) throw new Error(`AAC encode failed for ${videoPath}`);
         const sw = spawnSync("swift", [swiftScript, videoPath, aacPath, tmpOut], { stdio: "inherit" });
         if (sw.status !== 0) throw new Error(`Swift MV-HEVC passthrough mux failed for ${videoPath}`);
-        fs.copyFileSync(tmpOut, videoPath);
+        const outDur = probeDuration(tmpOut);
+        if (Math.abs(outDur - dur) > 0.6) {
+          throw new Error(`Duration mismatch after MOV remux for ${videoPath}: ${outDur}s vs ${dur}s`);
+        }
+        replaceFileAtomically(tmpOut, videoPath);
       } else {
         const tmpOut = path.join(tmpDir, "out.mp4");
         const ff = spawnSync(
@@ -175,13 +217,17 @@ function main() {
           { stdio: "inherit" }
         );
         if (ff.status !== 0) throw new Error(`FFmpeg remux failed for ${videoPath}`);
+        const outDur = probeDuration(tmpOut);
+        if (Math.abs(outDur - dur) > 0.6) {
+          throw new Error(`Duration mismatch after MP4 remux for ${videoPath}: ${outDur}s vs ${dur}s`);
+        }
         const baseName = path.basename(videoPath);
         if (baseName.includes("_180_LR") || baseName.includes("vr180")) {
           injectSpatialMetadataFile(tmpOut, tmpOut, { mode: "vr180" });
         } else if (baseName.includes("_360_TB") || baseName.includes("vr360")) {
           injectSpatialMetadataFile(tmpOut, tmpOut, { mode: "vr360" });
         }
-        fs.copyFileSync(tmpOut, videoPath);
+        replaceFileAtomically(tmpOut, videoPath);
       }
 
       console.log(

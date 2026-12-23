@@ -205,10 +205,14 @@ if (tempWavPath) {
 if (useHevc10) {
   let targetW = null;
   let targetH = null;
-  if (scale && /^\d+:\d+$/.test(scale)) {
-    const [sw, sh] = scale.split(":").map(Number);
-    targetW = sw;
-    targetH = sh;
+  if (scale && scale.includes(":")) {
+    const idx = scale.indexOf(":");
+    const sw = scale.slice(0, idx).trim();
+    const sh = scale.slice(idx + 1).trim();
+    if (sw && sh) {
+      targetW = sw;
+      targetH = sh;
+    }
   }
   const extraVf = isImageSeq ? [`setpts=N/(${fps}*TB)`] : [];
   ffmpegArgs.push(

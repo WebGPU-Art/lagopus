@@ -596,6 +596,13 @@ export class LagopusCanvasUI {
     if (this.activeTab === "lorenz-attractor") {
       startLorenzFlythrough();
     }
+    const prevVr =
+      typeof window !== "undefined" && typeof window.__lagopusGetVrMode === "function"
+        ? window.__lagopusGetVrMode()
+        : "off";
+    if (typeof window !== "undefined" && typeof window.__lagopusSetVrMode === "function") {
+      window.__lagopusSetVrMode("off");
+    }
     this.setStatus(`OFFLINE 4K60 0/${total}...`, "#c4b5fd");
     try {
       const res = await renderOfflineWebCodecsVideo({
@@ -618,6 +625,9 @@ export class LagopusCanvasUI {
     } catch (err) {
       this.setStatus(`WEBCODECS ERR: ${err.message}`, "#fca5a5");
     } finally {
+      if (typeof window !== "undefined" && typeof window.__lagopusSetVrMode === "function") {
+        window.__lagopusSetVrMode(prevVr);
+      }
       this.offlineBusy = false;
     }
   }
@@ -630,6 +640,13 @@ export class LagopusCanvasUI {
     const total = durationSec * fps;
     if (this.activeTab === "lorenz-attractor") {
       startLorenzFlythrough();
+    }
+    const prevVr =
+      typeof window !== "undefined" && typeof window.__lagopusGetVrMode === "function"
+        ? window.__lagopusGetVrMode()
+        : "off";
+    if (typeof window !== "undefined" && typeof window.__lagopusSetVrMode === "function") {
+      window.__lagopusSetVrMode("off");
     }
     this.setStatus(`SHORTS 9:16 0/${total}...`, "#fda4af");
     try {
@@ -653,6 +670,9 @@ export class LagopusCanvasUI {
     } catch (err) {
       this.setStatus(`SHORTS ERR: ${err.message}`, "#fca5a5");
     } finally {
+      if (typeof window !== "undefined" && typeof window.__lagopusSetVrMode === "function") {
+        window.__lagopusSetVrMode(prevVr);
+      }
       this.offlineBusy = false;
     }
   }

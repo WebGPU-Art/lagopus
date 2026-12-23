@@ -377,6 +377,8 @@ async function encodeOfflineOpusAudio(muxer, { durationSec, demoId, mood, volume
   return { encoded: true, mood: resolvedMood };
 }
 
+let offlineExportLock = false;
+
 // WebCodecs Offline Frame-Exact Video + Generative Ambient Audio Renderer (4K UHD 3840x2160@60fps)
 export async function renderOfflineWebCodecsVideo({
   durationSec = 6,
@@ -398,9 +400,14 @@ export async function renderOfflineWebCodecsVideo({
   if (typeof VideoEncoder === "undefined" || typeof VideoFrame === "undefined") {
     throw new Error("WebCodecs VideoEncoder is not supported in this browser");
   }
+  if (offlineExportLock) {
+    throw new Error("Another offline WebCodecs video export is already in progress");
+  }
   const canvas = document.querySelector("canvas");
   if (!canvas) throw new Error("Canvas not found");
 
+  offlineExportLock = true;
+  try {
   const useResize =
     targetWidth &&
     targetHeight &&
@@ -413,20 +420,29 @@ export async function renderOfflineWebCodecsVideo({
   const dt = 1.0 / fps;
   const effectiveBitrateMbps = hdr ? Math.max(bitrateMbps, 80) : bitrateMbps;
 
-  // Pick highest supported VP9 level (prefer 10-bit Profile 2 when HDR is enabled, fallback to high-bitrate 8-bit Profile 0)
-  const vp9Candidates = [
-    ...(hdr ? ["vp09.02.62.10", "vp09.02.60.10", "vp09.02.51.10"] : []),
-    "vp09.00.62.08",
-    "vp09.00.61.08",
-    "vp09.00.60.08",
-    "vp09.00.52.08",
-    "vp09.00.51.08",
-    "vp09.00.50.08",
-    "vp09.00.41.08",
-    "vp09.00.31.08",
-    "vp09.00.10.08",
-  ];
-  let chosenCodec = "vp09.00.51.08";
+  // Pick highest supported VP9 level; require 10-bit Profile 2 when HDR is requested so 10-bit precision is guaranteed
+  const vp9Candidates = hdr
+    ? [
+        "vp09.02.62.10",
+        "vp09.02.61.10",
+        "vp09.02.60.10",
+        "vp09.02.52.10",
+        "vp09.02.51.10",
+        "vp09.02.50.10",
+        "vp09.02.41.10",
+      ]
+    : [
+        "vp09.00.62.08",
+        "vp09.00.61.08",
+        "vp09.00.60.08",
+        "vp09.00.52.08",
+        "vp09.00.51.08",
+        "vp09.00.50.08",
+        "vp09.00.41.08",
+        "vp09.00.31.08",
+        "vp09.00.10.08",
+      ];
+  let chosenCodec = null;
   const baseCfg = {
     width,
     height,
@@ -442,12 +458,19 @@ export async function renderOfflineWebCodecsVideo({
       }
     } catch (_e) {}
   }
+  if (!chosenCodec) {
+    if (hdr) {
+      throw new Error("10-bit VP9 Profile 2 (vp09.02.*.10) is not supported by this browser for HDR capture");
+    }
+    chosenCodec = "vp09.00.51.08";
+  }
 
   const muxer = new MiniWebmMuxer({
     width,
     height,
     fps,
     codecId: "V_VP9",
+    hdr: Boolean(hdr),
     audioSampleRate: 48000,
     audioChannels: 2,
   });
@@ -509,10 +532,20 @@ export async function renderOfflineWebCodecsVideo({
         paintLagopusTree();
       }
 
-      const frame = new VideoFrame(canvas, {
-        timestamp: timestampUs,
-        duration: exactDurationUs,
-      });
+      let frame = null;
+      if (
+        hdr &&
+        typeof window !== "undefined" &&
+        typeof window.__lagopusCreateHdrVideoFrame === "function"
+      ) {
+        frame = await window.__lagopusCreateHdrVideoFrame(timestampUs, exactDurationUs);
+      }
+      if (!frame) {
+        frame = new VideoFrame(canvas, {
+          timestamp: timestampUs,
+          duration: exactDurationUs,
+        });
+      }
       encoder.encode(frame, { keyFrame: i % fps === 0 });
       frame.close();
 
@@ -533,14 +566,14 @@ export async function renderOfflineWebCodecsVideo({
         encoder.close();
       } catch (_e) {}
     }
-    if (useResize) {
-      window.__lagopusSetExportSize(null);
-    }
     if (typeof window !== "undefined" && typeof window.__lagopusSetHdrMode === "function") {
       window.__lagopusSetHdrMode(prevHdr);
     }
     if (typeof window !== "undefined" && typeof window.__lagopusSetSsaa === "function") {
       window.__lagopusSetSsaa(prevSsaa.samples, prevSsaa.shutter);
+    }
+    if (useResize) {
+      window.__lagopusSetExportSize(null);
     }
   }
 
@@ -561,6 +594,9 @@ export async function renderOfflineWebCodecsVideo({
     hasAudio: audioResult.encoded,
     audioMood: audioResult.mood,
   };
+  } finally {
+    offlineExportLock = false;
+  }
 }
 
 // WebCodecs Offline VR180 Stereoscopic Side-by-Side (Half-Equirectangular ODS) Exporter

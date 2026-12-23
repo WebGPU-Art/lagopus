@@ -50,11 +50,70 @@ let exportSizeOverride = null; // { width, height } when rendering native 4K off
 let savedExportState = null;
 let vrMode = "off"; // "off" | "vr180" | "vr360" | "spatial"
 let vr180Ipd = 18.0;
-let hdrOutputMode = false; // true = ITU-R BT.2100 Rec.2020 HLG HDR OETF output
+let hdrOutputMode = false; // true = 16-bit float HLG render + GPU 10-bit I420P10 BT.2020nc readback
+let latestHdrReadback = null; // { stagingBuf, byteLength, width, height }
 const MAX_SSAA_SAMPLES = 8;
 let offlineSsaaSamples = 1; // 1 (realtime) | 2 | 4 | 8 Halton sub-frame supersampling
 let offlineShutterAngle = 0.5; // 0.0 .. 1.0 (0.5 = 180-deg cinema micro-shutter motion blur)
 const activeSceneHandles = new Set();
+
+const I420P10_PACK_WGSL = `
+@group(0) @binding(0) var src_hdr: texture_2d<f32>;
+@group(0) @binding(1) var<storage, read_write> out_words: array<atomic<u32>>;
+
+fn write_u16(idx16: u32, val16: u32) {
+  let word_idx = idx16 >> 1u;
+  let shift = (idx16 & 1u) * 16u;
+  atomicOr(&out_words[word_idx], (val16 & 0xffffu) << shift);
+}
+
+fn rgb_to_y01_bt2020(c: vec3f) -> f32 {
+  return 0.2627 * c.r + 0.6780 * c.g + 0.0593 * c.b;
+}
+
+@compute @workgroup_size(8, 8, 1)
+fn pack_i420p10_main(@builtin(global_invocation_id) gid: vec3u) {
+  let dims = textureDimensions(src_hdr, 0);
+  let w = dims.x & ~1u;
+  let h = dims.y & ~1u;
+  let cw = w >> 1u;
+  let ch = h >> 1u;
+  if (gid.x >= cw || gid.y >= ch) {
+    return;
+  }
+
+  let x0 = gid.x * 2u;
+  let y0 = gid.y * 2u;
+  let c00 = clamp(textureLoad(src_hdr, vec2i(i32(x0),      i32(y0)),      0).rgb, vec3f(0.0), vec3f(1.0));
+  let c10 = clamp(textureLoad(src_hdr, vec2i(i32(x0 + 1u), i32(y0)),      0).rgb, vec3f(0.0), vec3f(1.0));
+  let c01 = clamp(textureLoad(src_hdr, vec2i(i32(x0),      i32(y0 + 1u)), 0).rgb, vec3f(0.0), vec3f(1.0));
+  let c11 = clamp(textureLoad(src_hdr, vec2i(i32(x0 + 1u), i32(y0 + 1u)), 0).rgb, vec3f(0.0), vec3f(1.0));
+
+  // ITU-R BT.2100 10-bit narrow/TV range: Y in [64..940], Cb/Cr in [64..960]
+  let y00 = u32(clamp(round(64.0 + 876.0 * rgb_to_y01_bt2020(c00)), 64.0, 940.0));
+  let y10 = u32(clamp(round(64.0 + 876.0 * rgb_to_y01_bt2020(c10)), 64.0, 940.0));
+  let y01 = u32(clamp(round(64.0 + 876.0 * rgb_to_y01_bt2020(c01)), 64.0, 940.0));
+  let y11 = u32(clamp(round(64.0 + 876.0 * rgb_to_y01_bt2020(c11)), 64.0, 940.0));
+
+  write_u16(y0 * w + x0, y00);
+  write_u16(y0 * w + x0 + 1u, y10);
+  write_u16((y0 + 1u) * w + x0, y01);
+  write_u16((y0 + 1u) * w + x0 + 1u, y11);
+
+  let avg = (c00 + c10 + c01 + c11) * 0.25;
+  let y_avg = rgb_to_y01_bt2020(avg);
+  let cb01 = (avg.b - y_avg) / 1.8814;
+  let cr01 = (avg.r - y_avg) / 1.4746;
+  let cb10 = u32(clamp(round(512.0 + 896.0 * cb01), 64.0, 960.0));
+  let cr10 = u32(clamp(round(512.0 + 896.0 * cr01), 64.0, 960.0));
+
+  let y_plane_u16 = w * h;
+  let uv_plane_u16 = cw * ch;
+  let c_idx = gid.y * cw + gid.x;
+  write_u16(y_plane_u16 + c_idx, cb10);
+  write_u16(y_plane_u16 + uv_plane_u16 + c_idx, cr10);
+}
+`;
 
 function halton(index, base) {
   let result = 0.0;
@@ -74,7 +133,36 @@ export function getHdrMode() {
 
 export function setHdrMode(enabled) {
   hdrOutputMode = Boolean(enabled);
+  if (!hdrOutputMode) {
+    latestHdrReadback = null;
+  }
   return hdrOutputMode;
+}
+
+export async function createHdrVideoFrame(timestampUs, durationUs) {
+  if (!latestHdrReadback || typeof VideoFrame === "undefined") {
+    return null;
+  }
+  const { stagingBuf, byteLength, width, height } = latestHdrReadback;
+  await stagingBuf.mapAsync(GPUMapMode.READ, 0, byteLength);
+  try {
+    const mapped = stagingBuf.getMappedRange(0, byteLength);
+    return new VideoFrame(mapped, {
+      format: "I420P10",
+      codedWidth: width,
+      codedHeight: height,
+      timestamp: timestampUs,
+      duration: durationUs,
+      colorSpace: {
+        primaries: "bt2020",
+        transfer: "hlg",
+        matrix: "bt2020-ncl",
+        fullRange: false,
+      },
+    });
+  } finally {
+    stagingBuf.unmap();
+  }
 }
 
 export function getSsaaConfig() {
@@ -248,6 +336,9 @@ let sharedBloomPrefilterPipeline = null;
 let sharedBloomDownsamplePipeline = null;
 let sharedBloomUpsamplePipeline = null;
 let sharedPostFxPipeline = null;
+let sharedPostFxHdr16Pipeline = null;
+let sharedI420P10Layout = null;
+let sharedI420P10Pipeline = null;
 let sharedPostFxLayout = null;
 let sharedVolSplatPipeline = null;
 let sharedVolResolvePipeline = null;
@@ -477,6 +568,32 @@ function ensureSharedResources(device, mipShaderCode, meshGbufferShaderCode, pos
       depthCompare: "always",
       format: "depth24plus-stencil8",
     },
+  });
+
+  sharedPostFxHdr16Pipeline = device.createRenderPipeline({
+    label: "optics@postfx-hdr16-pipeline",
+    layout: postPipeLayout,
+    vertex: { module: postMod, entryPoint: "post_vert" },
+    fragment: {
+      module: postMod,
+      entryPoint: "post_frag",
+      targets: [{ format: "rgba16float" }],
+    },
+    primitive: { topology: "triangle-list" },
+  });
+
+  sharedI420P10Layout = device.createBindGroupLayout({
+    label: "optics@i420p10-layout",
+    entries: [
+      { binding: 0, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "float" } },
+      { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "storage" } },
+    ],
+  });
+  const i420Mod = device.createShaderModule({ label: "optics@i420p10-shader", code: I420P10_PACK_WGSL });
+  sharedI420P10Pipeline = device.createComputePipeline({
+    label: "optics@i420p10-pipeline",
+    layout: device.createPipelineLayout({ bindGroupLayouts: [sharedI420P10Layout] }),
+    compute: { module: i420Mod, entryPoint: "pack_i420p10_main" },
   });
 
   // 64^3 3D Radiance Volume Splat & Resolve Compute Pipelines
@@ -909,6 +1026,11 @@ export function createOpticalSceneV2(options) {
   let opticsOutTex = null;
   let ssaaAccumTex = null;
   let ssaaAccumBindGroup = null;
+  let hdrCaptureTex = null;
+  let hdrI420StorageBuf = null;
+  let hdrI420StagingBuf = null;
+  let hdrI420BindGroup = null;
+  let hdrI420ByteLen = 0;
   let feedbackTex = [null, null];
   let feedbackBindGroups = [null, null];
   let bloomTex = [];
@@ -930,6 +1052,10 @@ export function createOpticalSceneV2(options) {
     if (sceneTex) { sceneTex.destroy(); sceneTex = null; }
     if (opticsOutTex) { opticsOutTex.destroy(); opticsOutTex = null; }
     if (ssaaAccumTex) { ssaaAccumTex.destroy(); ssaaAccumTex = null; ssaaAccumBindGroup = null; }
+    if (hdrCaptureTex) { hdrCaptureTex.destroy(); hdrCaptureTex = null; hdrI420BindGroup = null; }
+    if (hdrI420StorageBuf) { hdrI420StorageBuf.destroy(); hdrI420StorageBuf = null; }
+    if (hdrI420StagingBuf) { hdrI420StagingBuf.destroy(); hdrI420StagingBuf = null; }
+    hdrI420ByteLen = 0;
     if (feedbackTex[0]) { feedbackTex[0].destroy(); feedbackTex[0] = null; }
     if (feedbackTex[1]) { feedbackTex[1].destroy(); feedbackTex[1] = null; }
     for (const bt of bloomTex) {
@@ -1606,6 +1732,7 @@ export function createOpticalSceneV2(options) {
       }
 
       // STAGE 5C: Film Post-FX + HDR Bloom Composite -> Swapchain Canvas
+      // STAGE 5C: Film Post-FX + HDR Bloom Composite -> Swapchain Canvas (plus 16-bit float -> 10-bit I420P10 readback in HDR mode)
       const targetView = context.getCurrentTexture().createView();
       const depthTexture = getDepthTexture();
 
@@ -1627,6 +1754,70 @@ export function createOpticalSceneV2(options) {
       postPass.setBindGroup(0, postFxBindGroups[ping]);
       postPass.draw(3, 1, 0, 0);
       postPass.end();
+
+      if (hdrOutputMode && sharedPostFxHdr16Pipeline && sharedI420P10Pipeline) {
+        const evenW = texW & ~1;
+        const evenH = texH & ~1;
+        const exactBytes = (evenW * evenH + (evenW >> 1) * (evenH >> 1) * 2) * 2;
+        const alignedBytes = (exactBytes + 3) & ~3;
+        if (!hdrCaptureTex || hdrI420ByteLen !== exactBytes) {
+          if (hdrCaptureTex) hdrCaptureTex.destroy();
+          if (hdrI420StorageBuf) hdrI420StorageBuf.destroy();
+          if (hdrI420StagingBuf) hdrI420StagingBuf.destroy();
+          hdrCaptureTex = device.createTexture({
+            label: `${label}@hdr16-capture`,
+            size: [evenW, evenH],
+            format: "rgba16float",
+            usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+          });
+          hdrI420StorageBuf = device.createBuffer({
+            label: `${label}@i420p10-storage`,
+            size: alignedBytes,
+            usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
+          });
+          hdrI420StagingBuf = device.createBuffer({
+            label: `${label}@i420p10-staging`,
+            size: alignedBytes,
+            usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+          });
+          hdrI420BindGroup = device.createBindGroup({
+            layout: sharedI420P10Layout,
+            entries: [
+              { binding: 0, resource: hdrCaptureTex.createView() },
+              { binding: 1, resource: { buffer: hdrI420StorageBuf } },
+            ],
+          });
+          hdrI420ByteLen = exactBytes;
+        }
+
+        const hdr16Pass = commandEncoder.beginRenderPass({
+          label: `${label}@postfx-hdr16`,
+          colorAttachments: [
+            { view: hdrCaptureTex.createView(), clearValue: { r: 0, g: 0, b: 0, a: 1 }, loadOp: "clear", storeOp: "store" },
+          ],
+        });
+        hdr16Pass.setPipeline(sharedPostFxHdr16Pipeline);
+        hdr16Pass.setBindGroup(0, postFxBindGroups[ping]);
+        hdr16Pass.draw(3, 1, 0, 0);
+        hdr16Pass.end();
+
+        commandEncoder.clearBuffer(hdrI420StorageBuf, 0, alignedBytes);
+        const packPass = commandEncoder.beginComputePass({ label: `${label}@pack-i420p10` });
+        packPass.setPipeline(sharedI420P10Pipeline);
+        packPass.setBindGroup(0, hdrI420BindGroup);
+        packPass.dispatchWorkgroups(Math.ceil((evenW >> 1) / 8), Math.ceil((evenH >> 1) / 8), 1);
+        packPass.end();
+
+        commandEncoder.copyBufferToBuffer(hdrI420StorageBuf, 0, hdrI420StagingBuf, 0, alignedBytes);
+        latestHdrReadback = {
+          stagingBuf: hdrI420StagingBuf,
+          byteLength: exactBytes,
+          width: evenW,
+          height: evenH,
+        };
+      } else {
+        latestHdrReadback = null;
+      }
 
       setBufferNeedClear(false);
       stepIndex += 1;
@@ -1670,6 +1861,7 @@ if (typeof window !== "undefined") {
   window.__lagopusIsVr180Mode = isVr180Mode;
   window.__lagopusSetHdrMode = setHdrMode;
   window.__lagopusGetHdrMode = getHdrMode;
+  window.__lagopusCreateHdrVideoFrame = createHdrVideoFrame;
   window.__lagopusSetSsaa = setSsaaConfig;
   window.__lagopusGetSsaa = getSsaaConfig;
   window.__lagopusWaitGpuIdle = waitGpuIdle;

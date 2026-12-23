@@ -78,6 +78,7 @@ export class MiniWebmMuxer {
     height,
     fps = 60,
     codecId = "V_VP9",
+    hdr = false,
     hasAudio = false,
     audioSampleRate = 48000,
     audioChannels = 2,
@@ -88,6 +89,7 @@ export class MiniWebmMuxer {
     this.height = height;
     this.fps = fps;
     this.codecId = codecId;
+    this.hdr = Boolean(hdr);
     this.hasAudio = Boolean(hasAudio);
     this.audioSampleRate = audioSampleRate;
     this.audioChannels = audioChannels;
@@ -158,10 +160,23 @@ export class MiniWebmMuxer {
       ebmlEl([0x57, 0x41], encodeAscii("lagopus-webcodecs")),
     ]));
 
-    const videoSettings = ebmlEl([0xe0], concatBytes([
+    const videoChildren = [
       ebmlEl([0xb0], encodeUint(this.width)),  // PixelWidth
       ebmlEl([0xba], encodeUint(this.height)), // PixelHeight
-    ]));
+    ];
+    if (this.hdr) {
+      // Matroska/WebM Colour master element (0x55B0) signaling 10-bit ITU-R BT.2020nc HLG (ARIB STD-B67, TV Range)
+      videoChildren.push(
+        ebmlEl([0x55, 0xb0], concatBytes([
+          ebmlEl([0x55, 0xb1], encodeUint(9)),  // MatrixCoefficients: ITU-R BT.2020 non-constant luminance
+          ebmlEl([0x55, 0xb2], encodeUint(10)), // BitsPerChannel: 10
+          ebmlEl([0x55, 0xb9], encodeUint(1)),  // Range: Broadcast / TV limited range [64..940]
+          ebmlEl([0x55, 0xba], encodeUint(18)), // TransferCharacteristics: ARIB STD-B67 (HLG)
+          ebmlEl([0x55, 0xbb], encodeUint(9)),  // Primaries: ITU-R BT.2020
+        ]))
+      );
+    }
+    const videoSettings = ebmlEl([0xe0], concatBytes(videoChildren));
 
     const videoTrackEntry = ebmlEl([0xae], concatBytes([
       ebmlEl([0xd7], encodeUint(1)),                       // TrackNumber = 1

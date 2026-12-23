@@ -916,7 +916,7 @@ export class AmbientAudioController {
     const clean = String(demoId || "").replace(/^:/, "");
     if (this.demoId === clean) return;
     this.demoId = clean;
-    if (this.mood === "auto" && (this.previewEnabled || this.recordingCount > 0)) {
+    if ((this.previewEnabled || this.recordingCount > 0) && this.effectiveMood() !== "mute") {
       this.rebuildLoopSource();
     }
   }

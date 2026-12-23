@@ -73,9 +73,10 @@ fn particle_vert(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: 
   }
   let quad = quad_corner(vid);
   let px_size = clamp(pt.vel.w * 2.0 / max(proj.r + 1.2, 0.35), 1.0, 7.2);
+  let vp_wh = active_viewport_wh();
   let ndc_off = vec2f(
-    quad.x * px_size * 2.0 / max(frame.screen_wh.x, 1.0),
-    quad.y * px_size * 2.0 / max(frame.screen_wh.y, 1.0)
+    quad.x * px_size * 2.0 / vp_wh.x,
+    quad.y * px_size * 2.0 / vp_wh.y
   );
   out.position = vec4f(proj.ndc.xy + ndc_off, 0.0, 1.0);
   out.local_uv = quad;
@@ -121,7 +122,7 @@ fn map_clifford(p_in: vec3f, t: f32) -> vec3f {
   let th2 = atan2(q.w, q.z);
 
   // Nested Clifford torus shells spaced across eta in [0.22, 1.35]
-  let n_shells = round(clamp(p_shells(), 2.0, 5.0)) * 2.0;
+  let n_shells = round(clamp(p_shells(), 2.0, 5.0));
   let shell_wave = cos(eta * n_shells * 2.0);
   let conf = 0.5 * (1.0 + r2);
   let shell_d = (abs(shell_wave) - 0.20) / (n_shells * 2.0) * conf;

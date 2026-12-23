@@ -218,7 +218,14 @@ function shiftStblOffsets(buf, stblBox, moovEndThreshold, delta, forceCo64 = fal
   return { box: makeBox("stbl", Buffer.concat(parts)), upgradedToCo64: overflowed };
 }
 
-function rebuildMoovWithSpatialAndOffsets(origBuf, moovBox, spatialBoxes, delta, forceCo64 = false) {
+function rebuildMoovWithSpatialAndOffsets(
+  origBuf,
+  moovBox,
+  spatialBoxes,
+  delta,
+  forceCo64 = false,
+  moovEndThreshold = moovBox.end
+) {
   let videoInjected = false;
   let upgradedAny = false;
   const moovChildren = [];
@@ -282,7 +289,7 @@ function rebuildMoovWithSpatialAndOffsets(origBuf, moovBox, spatialBoxes, delta,
           }
 
           if (delta !== 0 || forceCo64) {
-            const shifted = shiftStblOffsets(workingStblBuf, workingStblBox, moovBox.end, delta, forceCo64);
+            const shifted = shiftStblOffsets(workingStblBuf, workingStblBox, moovEndThreshold, delta, forceCo64);
             if (shifted.upgradedToCo64) upgradedAny = true;
             minfChildren.push(shifted.box);
           } else {
@@ -302,54 +309,211 @@ function rebuildMoovWithSpatialAndOffsets(origBuf, moovBox, spatialBoxes, delta,
   return { moov: makeBox("moov", Buffer.concat(moovChildren)), upgradedAny };
 }
 
+function buildUpdatedMoov(moovSliceBuf, moovHeaderLen, origMoovSize, origMoovFileEnd, hasMdatAfterMoov, options) {
+  const spatialBoxes = buildSpatialMediaBoxes(options);
+  const localMoovBox = {
+    type: "moov",
+    start: 0,
+    end: moovSliceBuf.length,
+    headerLen: moovHeaderLen,
+    bodyStart: moovHeaderLen,
+    size: moovSliceBuf.length,
+  };
+  const pass1 = rebuildMoovWithSpatialAndOffsets(
+    moovSliceBuf,
+    localMoovBox,
+    spatialBoxes,
+    0,
+    false,
+    origMoovFileEnd
+  );
+  let finalMoov = pass1.moov;
+
+  if (hasMdatAfterMoov) {
+    const delta1 = pass1.moov.length - origMoovSize;
+    if (delta1 !== 0) {
+      const pass2 = rebuildMoovWithSpatialAndOffsets(
+        moovSliceBuf,
+        localMoovBox,
+        spatialBoxes,
+        delta1,
+        false,
+        origMoovFileEnd
+      );
+      finalMoov = pass2.moov;
+      if (pass2.upgradedAny) {
+        const delta2 = pass2.moov.length - origMoovSize;
+        const pass3 = rebuildMoovWithSpatialAndOffsets(
+          moovSliceBuf,
+          localMoovBox,
+          spatialBoxes,
+          delta2,
+          true,
+          origMoovFileEnd
+        );
+        finalMoov = pass3.moov;
+      }
+    }
+  }
+  return finalMoov;
+}
+
+function scanTopLevelBoxesFd(fd, fileSize) {
+  const boxes = [];
+  const hdr = Buffer.allocUnsafe(16);
+  let pos = 0;
+  while (pos + 8 <= fileSize) {
+    const got = fs.readSync(fd, hdr, 0, Math.min(16, fileSize - pos), pos);
+    if (got < 8) break;
+    const size32 = hdr.readUInt32BE(0);
+    const type = hdr.toString("ascii", 4, 8);
+    let headerLen = 8;
+    let boxSize = size32;
+    if (size32 === 1) {
+      if (got < 16) throw new Error(`Truncated 64-bit box header "${type}" at offset ${pos}`);
+      headerLen = 16;
+      boxSize = Number(hdr.readBigUInt64BE(8));
+    } else if (size32 === 0) {
+      boxSize = fileSize - pos;
+    }
+    if (boxSize < headerLen || pos + boxSize > fileSize) {
+      throw new Error(`Malformed ISO-BMFF box "${type}" at offset ${pos} (size=${boxSize}, fileSize=${fileSize})`);
+    }
+    boxes.push({
+      type,
+      start: pos,
+      end: pos + boxSize,
+      headerLen,
+      bodyStart: pos + headerLen,
+      size: boxSize,
+    });
+    pos += boxSize;
+  }
+  return boxes;
+}
+
 /**
  * Inject `st3d` and `sv3d` spatial metadata into an MP4/MOV Buffer in memory.
  */
 export function injectSpatialMetadataBuffer(inputBuf, options = {}) {
-  const spatialBoxes = buildSpatialMediaBoxes(options);
   const topBoxes = parseBoxes(inputBuf, 0, inputBuf.length);
   const moovBox = topBoxes.find((b) => b.type === "moov");
   if (!moovBox) {
     throw new Error("Invalid MP4/MOV file: top-level 'moov' atom not found.");
   }
-
   const hasMdatAfterMoov = topBoxes.some((b) => b.type === "mdat" && b.start >= moovBox.end);
-
-  // Pass 1: rebuild moov with delta=0 to measure exact size change
-  const pass1 = rebuildMoovWithSpatialAndOffsets(inputBuf, moovBox, spatialBoxes, 0, false);
-  let finalMoov = pass1.moov;
-
-  if (hasMdatAfterMoov) {
-    const delta1 = pass1.moov.length - moovBox.size;
-    if (delta1 !== 0) {
-      const pass2 = rebuildMoovWithSpatialAndOffsets(inputBuf, moovBox, spatialBoxes, delta1, false);
-      finalMoov = pass2.moov;
-      if (pass2.upgradedAny) {
-        const delta2 = pass2.moov.length - moovBox.size;
-        const pass3 = rebuildMoovWithSpatialAndOffsets(inputBuf, moovBox, spatialBoxes, delta2, true);
-        finalMoov = pass3.moov;
-      }
-    }
-  }
-
+  const moovSlice = inputBuf.subarray(moovBox.start, moovBox.end);
+  const finalMoov = buildUpdatedMoov(
+    moovSlice,
+    moovBox.headerLen,
+    moovBox.size,
+    moovBox.end,
+    hasMdatAfterMoov,
+    options
+  );
   const outChunks = topBoxes.map((b) => (b.type === "moov" ? finalMoov : inputBuf.subarray(b.start, b.end)));
   return Buffer.concat(outChunks);
 }
 
 /**
- * Inject VR180 / VR360 spatial metadata into an MP4 file on disk (atomic temp write if in-place).
+ * Inject VR180 / VR360 spatial metadata into an MP4 file on disk via streaming chunked I/O.
+ * Reads only the `moov` atom into memory so multi-gigabyte (>2 GiB) 8K VR masters never hit Node Buffer limits.
  */
 export function injectSpatialMetadataFile(inputPath, outputPath = inputPath, options = {}) {
-  const inBuf = fs.readFileSync(inputPath);
-  const outBuf = injectSpatialMetadataBuffer(inBuf, options);
-  if (path.resolve(inputPath) === path.resolve(outputPath)) {
-    const tmpPath = `${outputPath}.spatial-tmp-${process.pid}`;
-    fs.writeFileSync(tmpPath, outBuf);
-    fs.renameSync(tmpPath, outputPath);
-  } else {
-    fs.writeFileSync(outputPath, outBuf);
+  const absIn = path.resolve(inputPath);
+  const absOut = path.resolve(outputPath);
+  const tmpOut = `${absOut}.spatial-tmp-${process.pid}-${Date.now()}`;
+  let inFd = null;
+  let outFd = null;
+
+  try {
+    inFd = fs.openSync(absIn, "r");
+    const inSize = fs.fstatSync(inFd).size;
+    const topBoxes = scanTopLevelBoxesFd(inFd, inSize);
+    const moovBox = topBoxes.find((b) => b.type === "moov");
+    if (!moovBox) {
+      throw new Error(`Invalid MP4/MOV file (${inputPath}): top-level 'moov' atom not found.`);
+    }
+    if (moovBox.size > 0x7fffffff) {
+      throw new Error(`MP4 'moov' atom exceeds 2 GiB (${moovBox.size} bytes)`);
+    }
+
+    const moovBuf = Buffer.allocUnsafe(moovBox.size);
+    const readMoov = fs.readSync(inFd, moovBuf, 0, moovBox.size, moovBox.start);
+    if (readMoov !== moovBox.size) {
+      throw new Error(`Short read on 'moov' atom (${readMoov} / ${moovBox.size})`);
+    }
+
+    const hasMdatAfterMoov = topBoxes.some((b) => b.type === "mdat" && b.start >= moovBox.end);
+    const finalMoov = buildUpdatedMoov(
+      moovBuf,
+      moovBox.headerLen,
+      moovBox.size,
+      moovBox.end,
+      hasMdatAfterMoov,
+      options
+    );
+
+    outFd = fs.openSync(tmpOut, "w");
+    const copyBuf = Buffer.allocUnsafe(4 * 1024 * 1024); // 4 MiB streaming buffer
+    let totalWritten = 0;
+
+    for (const b of topBoxes) {
+      if (b.type === "moov") {
+        fs.writeSync(outFd, finalMoov, 0, finalMoov.length);
+        totalWritten += finalMoov.length;
+      } else {
+        let pos = b.start;
+        while (pos < b.end) {
+          const toRead = Math.min(copyBuf.length, b.end - pos);
+          const n = fs.readSync(inFd, copyBuf, 0, toRead, pos);
+          if (n <= 0) throw new Error(`Unexpected EOF copying "${b.type}" at offset ${pos}`);
+          fs.writeSync(outFd, copyBuf, 0, n);
+          pos += n;
+          totalWritten += n;
+        }
+      }
+    }
+
+    fs.closeSync(outFd);
+    outFd = null;
+    fs.closeSync(inFd);
+    inFd = null;
+
+    fs.renameSync(tmpOut, absOut);
+    return { bytes: totalWritten, deltaBytes: totalWritten - inSize };
+  } catch (err) {
+    if (outFd !== null) {
+      try { fs.closeSync(outFd); } catch (_e) {}
+    }
+    if (inFd !== null) {
+      try { fs.closeSync(inFd); } catch (_e) {}
+    }
+    try {
+      if (fs.existsSync(tmpOut)) fs.unlinkSync(tmpOut);
+    } catch (_e) {}
+    throw err;
   }
-  return { bytes: outBuf.length, deltaBytes: outBuf.length - inBuf.length };
+}
+
+/**
+ * Inspect `st3d` and `sv3d` metadata on disk by reading only the `moov` atom (supports >2 GiB MP4 files).
+ */
+export function inspectSpatialMetadataFile(filePath) {
+  const fd = fs.openSync(filePath, "r");
+  try {
+    const fileSize = fs.fstatSync(fd).size;
+    const topBoxes = scanTopLevelBoxesFd(fd, fileSize);
+    const moovBox = topBoxes.find((b) => b.type === "moov");
+    if (!moovBox || moovBox.size > 0x7fffffff) {
+      return { hasSt3d: false, hasSv3d: false };
+    }
+    const moovBuf = Buffer.allocUnsafe(moovBox.size);
+    fs.readSync(fd, moovBuf, 0, moovBox.size, moovBox.start);
+    return inspectSpatialMetadataBuffer(moovBuf);
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 /**
@@ -443,7 +607,7 @@ Usage:
   }
 
   if (args[0] === "--inspect" && args[1]) {
-    const info = inspectSpatialMetadataBuffer(fs.readFileSync(args[1]));
+    const info = inspectSpatialMetadataFile(args[1]);
     console.log(JSON.stringify(info, null, 2));
     process.exit(0);
   }

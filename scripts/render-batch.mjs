@@ -17,6 +17,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { injectSpatialMetadataFile, inspectSpatialMetadataFile } from "./spatial-metadata.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
@@ -125,7 +126,19 @@ Usage: node scripts/render-batch.mjs [--group all|highdim|highdim-vr180|vr180|or
   for (let i = 0; i < jobs.length; i++) {
     const item = jobs[i];
     const targets = expectedOutputFiles(item, outDir, formatMode);
-    if (skipExisting && targets.every((t) => fs.existsSync(t) && fs.statSync(t).size > 1024 * 100)) {
+    if (
+      skipExisting &&
+      targets.every((t) => {
+        if (!fs.existsSync(t) || fs.statSync(t).size <= 1024 * 100) return false;
+        if ((item.mode === "vr180" || item.mode === "vr360") && t.toLowerCase().endsWith(".mp4")) {
+          const meta = inspectSpatialMetadataFile(t);
+          if (!meta.hasSt3d || !meta.hasSv3d) {
+            injectSpatialMetadataFile(t, t, { mode: item.mode });
+          }
+        }
+        return true;
+      })
+    ) {
       console.log(`[${i + 1}/${jobs.length}] SKIP (exists): ${targets.map((t) => path.basename(t)).join(", ")}`);
       skipped++;
       continue;

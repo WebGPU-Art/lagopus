@@ -267,6 +267,18 @@ async function main() {
   let outDir = path.join(repoRoot, "exports");
   let openFinder = false;
 
+  function readNumericOperand(idx, flag, { min = -Infinity, max = Infinity, integer = false } = {}) {
+    const raw = args[idx + 1];
+    if (raw === undefined || (raw.startsWith("-") && !/^-\d/.test(raw))) {
+      throw new Error(`Missing numeric operand for ${flag}`);
+    }
+    const num = Number(raw);
+    if (!Number.isFinite(num) || num < min || num > max) {
+      throw new Error(`Invalid value "${raw}" for ${flag} (expected ${min}..${max})`);
+    }
+    return integer ? Math.round(num) : num;
+  }
+
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--demo" && args[i + 1]) demo = args[++i];
@@ -274,21 +286,39 @@ async function main() {
     else if (a === "--mode" && args[i + 1]) mode = args[++i].toLowerCase();
     else if (a === "--preset" && args[i + 1]) presetName = args[++i];
     else if (a === "--format" && args[i + 1]) formatMode = args[++i].toLowerCase();
-    else if (a === "--duration" && args[i + 1]) durationSec = Math.max(1, Number(args[++i]) || 8);
-    else if (a === "--fps" && args[i + 1]) fpsOverride = Math.max(15, Number(args[++i]) || 60);
-    else if (a === "--eye" && args[i + 1]) eyeOverride = Math.max(512, Number(args[++i]) || 2048);
-    else if (a === "--width" && args[i + 1]) widthOverride = Math.max(256, Number(args[++i]) & ~1);
-    else if (a === "--height" && args[i + 1]) heightOverride = Math.max(256, Number(args[++i]) & ~1);
-    else if (a === "--bitrate" && args[i + 1]) bitrateOverride = Math.max(5, Number(args[++i]) || 45);
-    else if (a === "--hdr") {
+    else if (a === "--duration") {
+      durationSec = readNumericOperand(i, "--duration", { min: 0.5, max: 3600 });
+      i++;
+    } else if (a === "--fps") {
+      fpsOverride = readNumericOperand(i, "--fps", { min: 15, max: 120, integer: true });
+      i++;
+    } else if (a === "--eye") {
+      eyeOverride = readNumericOperand(i, "--eye", { min: 256, max: 8192, integer: true }) & ~1;
+      i++;
+    } else if (a === "--width") {
+      widthOverride = readNumericOperand(i, "--width", { min: 256, max: 8192, integer: true }) & ~1;
+      i++;
+    } else if (a === "--height") {
+      heightOverride = readNumericOperand(i, "--height", { min: 256, max: 8192, integer: true }) & ~1;
+      i++;
+    } else if (a === "--bitrate") {
+      bitrateOverride = readNumericOperand(i, "--bitrate", { min: 5, max: 400 });
+      i++;
+    } else if (a === "--hdr") {
       hdr = true;
       bitDepth = 10;
     } else if (a === "--10bit") bitDepth = 10;
     else if (a === "--8bit") bitDepth = 8;
-    else if (a === "--ssaa" && args[i + 1]) ssaaOverride = Math.max(1, Math.min(8, Math.round(Number(args[++i]) || 1)));
-    else if (a === "--shutter" && args[i + 1]) shutter = Math.max(0, Math.min(1, Number(args[++i])));
-    else if (a === "--ipd" && args[i + 1]) ipd = Number(args[++i]) || 18.0;
-    else if (a === "--bgm" && args[i + 1]) bgmMood = args[++i];
+    else if (a === "--ssaa") {
+      ssaaOverride = readNumericOperand(i, "--ssaa", { min: 1, max: 8, integer: true });
+      i++;
+    } else if (a === "--shutter") {
+      shutter = readNumericOperand(i, "--shutter", { min: 0, max: 1 });
+      i++;
+    } else if (a === "--ipd") {
+      ipd = readNumericOperand(i, "--ipd", { min: 0, max: 120 });
+      i++;
+    } else if (a === "--bgm" && args[i + 1]) bgmMood = args[++i];
     else if (a === "--out" && args[i + 1]) outDir = path.resolve(args[++i]);
     else if (a === "--open") openFinder = true;
   }
@@ -302,7 +332,9 @@ async function main() {
       );
     }
     if (!mode) mode = platform.mode;
-    if (!presetName && platform.vrPreset) presetName = platform.vrPreset;
+    if (!presetName && platform.vrPreset && mode === platform.mode) {
+      presetName = platform.vrPreset;
+    }
     if (!formatMode && platform.format && platform.format !== "mp4") formatMode = platform.format;
     if (bitDepth !== 8 && platform.bitDepth) bitDepth = platform.bitDepth;
   }
@@ -313,6 +345,15 @@ async function main() {
 
   if (!["vr180", "vr360", "spatial", "2d", "portrait"].includes(mode)) {
     throw new Error(`Unsupported --mode "${mode}". Use vr180, vr360, spatial, 2d, or portrait.`);
+  }
+  if (
+    hdr &&
+    (mode === "spatial" ||
+      ((mode === "vr180" || mode === "vr360") && (formatMode === "mvhevc" || formatMode === "both")))
+  ) {
+    throw new Error(
+      `--hdr (10-bit Rec.2020 HLG) is supported for MP4 outputs (--format moonplayer or 2d/portrait), not native MV-HEVC .mov (${mode}/${formatMode}).`
+    );
   }
   if (!presetName) {
     presetName =
@@ -327,9 +368,27 @@ async function main() {
               : "4k60";
   }
 
-  // Ensure dist/ is built
-  if (!fs.existsSync(path.join(distDir, "index.html"))) {
-    console.log("dist/ not found — running yarn build first...");
+  // Ensure dist/ exists AND is newer than runtime/, shaders/, and calcit.cirru
+  function newestMtimeMs(targetPath) {
+    if (!fs.existsSync(targetPath)) return 0;
+    const st = fs.statSync(targetPath);
+    if (!st.isDirectory()) return st.mtimeMs;
+    let maxMs = st.mtimeMs;
+    for (const ent of fs.readdirSync(targetPath, { withFileTypes: true })) {
+      const m = newestMtimeMs(path.join(targetPath, ent.name));
+      if (m > maxMs) maxMs = m;
+    }
+    return maxMs;
+  }
+  const distIndex = path.join(distDir, "index.html");
+  const distMtime = fs.existsSync(distIndex) ? fs.statSync(distIndex).mtimeMs : 0;
+  const srcMtime = Math.max(
+    newestMtimeMs(path.join(repoRoot, "runtime")),
+    newestMtimeMs(path.join(repoRoot, "shaders")),
+    newestMtimeMs(path.join(repoRoot, "calcit.cirru"))
+  );
+  if (!distMtime || distMtime < srcMtime) {
+    console.log("dist/ is missing or older than runtime/shaders — running yarn build...");
     const b = spawnSync("yarn", ["build"], { cwd: repoRoot, stdio: "inherit" });
     if (b.status !== 0) process.exit(b.status || 1);
   }
@@ -378,6 +437,8 @@ async function main() {
           window.__lagopusRecorder &&
           window.__lagopusStepFrame &&
           window.__lagopusSetVrMode &&
+          typeof window.__lagopusSetHdrMode === "function" &&
+          typeof window.__lagopusSetSsaa === "function" &&
           document.querySelector("canvas")
         ) {
           // Hide floating Canvas UI during headless render if desired (canvas-ui is on separate overlay canvas)

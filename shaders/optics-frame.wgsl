@@ -33,6 +33,16 @@ fn effective_focal_k(base_k: f32) -> f32 {
   return base_k;
 }
 
+// Per-eye active viewport dimensions in pixels (accounts for half-width SBS in VR180/Spatial and half-height OU in VR360)
+fn active_viewport_wh() -> vec2f {
+  let abs_vr = abs(frame.vr180_mode);
+  let half_w = (abs_vr > 0.5 && abs_vr < 1.5) || (abs_vr > 2.5);
+  let half_h = abs_vr > 1.5 && abs_vr < 2.5;
+  let vx = select(frame.screen_wh.x, frame.screen_wh.x * 0.5, half_w);
+  let vy = select(frame.screen_wh.y, frame.screen_wh.y * 0.5, half_h);
+  return max(vec2f(vx, vy), vec2f(1.0));
+}
+
 struct ProjectedPoint {
   ndc: vec3f,
   r: f32,
@@ -137,7 +147,7 @@ fn compute_camera_ray(raw_ndc: vec2f) -> CameraRay {
   let eye_offset = s * frame.look_distance;
   let eye_center = frame.camera_position - eye_offset * frame.forward;
   let abs_vr = abs(frame.vr180_mode);
-  let ndc = raw_ndc + frame.jitter_ndc;
+  let ndc = raw_ndc - frame.jitter_ndc;
 
   if (abs_vr > 2.5) {
     // Side-by-Side Rectilinear Perspective Stereo for Apple Spatial Video (floating 3D window)

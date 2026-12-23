@@ -9,6 +9,7 @@ import {
   injectSpatialMetadataBuffer,
   injectSpatialMetadataFile,
   inspectSpatialMetadataBuffer,
+  inspectSpatialMetadataFile,
 } from "../scripts/spatial-metadata.mjs";
 import {
   PLATFORM_PRESETS,
@@ -114,6 +115,21 @@ test("injectSpatialMetadataBuffer injects VR180/VR360 boxes and shifts faststart
   const info360 = inspectSpatialMetadataBuffer(injected360);
   assert.equal(info360.stereoMode, "top-bottom");
   assert.equal(info360.projection, "vr360-equirectangular");
+
+  // Also test streaming fd-based injectSpatialMetadataFile & inspectSpatialMetadataFile without external binaries
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "lagopus-fd-spatial-"));
+  try {
+    const filePath = path.join(tmpDir, "synthetic.mp4");
+    fs.writeFileSync(filePath, raw);
+    const fdRes = injectSpatialMetadataFile(filePath, filePath, { mode: "vr180" });
+    assert.equal(fdRes.deltaBytes, delta);
+    const fdInfo = inspectSpatialMetadataFile(filePath);
+    assert.equal(fdInfo.hasSt3d, true);
+    assert.equal(fdInfo.stereoMode, "left-right");
+    assert.equal(fdInfo.projection, "vr180-half-equirectangular");
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
 test("buildSpatialMediaBoxes generates valid st3d + sv3d boxes for VR180 and VR360", () => {
   const vr180 = buildSpatialMediaBoxes({ mode: "vr180" });

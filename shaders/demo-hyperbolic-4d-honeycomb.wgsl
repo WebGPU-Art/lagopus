@@ -68,9 +68,10 @@ fn particle_vert(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: 
   }
   let quad = quad_corner(vid);
   let px_size = clamp(pt.vel.w * 2.0 / max(proj.r + 1.2, 0.35), 1.0, 7.0);
+  let vp_wh = active_viewport_wh();
   let ndc_off = vec2f(
-    quad.x * px_size * 2.0 / max(frame.screen_wh.x, 1.0),
-    quad.y * px_size * 2.0 / max(frame.screen_wh.y, 1.0)
+    quad.x * px_size * 2.0 / vp_wh.x,
+    quad.y * px_size * 2.0 / vp_wh.y
   );
   out.position = vec4f(proj.ndc.xy + ndc_off, 0.0, 1.0);
   out.local_uv = quad;

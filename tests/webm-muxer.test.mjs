@@ -40,3 +40,15 @@ test("MiniWebmMuxer interleaves V_VP9 video and A_OPUS audio tracks with RFC 784
   assert.ok(ascii.includes("A_OPUS"), "contains A_OPUS audio track");
   assert.ok(ascii.includes("OpusHead"), "embeds OpusHead CodecPrivate");
 });
+
+test("MiniWebmMuxer embeds Matroska Colour element (0x55B0: BT.2020 + HLG) when hdr is enabled", () => {
+  const muxer = new MiniWebmMuxer({ width: 3840, height: 2160, fps: 60, hdr: true });
+  muxer.addVideoChunk(new Uint8Array([0x82, 0x49, 0x83, 0x42]), 0, true);
+  const bytes = Buffer.from(muxer.finalize());
+  // Colour master element ID: 0x55 0xB0
+  assert.ok(bytes.includes(Buffer.from([0x55, 0xb0])), "contains Colour master element");
+  // TransferCharacteristics 0x55BA = 18 (0x12, ARIB STD-B67 HLG)
+  assert.ok(bytes.includes(Buffer.from([0x55, 0xba, 0x81, 0x12])), "declares HLG transfer 18");
+  // Primaries 0x55BB = 9 (0x09, ITU-R BT.2020)
+  assert.ok(bytes.includes(Buffer.from([0x55, 0xbb, 0x81, 0x09])), "declares BT.2020 primaries 9");
+});

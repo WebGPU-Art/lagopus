@@ -326,8 +326,8 @@ fn post_frag(in: QuadOut) -> @location(0) vec4f {
       let g = hash_grain(in.position.xy, fx.frame_index);
       hlg += vec3f(g * fx.grain * 0.65);
     }
-    // High-frequency triangular blue-noise dither eliminates 10-bit/8-bit quantization steps
-    hlg += tpdf_dither_rgb(in.position.xy, fx.frame_index) * (0.65 / 255.0);
+    // True 10-bit sub-LSB triangular blue-noise dither eliminates 10-bit quantization steps in deep gradients
+    hlg += tpdf_dither_rgb(in.position.xy, fx.frame_index) * (0.75 / 1023.0);
     return vec4f(clamp(hlg, vec3f(0.0), vec3f(1.0)), 1.0);
   }
 
