@@ -7,6 +7,8 @@ import {
   captureCanvasPng,
   exportAmbientWav,
   renderOfflineWebCodecsVideo,
+  renderOfflineVR180Video,
+  renderOfflineVR360Video,
   isRecording,
   pickSupportedVideoFormat,
 } from "./video-recorder.mjs";
@@ -16,14 +18,14 @@ import {
   sharedAmbientAudio,
 } from "./audio-synth.mjs";
 import {
-  captureCameraBookmark,
-  clearCameraBookmarks,
-  getCameraBookmarkCount,
-  isAutopilotEnabled,
-  setAutopilotEnabled,
-  startLorenzFlythrough,
-  pollCameraGamepad,
-} from "./camera-rig.mjs";
+  capture_camera_bookmark_$x_ as captureCameraBookmark,
+  clear_camera_bookmarks_$x_ as clearCameraBookmarks,
+  get_camera_bookmark_count as getCameraBookmarkCount,
+  autopilot_enabled_$q_ as isAutopilotEnabled,
+  set_autopilot_enabled_$x_ as setAutopilotEnabled,
+  start_lorenz_flythrough_$x_ as startLorenzFlythrough,
+  poll_camera_gamepad_$x_ as pollCameraGamepad,
+} from "../js-out/lagopus.camera-rig.mjs";
 
 const ASCII_DEMO_NAMES = {
   "water-scatter": "WATER SCATTER",
@@ -45,6 +47,12 @@ const ASCII_DEMO_NAMES = {
   "blackhole-lens": "GRAVITY LENS",
   "curl-aurora": "CURL AURORA",
   "hyperbolic-dome": "HYPERBOLIC H3",
+  "apollonian-cathedral": "APOL CATHEDRAL",
+  "kaliset-sanctuary": "KALISET TEMPLE",
+  "mandelbox-vault": "MANDELBOX VAULT",
+  "dyson-orb-360": "DYSON ORB 360",
+  "biolum-abyss-360": "ABYSS DOME 360",
+  "mirror-lattice-360": "LATTICE 360",
   control: "3D WIDGETS",
 };
 
@@ -61,6 +69,12 @@ const GROUP_BADGE_META = {
   relativ: { tag: "RELATIV", color: "#facc15" },
   fluid: { tag: "FLUID", color: "#4ade80" },
   "non-euc": { tag: "NON-EUC", color: "#a78bfa" },
+  "apol-vr": { tag: "APOL-VR", color: "#f59e0b" },
+  kaliset: { tag: "KALISET", color: "#ec4899" },
+  "kifs-vr": { tag: "KIFS-VR", color: "#38bdf8" },
+  "vr360-sf": { tag: "360-SF", color: "#fbbf24" },
+  "vr360-bio": { tag: "360-BIO", color: "#2dd4bf" },
+  "vr360-3d": { tag: "360-3D", color: "#c084fc" },
   classic: { tag: "3D", color: "#64748b" },
 };
 
@@ -449,6 +463,41 @@ export class LagopusCanvasUI {
       accent: isRecording() ? "#fb7185" : "#34d399",
       run: () => this.toggleRecording(),
     });
+    const vrModes = ["off", "vr180", "vr360"];
+    const vrLabels = { off: "OFF (2D)", vr180: "VR180 SBS", vr360: "VR360 OU" };
+    items.push({
+      kind: "cycle",
+      label: "VR MODE",
+      getLabel: () => {
+        const cur =
+          typeof window !== "undefined" && typeof window.__lagopusGetVrMode === "function"
+            ? window.__lagopusGetVrMode()
+            : "off";
+        return vrLabels[cur] || "OFF (2D)";
+      },
+      stepBy: (delta) => {
+        if (typeof window !== "undefined" && typeof window.__lagopusSetVrMode === "function") {
+          const cur =
+            typeof window.__lagopusGetVrMode === "function" ? window.__lagopusGetVrMode() : "off";
+          const idx = Math.max(0, vrModes.indexOf(cur));
+          const next = vrModes[(idx + delta + vrModes.length) % vrModes.length];
+          window.__lagopusSetVrMode(next, 18.0);
+          this.setStatus(`VR MODE: ${vrLabels[next]}`, "#7dd3fc");
+        }
+      },
+    });
+    items.push({
+      kind: "action",
+      label: "[ OFFLINE VR180 90FPS + BGM ]",
+      accent: "#38bdf8",
+      run: () => this.runOfflineVr180Export(),
+    });
+    items.push({
+      kind: "action",
+      label: "[ OFFLINE VR360 60FPS + BGM ]",
+      accent: "#c084fc",
+      run: () => this.runOfflineVr360Export(),
+    });
     items.push({
       kind: "action",
       label: "[ OFFLINE 4K60 10S + BGM (WEBCODECS) ]",
@@ -508,6 +557,66 @@ export class LagopusCanvasUI {
       this.setStatus(`DONE 4K60${tag} ${mb}MB (${res.frames}F)`, "#86efac");
     } catch (err) {
       this.setStatus(`WEBCODECS ERR: ${err.message}`, "#fca5a5");
+    } finally {
+      this.offlineBusy = false;
+    }
+  }
+
+  async runOfflineVr180Export() {
+    if (this.offlineBusy) {
+      this.setStatus("OFFLINE RENDER IN PROGRESS", "#fde68a");
+      return;
+    }
+    this.offlineBusy = true;
+    this.setStatus("RENDERING VR180 90FPS...", "#7dd3fc");
+    try {
+      const res = await renderOfflineVR180Video({
+        durationSec: 8,
+        fps: 90,
+        eyeSize: 2048, // 4096x2048 SBS @ 90fps (matches Vision Pro 90Hz OLED!)
+        ipd: 18.0,
+        bitrateMbps: 44,
+        prefix: `lagopus-${this.activeTab}-vr180`,
+        demoId: this.activeTab,
+        onProgress: (cur, tot) => {
+          this.setStatus(`VR180 90FPS ${cur}/${tot}`, "#7dd3fc");
+        },
+      });
+      const mb = (res.bytes / (1024 * 1024)).toFixed(2);
+      const tag = res.hasAudio ? "+BGM" : "";
+      this.setStatus(`DONE VR180${tag} ${mb}MB (${res.frames}F)`, "#86efac");
+    } catch (err) {
+      this.setStatus(`VR180 ERR: ${err.message}`, "#fca5a5");
+    } finally {
+      this.offlineBusy = false;
+    }
+  }
+
+  async runOfflineVr360Export() {
+    if (this.offlineBusy) {
+      this.setStatus("OFFLINE RENDER IN PROGRESS", "#fde68a");
+      return;
+    }
+    this.offlineBusy = true;
+    this.setStatus("RENDERING VR360 60FPS...", "#d8b4fe");
+    try {
+      const res = await renderOfflineVR360Video({
+        durationSec: 8,
+        fps: 60,
+        eyeWidth: 2048, // 2048x2048 Over-Under (2048x1024/eye) for fast browser export; use API for 4096x4096
+        ipd: 18.0,
+        bitrateMbps: 44,
+        prefix: `lagopus-${this.activeTab}-vr360`,
+        demoId: this.activeTab,
+        onProgress: (cur, tot) => {
+          this.setStatus(`VR360 60FPS ${cur}/${tot}`, "#d8b4fe");
+        },
+      });
+      const mb = (res.bytes / (1024 * 1024)).toFixed(2);
+      const tag = res.hasAudio ? "+BGM" : "";
+      this.setStatus(`DONE VR360${tag} ${mb}MB (${res.frames}F)`, "#86efac");
+    } catch (err) {
+      this.setStatus(`VR360 ERR: ${err.message}`, "#fca5a5");
     } finally {
       this.offlineBusy = false;
     }

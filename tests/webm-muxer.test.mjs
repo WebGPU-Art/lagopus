@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MiniWebmMuxer, buildOpusHead } from "../webm-muxer.mjs";
+import { MiniWebmMuxer, buildOpusHead } from "../runtime/webm-muxer.mjs";
 
 test("MiniWebmMuxer generates valid EBML WebM header and VP9 clusters", () => {
   const muxer = new MiniWebmMuxer({ width: 1280, height: 720, fps: 60, codecId: "V_VP9" });

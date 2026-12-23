@@ -45,6 +45,12 @@ const DEMO_MOOD_MAP = {
   "dsl-kaleido-prism": "quantum",
   "tyndall-beams": "cathedral",
   "ribbon-prism": "cathedral",
+  "apollonian-cathedral": "cathedral",
+  "kaliset-sanctuary": "cosmic",
+  "mandelbox-vault": "cathedral",
+  "dyson-orb-360": "cosmic",
+  "biolum-abyss-360": "deep-sea",
+  "mirror-lattice-360": "crystal",
   control: "cathedral",
 };
 

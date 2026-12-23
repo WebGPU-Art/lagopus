@@ -706,7 +706,7 @@
               runtime/start-controls!
               runtime/register-shader-result! handle-compilation
               browser/set-resize-handler! $ fn (_e)
-                fn-type $ Fn JsObject (-> Unit) (:features :js-ffi)
+                fn-type $ Fn JsObject (-> Unit) (:features :js-ffi :state)
                 runtime/reset-canvas! canvas
                 runtime/initialize-textures!
                 runtime/paint!
@@ -880,6 +880,345 @@
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns lagopus.browser
           :require (|ismobilejs :default ismobile) (js-ffi.browser :as host) (js-ffi.contract :as contract)
+    'lagopus.camera-rig $ %{} 'FileEntry
+      :defs $ {}
+        '*autopilot-enabled $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *autopilot-enabled false
+          :examples $ []
+          :schema $ quote $ Ref Bool
+        '*autopilot-mode $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *autopilot-mode :manual
+          :examples $ []
+          :schema $ quote $ Ref Tag
+        '*autopilot-phase $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *autopilot-phase 0
+          :examples $ []
+          :schema $ quote $ Ref Number
+        '*autopilot-speed $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *autopilot-speed 0.08
+          :examples $ []
+          :schema $ quote $ Ref Number
+        '*keyframes $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *keyframes $ assert-type ([]) (List CameraKeyframe)
+          :examples $ []
+          :schema $ quote $ Ref (List CameraKeyframe)
+        'CameraKeyframe $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defstruct CameraKeyframe
+            :pos $ List Number
+            :fwd $ List Number
+            :target $ List Number
+            :up $ List Number
+            :scale Number
+          :examples $ []
+          :schema $ quote StructDef
+        'NavigatorGamepadHost $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait NavigatorGamepadHost
+            .get-gamepads $ Fn NavigatorGamepadHost $ -> JsValue
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
+        'apply-camera-state-js! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn apply-camera-state-js! (state)
+            if (js-nullish? state) &unit $ do
+              let
+                  pos $ raw-prop state |pos
+                  fwd $ raw-prop state |fwd
+                  up $ raw-prop state |up
+                  sc $ raw-prop state |scale
+                if (not (js-nullish? pos))
+                  let
+                      v $ decode-map-as (calcit.js/to-calcit-data pos) (List Number)
+                    reset! persp/*viewer-position v
+                    , &unit
+                  , &unit
+                if (not (js-nullish? fwd))
+                  let
+                      v $ decode-map-as (calcit.js/to-calcit-data fwd) (List Number)
+                    reset! persp/*viewer-forward $ persp/v-normalize v
+                    , &unit
+                  , &unit
+                if (not (js-nullish? up))
+                  let
+                      v $ decode-map-as (calcit.js/to-calcit-data up) (List Number)
+                    reset! persp/*viewer-upward $ persp/v-normalize v
+                    , &unit
+                  , &unit
+                if (not (js-nullish? sc))
+                  let
+                      n $ decode-map-as (calcit.js/to-calcit-data sc) Number
+                    if (> n 0.05) (persp/set-viewer-scale! n) &unit
+                  , &unit
+                , &unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsValue (-> Unit) (:features :js-ffi :state) (:open :decode)
+        'autopilot-enabled? $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn autopilot-enabled? () @*autopilot-enabled
+          :examples $ []
+          :schema $ quote $ Fn (-> Bool) (:features :state)
+        'capture-camera-bookmark! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn capture-camera-bookmark! ()
+            let
+                pos @persp/*viewer-position
+                fwd @persp/*viewer-forward
+                up @persp/*viewer-upward
+                scale @persp/*viewer-scale
+                target $ persp/v-add pos (persp/v-scale fwd 600)
+                next $ conj @*keyframes
+                  CameraKeyframe :pos pos :fwd fwd :target target :up up :scale scale
+              reset! *keyframes next
+              .len next
+          :examples $ []
+          :schema $ quote $ Fn (-> Number) (:features :state)
+        'catmull-rom $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn catmull-rom (p0 p1 p2 p3 t)
+            let
+                t2 $ * t t
+                t3 $ * t2 t
+              * 0.5 $ + (* 2 p1)
+                * (- p2 p0) t
+                * (+ (* 2 p0) (* -5 p1) (* 4 p2) (- 0 p3)) t2
+                * (+ (- 0 p0) (* 3 p1) (* -3 p2) p3) t3
+          :examples $ []
+          :schema $ quote $ Fn Number Number Number Number Number (-> Number)
+        'catmull-rom-v3 $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn catmull-rom-v3 (a b c d t)
+            []
+              catmull-rom (persp/v-at a 0) (persp/v-at b 0) (persp/v-at c 0) (persp/v-at d 0) t
+              catmull-rom (persp/v-at a 1) (persp/v-at b 1) (persp/v-at c 1) (persp/v-at d 1) t
+              catmull-rom (persp/v-at a 2) (persp/v-at b 2) (persp/v-at c 2) (persp/v-at d 2) t
+          :examples $ []
+          :schema $ quote $ Fn (List Number) (List Number) (List Number) (List Number) Number
+            -> $ List Number
+        'clear-camera-bookmarks! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn clear-camera-bookmarks! ()
+            reset! *keyframes $ assert-type ([]) (List CameraKeyframe)
+            reset! *autopilot-enabled false
+            , &unit
+          :examples $ []
+          :schema $ quote $ Fn (-> Unit) (:features :state)
+        'find-connected-gamepad $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn find-connected-gamepad ()
+            let
+                nav $ raw-prop (js-value:from js/globalThis) |navigator
+              if (js-nullish? nav) (js-value:from js/null)
+                let
+                    get-pads $ raw-prop nav |getGamepads
+                  if (js-nullish? get-pads) (js-value:from js/null)
+                    let
+                        nav-host $ js-cast nav NavigatorGamepadHost
+                        pads $ .get-gamepads nav-host
+                        n $ raw-arr-len pads
+                      loop
+                          idx 0
+                        if (< idx n)
+                          let
+                              p $ js-value:from $ calcit.js/aget pads idx
+                            if
+                              and (not (js-nullish? p))
+                                = true $ decode-map-as (calcit.js/to-calcit-data (raw-prop p |connected)) Bool
+                              , p
+                              recur $ inc idx
+                          js-value:from js/null
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (-> JsValue) (:features :js-ffi) (:open :decode)
+        'get-camera-bookmark-count $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn get-camera-bookmark-count () (.len @*keyframes)
+          :examples $ []
+          :schema $ quote $ Fn (-> Number) (:features :state)
+        'get-camera-state-js $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn get-camera-state-js ()
+            js-object (:pos (persp/get-viewer-position-js)) (:fwd (persp/get-viewer-forward-js)) (:up (persp/get-viewer-upward-js)) (:scale @persp/*viewer-scale)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (-> JsObject) (:features :js-ffi :state)
+        'make-target-kf $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn make-target-kf (pos target up scale)
+            CameraKeyframe :pos pos :fwd (persp/v-normalize (persp/v-sub target pos)) :target target :up up :scale scale
+          :examples $ []
+          :schema $ quote $ Fn (List Number) (List Number) (List Number) Number (-> CameraKeyframe)
+        'poll-camera-gamepad! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn poll-camera-gamepad! (menu-open?)
+            if menu-open? &unit $ let
+                pad $ find-connected-gamepad
+              if (js-nullish? pad) &unit $ let
+                  axes $ raw-prop pad |axes
+                  buttons $ raw-prop pad |buttons
+                  b4 $ read-gamepad-btn buttons 4
+                  b5 $ read-gamepad-btn buttons 5
+                  b6 $ read-gamepad-btn buttons 6
+                  b7 $ read-gamepad-btn buttons 7
+                  b12 $ read-gamepad-btn buttons 12
+                  b13 $ read-gamepad-btn buttons 13
+                  b14 $ read-gamepad-btn buttons 14
+                  b15 $ read-gamepad-btn buttons 15
+                  lx $ read-gamepad-axis axes 0
+                  ly $ read-gamepad-axis axes 1
+                  rx $ read-gamepad-axis axes 2
+                  ry $ read-gamepad-axis axes 3
+                  th state/threshold
+                  dlx $ if (> (abs lx) th) lx 0
+                  dly $ if (> (abs ly) th) ly 0
+                  drx $ if (> (abs rx) th) rx 0
+                  dry $ if (> (abs ry) th) ry 0
+                  dpitch $ let
+                      v $ - b12 b13
+                    if (> (abs v) th) v 0
+                  dspin $ let
+                      v $ - b15 b14
+                    if (> (abs v) th) v 0
+                  speedy $ if (or (> b4 0.5) (> b5 0.5)) 8 1
+                  faster $ if (> speedy 4) 4 1
+                  ss $ / speedy @persp/*viewer-scale
+                  moved $ or (not= dlx 0) (not= dly 0) (not= drx 0) (not= dry 0) (not= dpitch 0) (not= dspin 0) (> b6 0.5) (> b7 0.5)
+                persp/move-viewer-by! (* drx 10 ss) (* (- 0 dry) 10 ss) (* dly 10 ss)
+                persp/rotate-glance-by! (* -0.1 faster dlx) (* 0.05 faster dpitch)
+                persp/spin-glance-by! (* 0.1 faster dspin)
+                if (> b6 0.5) (persp/change-scale-by! (* 0.01 speedy)) &unit
+                if (> b7 0.5) (persp/change-scale-by! (* -0.01 speedy)) &unit
+                if moved
+                  do
+                    reset! *autopilot-enabled false
+                    core-gpu/paint-lagopus-tree!
+                  , &unit
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn Bool (-> Unit) (:features :js-ffi :state) (:open :decode)
+        'read-gamepad-axis $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn read-gamepad-axis (axes idx)
+            if (js-nullish? axes) 0 $ let
+                v $ js-value:from $ calcit.js/aget axes idx
+              if (js-nullish? v) 0
+                decode-map-as (calcit.js/to-calcit-data v) Number
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsValue Number (-> Number) (:features :js-ffi) (:open :decode)
+        'read-gamepad-btn $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn read-gamepad-btn (buttons idx)
+            if (js-nullish? buttons) 0 $ let
+                b $ js-value:from $ calcit.js/aget buttons idx
+              if (js-nullish? b) 0 $ let
+                  v $ raw-prop b |value
+                if (js-nullish? v) 0
+                  decode-map-as (calcit.js/to-calcit-data v) Number
+          :examples $ []
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn JsValue Number (-> Number) (:features :js-ffi) (:open :decode)
+        'sample-spline-pos $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn sample-spline-pos (kfs phase)
+            let
+                n $ .len kfs
+                wrapped $ wrap-phase phase n
+                i1 $ floor wrapped
+                t $ - wrapped i1
+                i0 $ wrap-index (- i1 1) n
+                i2 $ wrap-index (+ i1 1) n
+                i3 $ wrap-index (+ i1 2) n
+                k0 $ .unwrap (nth kfs i0)
+                k1 $ .unwrap (nth kfs i1)
+                k2 $ .unwrap (nth kfs i2)
+                k3 $ .unwrap (nth kfs i3)
+              catmull-rom-v3 (:pos k0) (:pos k1) (:pos k2) (:pos k3) t
+          :examples $ []
+          :schema $ quote $ Fn (List CameraKeyframe) Number
+            -> $ List Number
+        'set-autopilot-enabled! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn set-autopilot-enabled! (enabled)
+            reset! *autopilot-enabled enabled
+            if
+              and enabled (< (.len @*keyframes) 2)
+              do
+                reset! *autopilot-mode :manual
+                let
+                    r 560
+                  reset! *keyframes $ []
+                    make-target-kf ([] 0 80 r) ([] 0 0 0) ([] 0 1 0) 1.0
+                    make-target-kf ([] (* r 0.85) 160 (* r 0.35)) ([] 0 0 0) ([] 0 1 0) 1.05
+                    make-target-kf ([] (* r -0.7) -90 (* r 0.65)) ([] 0 0 0) ([] 0 1 0) 0.95
+                    make-target-kf ([] (* r -0.5) 190 (* r -0.75)) ([] 0 0 0) ([] 0 1 0) 1.08
+                , enabled
+              , enabled
+          :examples $ []
+          :schema $ quote $ Fn Bool (-> Bool) (:features :state)
+        'start-lorenz-flythrough! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn start-lorenz-flythrough! ()
+            reset! *keyframes $ []
+              make-target-kf ([] -440 50 1180) ([] -240 70 -80) ([] 0 1 0) 1.0
+              make-target-kf ([] -680 140 680) ([] -180 80 -320) ([] -0.012 0.9999 0) 1.0
+              make-target-kf ([] -180 110 260) ([] 320 70 -360) ([] 0.01 0.9999 0) 1.0
+              make-target-kf ([] 480 140 -120) ([] 420 60 -680) ([] 0.014 0.9999 0) 1.0
+              make-target-kf ([] 920 180 -640) ([] 220 70 -280) ([] 0.012 0.9999 0) 1.0
+              make-target-kf ([] 640 210 -1140) ([] -80 60 -40) ([] 0.008 0.9999 0) 1.0
+              make-target-kf ([] -220 190 -1180) ([] 40 60 140) ([] 0 1 0) 1.0
+              make-target-kf ([] -880 160 -760) ([] -240 70 280) ([] -0.012 0.9999 0) 1.0
+              make-target-kf ([] -900 90 220) ([] -120 50 520) ([] -0.01 0.9999 0) 1.0
+              make-target-kf ([] -660 45 920) ([] -240 65 80) ([] -0.006 0.9999 0) 1.0
+            reset! *autopilot-mode :forward-glide
+            reset! *autopilot-phase 0
+            reset! *autopilot-speed 0.055
+            reset! *autopilot-enabled true
+            tick-camera-autopilot! 0
+            , true
+          :examples $ []
+          :schema $ quote $ Fn (-> Bool) (:features :state)
+        'tick-camera-autopilot! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn tick-camera-autopilot! (dt-sec)
+            let
+                kfs @*keyframes
+                n $ .len kfs
+              if
+                or (not @*autopilot-enabled) (< n 2)
+                , &unit $ let
+                    phase $ wrap-phase (+ @*autopilot-phase (* dt-sec @*autopilot-speed)) n
+                    i1 $ floor phase
+                    t $ - phase i1
+                    i0 $ wrap-index (- i1 1) n
+                    i2 $ wrap-index (+ i1 1) n
+                    i3 $ wrap-index (+ i1 2) n
+                    k0 $ .unwrap (nth kfs i0)
+                    k1 $ .unwrap (nth kfs i1)
+                    k2 $ .unwrap (nth kfs i2)
+                    k3 $ .unwrap (nth kfs i3)
+                    pos $ catmull-rom-v3 (:pos k0) (:pos k1) (:pos k2) (:pos k3) t
+                    fwd $ if (= @*autopilot-mode :forward-glide)
+                      let
+                          ahead $ sample-spline-pos kfs (+ phase 0.06)
+                          tangent $ persp/v-normalize (persp/v-sub ahead pos)
+                          target $ catmull-rom-v3 (:target k0) (:target k1) (:target k2) (:target k3) t
+                          to-target $ persp/v-normalize (persp/v-sub target pos)
+                        persp/v-normalize $ persp/v-add (persp/v-scale tangent 0.55) (persp/v-scale to-target 0.45)
+                      persp/v-normalize $ catmull-rom-v3 (:fwd k0) (:fwd k1) (:fwd k2) (:fwd k3) t
+                    raw-up $ persp/v-normalize $ catmull-rom-v3 (:up k0) (:up k1) (:up k2) (:up k3) t
+                    right $ persp/v-normalize (persp/v-cross fwd raw-up)
+                    up $ persp/v-normalize (persp/v-cross right fwd)
+                    sc $ catmull-rom (:scale k0) (:scale k1) (:scale k2) (:scale k3) t
+                    scale $ if (> sc 0.2) sc 0.2
+                  reset! *autopilot-phase phase
+                  reset! persp/*viewer-position pos
+                  reset! persp/*viewer-forward fwd
+                  reset! persp/*viewer-upward up
+                  persp/set-viewer-scale! scale
+          :examples $ []
+          :schema $ quote $ Fn Number (-> Unit) (:features :state)
+        'wrap-index $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn wrap-index (i n)
+            let
+                m $ .rem i n
+              if (< m 0) (+ m n) m
+          :examples $ []
+          :schema $ quote $ Fn Number Number (-> Number)
+        'wrap-phase $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn wrap-phase (p n)
+            let
+                q $ floor (/ p n)
+              - p (* q n)
+          :examples $ []
+          :schema $ quote $ Fn Number Number (-> Number)
+      :ns $ %{} 'NsEntry (:doc |)
+        :code $ quote $ ns lagopus.camera-rig
+          :require (lagopus.core.state :as state) (lagopus.core.perspective :as persp) (lagopus.core.gpu :as core-gpu)
+            lagopus.core.gpu :refer $ raw-arr-len raw-prop
     'lagopus.comp.button $ %{} 'FileEntry
       :defs $ {}
         'Motion $ %{} 'CodeEntry (:doc |)
@@ -1930,6 +2269,12 @@
               demo-spec :blackhole-lens "|引力透镜黑洞" :relativ wgsl-blackhole-lens 24576 false 135.0 $ [] (param-spec :mass "|史瓦西半径" 1.0 0.5 1.6 0.02) (param-spec :doppler "|多普勒聚束" 1.0 0.0 1.8 0.05) (param-spec :disk_glow "|吸积盘辉光" 1.15 0.3 2.5 0.05) (param-spec :speed "|角速度" 0.9 0.0 2.5 0.05)
               demo-spec :curl-aurora "|旋度流体极光" :fluid wgsl-curl-aurora 65536 false 135.0 $ [] (param-spec :turb_freq "|涡旋频率" 1.0 0.4 2.4 0.05) (param-spec :curl_amp "|旋度强度" 1.0 0.3 2.2 0.05) (param-spec :streak "|流丝长度" 1.1 0.4 2.5 0.05) (param-spec :speed "|流速" 0.9 0.0 2.5 0.05)
               demo-spec :hyperbolic-dome "|双曲庞加莱穹顶" :non-euc wgsl-hyperbolic-dome 16384 false 135.0 $ [] (param-spec :curvature "|双曲曲率" 1.24 1.08 1.52 0.01) (param-spec :rib_width "|穹肋粗细" 1.0 0.4 2.2 0.05) (param-spec :speed "|转速" 0.8 0.0 2.5 0.05)
+              demo-spec :apollonian-cathedral "|阿波罗尼圣殿穿越" :apol-vr wgsl-apollonian-cathedral 16384 false 135.0 $ [] (param-spec :fold_scale "|反演倍率" 1.38 1.10 1.72 0.01) (param-spec :twist "|穹顶扭转" 1.0 -2.0 2.0 0.05) (param-spec :morph "|结构呼吸" 1.0 0.0 2.0 0.05) (param-spec :glow "|光脉辉光" 1.15 0.2 2.5 0.05) (param-spec :speed "|穿行速度" 0.75 0.0 2.5 0.05)
+              demo-spec :kaliset-sanctuary "|卡利集异星圣域" :kaliset wgsl-kaliset-sanctuary 16384 false 135.0 $ [] (param-spec :kali_x "|折迭X" 0.82 0.45 1.25 0.01) (param-spec :kali_y "|折迭Y" 0.74 0.45 1.25 0.01) (param-spec :kali_z "|折迭Z" 0.92 0.50 1.35 0.01) (param-spec :fold_angle "|旋转折角" 0.42 0.0 1.4 0.02) (param-spec :glow "|晶缝辉光" 1.15 0.2 2.5 0.05) (param-spec :speed "|穿行速度" 0.75 0.0 2.5 0.05)
+              demo-spec :mandelbox-vault "|曼德盒穹廊穿越" :kifs-vr wgsl-mandelbox-vault 16384 false 135.0 $ [] (param-spec :box_scale "|盒折缩放" 2.18 1.75 2.65 0.02) (param-spec :min_r2 "|球折内径" 0.26 0.12 0.65 0.01) (param-spec :morph "|穹拱形变" 1.0 0.0 2.0 0.05) (param-spec :speed "|穿行速度" 0.75 0.0 2.5 0.05)
+              demo-spec :dyson-orb-360 "|戴森球穹顶 360" :vr360-sf wgsl-dyson-orb-360 32768 false 135.0 $ [] (param-spec :lattice_density "|穹壳密格" 1.0 0.5 2.0 0.05) (param-spec :ring_scale "|星环尺度" 1.0 0.6 1.8 0.05) (param-spec :glow "|星核辉光" 1.15 0.3 2.4 0.05) (param-spec :speed "|环流速度" 0.75 0.0 2.5 0.05)
+              demo-spec :biolum-abyss-360 "|荧光深海穹 360" :vr360-bio wgsl-biolum-abyss-360 32768 false 135.0 $ [] (param-spec :coral_freq "|珊瑚频率" 1.0 0.5 2.0 0.05) (param-spec :buoyancy "|浮游升力" 1.0 0.0 2.5 0.05) (param-spec :biolum "|荧光强度" 1.2 0.3 2.5 0.05) (param-spec :speed "|洋流速度" 0.75 0.0 2.5 0.05)
+              demo-spec :mirror-lattice-360 "|全景晶镜阵 360" :vr360-3d wgsl-mirror-lattice-360 24576 false 135.0 $ [] (param-spec :twist "|晶格扭转" 0.35 -1.5 1.5 0.03) (param-spec :strut "|晶柱粗细" 1.0 0.5 1.8 0.05) (param-spec :prism "|色散强度" 1.15 0.2 2.4 0.05) (param-spec :speed "|演进速度" 0.75 0.0 2.5 0.05)
           :examples $ []
           :schema $ quote $ List OpticalDemoSpec
         'optical-tab? $ %{} 'CodeEntry (:doc |)
@@ -1939,8 +2284,16 @@
               (:none) false
           :examples $ []
           :schema $ quote $ Fn Tag (-> Bool)
+        'wgsl-apollonian-cathedral $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-apollonian-cathedral (inline-shader |demo-apollonian-cathedral)
+          :examples $ []
+          :schema $ quote String
         'wgsl-apollonian-twist $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-apollonian-twist (inline-shader |demo-apollonian-twist)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-biolum-abyss-360 $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-biolum-abyss-360 (inline-shader |demo-biolum-abyss-360)
           :examples $ []
           :schema $ quote String
         'wgsl-blackhole-lens $ %{} 'CodeEntry (:doc |)
@@ -1959,6 +2312,10 @@
           :code $ quote $ def wgsl-cyclone-sphere (inline-shader |demo-cyclone-sphere)
           :examples $ []
           :schema $ quote String
+        'wgsl-dyson-orb-360 $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-dyson-orb-360 (inline-shader |demo-dyson-orb-360)
+          :examples $ []
+          :schema $ quote String
         'wgsl-fractal-zoom $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-fractal-zoom (inline-shader |demo-fractal-zoom)
           :examples $ []
@@ -1975,6 +2332,10 @@
           :code $ quote $ def wgsl-hyperbolic-dome (inline-shader |demo-hyperbolic-dome)
           :examples $ []
           :schema $ quote String
+        'wgsl-kaliset-sanctuary $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-kaliset-sanctuary (inline-shader |demo-kaliset-sanctuary)
+          :examples $ []
+          :schema $ quote String
         'wgsl-kleinian-limit $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-kleinian-limit (inline-shader |demo-kleinian-limit)
           :examples $ []
@@ -1983,8 +2344,16 @@
           :code $ quote $ def wgsl-lorenz-attractor (inline-shader |demo-lorenz-attractor)
           :examples $ []
           :schema $ quote String
+        'wgsl-mandelbox-vault $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-mandelbox-vault (inline-shader |demo-mandelbox-vault)
+          :examples $ []
+          :schema $ quote String
         'wgsl-mesh-nebula $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-mesh-nebula (inline-shader |demo-mesh-nebula)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-mirror-lattice-360 $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-mirror-lattice-360 (inline-shader |demo-mirror-lattice-360)
           :examples $ []
           :schema $ quote String
         'wgsl-prism-chamber $ %{} 'CodeEntry (:doc |)
@@ -5042,7 +5411,8 @@
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns lagopus.optics
           :require
-            |../optics-host.mjs :refer $ createOpticalSceneV2 startAnimationLoop stopAnimationLoop disposeAllOpticalScenes readUrlTab syncShowcaseHud
+            |../runtime/optics-host.mjs :refer $ createOpticalSceneV2 startAnimationLoop stopAnimationLoop disposeAllOpticalScenes readUrlTab syncShowcaseHud
+            lagopus.camera-rig :as camera-rig
             lagopus.config :refer $ inline-shader
             lagopus.browser :as browser
             lagopus.alias :refer $ inject-shader-snippets

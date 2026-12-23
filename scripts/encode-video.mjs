@@ -21,7 +21,7 @@ import {
   encodeWavBytes,
   resolveMoodForDemo,
   synthesizeAmbientTrack,
-} from "../audio-synth.mjs";
+} from "../runtime/audio-synth.mjs";
 
 const args = process.argv.slice(2);
 if (args.length === 0 || args.includes("-h") || args.includes("--help")) {

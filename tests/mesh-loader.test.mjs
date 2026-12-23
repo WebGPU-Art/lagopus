@@ -7,7 +7,7 @@ import {
   parseObjText,
   parseStlBuffer,
   parsePlyBuffer,
-} from "../mesh-loader.mjs";
+} from "../runtime/mesh-loader.mjs";
 
 test("procedural TorusKnot builds normalized vertices and monotonic area CDF", () => {
   const asset = buildProceduralTorusKnot(3, 5, 48, 12, 100.0);

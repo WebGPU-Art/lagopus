@@ -1,4 +1,4 @@
-// Lagopus Optics — Shared Frame Uniforms & Exact Cone-Perspective Ray/Projection
+// Lagopus Optics — Shared Frame Uniforms & Exact Cone-Perspective + VR180 SBS + VR360 OU ODS Projection
 
 struct FrameUniforms {
   cone_back_scale: f32,
@@ -14,7 +14,8 @@ struct FrameUniforms {
   camera_position: vec3f,
   pixel_ratio: f32,
   screen_wh: vec2f,
-  _pad0: vec2f,
+  vr180_mode: f32, // 0 = perspective, -1/+1 = VR180 SBS Left/Right, -2/+2 = VR360 Over-Under Left(Top)/Right(Bottom)
+  vr180_ipd: f32,  // interpupillary distance in world units (default ~18.0 for comfortable Vision Pro stereo)
 };
 
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
@@ -26,6 +27,58 @@ struct ProjectedPoint {
 };
 
 fn project_point(p: vec3f) -> ProjectedPoint {
+  let abs_vr = abs(frame.vr180_mode);
+  if (abs_vr > 1.5) {
+    // Full 360° x 180° Equirectangular Spherical Projection for VR360 Over-Under Left (-2) / Right (+2) Eye
+    let eye_sign = select(-1.0, 1.0, frame.vr180_mode > 0.0);
+    let eye_center = frame.camera_position - frame.cone_back_scale * frame.look_distance * frame.forward;
+    let rel0 = p - eye_center;
+    let lx0 = dot(rel0, frame.rightward);
+    let lz0 = dot(rel0, frame.forward);
+    let lon0 = atan2(lx0, lz0);
+    let dist0 = max(length(rel0), 1.0);
+    let lat0 = asin(clamp(dot(rel0, frame.upward) / dist0, -1.0, 1.0));
+    // Smoothly attenuate IPD near poles (cos(lat)) so zenith/nadir looking has zero stereo singularity
+    let eye_tangent = cos(lon0) * frame.rightward - sin(lon0) * frame.forward;
+    let eye_pos = eye_center + eye_tangent * (eye_sign * frame.vr180_ipd * 0.5 * cos(lat0));
+
+    let rel = p - eye_pos;
+    let lx = dot(rel, frame.rightward);
+    let ly = dot(rel, frame.upward);
+    let lz = dot(rel, frame.forward);
+    let dist = max(length(rel), 1.0);
+    let lon = atan2(lx, lz); // [-PI, +PI] full 360 deg
+    let lat = asin(clamp(ly / dist, -1.0, 1.0)); // [-PI/2, +PI/2]
+    let x_ndc = lon * 0.31830988618; // 1 / PI
+    let y_ndc = lat * 0.63661977237; // 2 / PI
+    let z_ndc = clamp(dist / (dist + 600.0), 0.0001, 0.9999);
+    let r_equiv = dist / max(frame.look_distance, 0.001) - frame.cone_back_scale;
+    return ProjectedPoint(vec3f(x_ndc, y_ndc, z_ndc), r_equiv, true);
+  }
+
+  if (abs_vr > 0.5) {
+    // Half-Equirectangular 180° x 180° Spherical Projection for VR180 SBS Left (-1) / Right (+1) Eye
+    let eye_sign = select(-1.0, 1.0, frame.vr180_mode > 0.0);
+    let eye_center = frame.camera_position - frame.cone_back_scale * frame.look_distance * frame.forward;
+    let eye_pos = eye_center + frame.rightward * (eye_sign * frame.vr180_ipd * 0.5);
+    let rel = p - eye_pos;
+    let lx = dot(rel, frame.rightward);
+    let ly = dot(rel, frame.upward);
+    let lz = dot(rel, frame.forward);
+    if (lz <= 1.0) {
+      return ProjectedPoint(vec3f(0.0, 0.0, 2.0), -1.0, false);
+    }
+    let dist = max(length(rel), 1.0);
+    let lon = atan2(lx, lz);
+    let lat = asin(clamp(ly / dist, -1.0, 1.0));
+    let inv_half_pi = 0.63661977237; // 2 / PI
+    let x_ndc = lon * inv_half_pi;
+    let y_ndc = lat * inv_half_pi;
+    let z_ndc = clamp(dist / (dist + 600.0), 0.0001, 0.9999);
+    let r_equiv = dist / max(frame.look_distance, 0.001) - frame.cone_back_scale;
+    return ProjectedPoint(vec3f(x_ndc, y_ndc, z_ndc), r_equiv, true);
+  }
+
   let moved = p - frame.camera_position;
   let s = frame.cone_back_scale;
   let r = dot(moved, frame.forward) / max(frame.look_distance, 0.001);
@@ -46,16 +99,65 @@ struct CameraRay {
   eye_offset: f32,
 };
 
-// Exact inverse of project_point(p): every point on ray(t) projects to exact ndc!
+// Exact inverse of project_point(p) in perspective, VR180 SBS, and VR360 Over-Under ODS modes!
 fn compute_camera_ray(ndc: vec2f) -> CameraRay {
   let s = frame.cone_back_scale;
+  let eye_offset = s * frame.look_distance;
+  let eye_center = frame.camera_position - eye_offset * frame.forward;
+  let abs_vr = abs(frame.vr180_mode);
+
+  if (abs_vr > 1.5) {
+    // Over-Under (Top-Bottom) Full 360° x 180° Equirectangular ODS VR360:
+    // Top half (ndc.y >= 0) = Left Eye (-1), Bottom half (ndc.y < 0) = Right Eye (+1)
+    let is_right = ndc.y < 0.0;
+    let eye_sign = select(-1.0, 1.0, is_right);
+    let u = ndc.x * 0.5 + 0.5;                    // [0, 1] left -> right = 360 deg
+    let v = select(ndc.y, ndc.y + 1.0, is_right); // [0, 1] bottom -> top per eye = 180 deg
+
+    let lon = (u - 0.5) * 6.28318530718; // [-PI, +PI] = 360 deg horizontal FOV
+    let lat = (v - 0.5) * 3.14159265359; // [-PI/2, +PI/2] = 180 deg vertical FOV
+    let cl = cos(lat);
+    let dir_local = vec3f(cl * sin(lon), sin(lat), cl * cos(lon));
+    let dir = normalize(
+      dir_local.x * frame.rightward +
+      dir_local.y * frame.upward +
+      dir_local.z * frame.forward
+    );
+
+    // Pole-attenuated Omnidirectional Stereo (ODS) horizontal eye tangent offset
+    let eye_tangent = cos(lon) * frame.rightward - sin(lon) * frame.forward;
+    let origin = eye_center + eye_tangent * (eye_sign * frame.vr180_ipd * 0.5 * cl);
+    return CameraRay(origin, dir, eye_offset);
+  }
+
+  if (abs_vr > 0.5) {
+    // Side-by-Side (SBS) Half-Equirectangular VR180:
+    // Left half (ndc.x < 0) = Left Eye (-1), Right half (ndc.x >= 0) = Right Eye (+1)
+    let is_right = ndc.x >= 0.0;
+    let eye_sign = select(-1.0, 1.0, is_right);
+    let u = select(ndc.x + 1.0, ndc.x, is_right); // [0, 1] per eye
+    let v = ndc.y * 0.5 + 0.5;                    // [0, 1] bottom -> top
+
+    let lon = (u - 0.5) * 3.14159265359; // [-PI/2, +PI/2] = 180 deg horizontal FOV
+    let lat = (v - 0.5) * 3.14159265359; // [-PI/2, +PI/2] = 180 deg vertical FOV
+    let cl = cos(lat);
+    let dir_local = vec3f(cl * sin(lon), sin(lat), cl * cos(lon));
+    let dir = normalize(
+      dir_local.x * frame.rightward +
+      dir_local.y * frame.upward +
+      dir_local.z * frame.forward
+    );
+
+    let eye_tangent = cos(lon) * frame.rightward - sin(lon) * frame.forward;
+    let origin = eye_center + eye_tangent * (eye_sign * frame.vr180_ipd * 0.5);
+    return CameraRay(origin, dir, eye_offset);
+  }
+
   let k = max(0.002 * frame.scale * (s + 1.0), 0.00001);
   let unnorm = (ndc.x / k) * frame.rightward
     + (ndc.y * frame.viewport_ratio / k) * frame.upward
     + frame.look_distance * frame.forward;
-  let origin = frame.camera_position - s * frame.look_distance * frame.forward;
-  let eye_offset = s * frame.look_distance;
-  return CameraRay(origin, normalize(unnorm), eye_offset);
+  return CameraRay(eye_center, normalize(unnorm), eye_offset);
 }
 
 fn world_to_uv(p: vec3f) -> vec2f {

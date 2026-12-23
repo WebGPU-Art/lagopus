@@ -8,22 +8,22 @@ import {
   set_depth_texture_$x_ as setDepthTexture,
   set_buffer_need_clear_$x_ as setBufferNeedClear,
   cone_back_scale as coneBackScale,
-} from "./js-out/lagopus.core.state.mjs";
+} from "../js-out/lagopus.core.state.mjs";
 import {
   get_viewer_position_js as getViewerPosition,
   get_viewer_scale as getViewerScale,
   get_viewer_upward_js as getViewerUpward,
   new_lookat_point_js as newLookatPoint,
-} from "./js-out/lagopus.core.perspective.mjs";
-import { paint_lagopus_tree_$x_ as paintLagopusTree } from "./js-out/lagopus.core.gpu.mjs";
+} from "../js-out/lagopus.core.perspective.mjs";
+import { paint_lagopus_tree_$x_ as paintLagopusTree } from "../js-out/lagopus.core.gpu.mjs";
 import { buildProceduralTorusKnot, loadMeshFromFile } from "./mesh-loader.mjs";
 import {
-  getCameraState,
-  applyCameraState,
-  tickCameraAutopilot,
-  startLorenzFlythrough,
-  setAutopilotEnabled,
-} from "./camera-rig.mjs";
+  get_camera_state_js as getCameraState,
+  apply_camera_state_js_$x_ as applyCameraState,
+  tick_camera_autopilot_$x_ as tickCameraAutopilot,
+  start_lorenz_flythrough_$x_ as startLorenzFlythrough,
+  set_autopilot_enabled_$x_ as setAutopilotEnabled,
+} from "../js-out/lagopus.camera-rig.mjs";
 import { sharedCanvasUI } from "./canvas-ui.mjs";
 
 function vLength(v) {
@@ -48,7 +48,33 @@ let animRunning = false;
 let fixedClockOverride = null; // { timeSec, dtSec } when doing deterministic offline capture
 let exportSizeOverride = null; // { width, height } when rendering native 4K offline video
 let savedExportState = null;
+let vrMode = "off"; // "off" | "vr180" | "vr360"
+let vr180Ipd = 18.0;
 const activeSceneHandles = new Set();
+
+export function getVrMode() {
+  return vrMode;
+}
+
+export function setVrMode(mode, ipd = null) {
+  if (mode === "vr180" || mode === "vr360" || mode === "off") {
+    vrMode = mode;
+  } else if (typeof mode === "boolean") {
+    vrMode = mode ? "vr180" : "off";
+  }
+  if (typeof ipd === "number" && Number.isFinite(ipd) && ipd >= 0) {
+    vr180Ipd = ipd;
+  }
+  return vrMode;
+}
+
+export function isVr180Mode() {
+  return vrMode === "vr180";
+}
+
+export function setVr180Mode(enabled, ipd = null) {
+  return setVrMode(enabled ? "vr180" : "off", ipd) === "vr180";
+}
 
 export function startAnimationLoop() {
   if (animRunning) return;
@@ -462,11 +488,17 @@ export function createOpticalSceneV2(options) {
     globalThis.__lagopusHandleCompilationInfo?.(info, shader);
   });
 
-  // FrameUniforms (28 floats = 112 bytes)
+  // FrameUniforms (28 floats = 112 bytes; separate Right-Eye buffer for VR180 dual-eye particle pass)
   const frameArray = new Float32Array(28);
+  const frameArrayRight = new Float32Array(28);
   const frameUniformBuffer = device.createBuffer({
     label: `${label}@frame-uniform`,
     size: frameArray.byteLength,
+    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+  });
+  const frameUniformBufferRight = device.createBuffer({
+    label: `${label}@frame-uniform-right`,
+    size: frameArrayRight.byteLength,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
   });
 
@@ -623,6 +655,13 @@ export function createOpticalSceneV2(options) {
     layout: uniformLayout,
     entries: [
       { binding: 0, resource: { buffer: frameUniformBuffer } },
+      { binding: 1, resource: { buffer: paramsUniformBuffer } },
+    ],
+  });
+  const uniformBindGroupRight = device.createBindGroup({
+    layout: uniformLayout,
+    entries: [
+      { binding: 0, resource: { buffer: frameUniformBufferRight } },
       { binding: 1, resource: { buffer: paramsUniformBuffer } },
     ],
   });
@@ -1093,6 +1132,7 @@ export function createOpticalSceneV2(options) {
       disposed = true;
       destroyOffscreenTextures();
       frameUniformBuffer.destroy();
+      frameUniformBufferRight.destroy();
       paramsUniformBuffer.destroy();
       postFxUniformBuffer.destroy();
       volumeAccumBuf.destroy();
@@ -1173,10 +1213,15 @@ export function createOpticalSceneV2(options) {
       frameArray[19] = dpr;
       frameArray[20] = canvasW;
       frameArray[21] = canvasH;
-      frameArray[22] = 0;
-      frameArray[23] = 0;
+      frameArray[22] = vrMode === "vr360" ? -2.0 : vrMode === "vr180" ? -1.0 : 0.0;
+      frameArray[23] = vrMode !== "off" ? vr180Ipd : 0.0;
 
       device.queue.writeBuffer(frameUniformBuffer, 0, frameArray);
+      if (vrMode !== "off") {
+        frameArrayRight.set(frameArray);
+        frameArrayRight[22] = vrMode === "vr360" ? 2.0 : 1.0; // Right Eye pass for Stage 3 stereo particles
+        device.queue.writeBuffer(frameUniformBufferRight, 0, frameArrayRight);
+      }
 
       postFxArray[5] = timeSec;
       postFxArray[6] = stepIndex;
@@ -1293,9 +1338,37 @@ export function createOpticalSceneV2(options) {
       }
       const particlePass = commandEncoder.beginRenderPass(particlePassDesc);
       particlePass.setPipeline(particlePipeline);
-      particlePass.setBindGroup(0, uniformBindGroup);
       particlePass.setBindGroup(1, readParticleBindGroups[ping]);
-      particlePass.draw(6, particleCount, 0, 0);
+      if (vrMode === "vr180") {
+        const halfW = Math.max(1, Math.floor(texW / 2));
+        // Left Eye VR180 half-equirectangular pass (left half)
+        particlePass.setViewport(0, 0, halfW, texH, 0, 1);
+        particlePass.setScissorRect(0, 0, halfW, texH);
+        particlePass.setBindGroup(0, uniformBindGroup);
+        particlePass.draw(6, particleCount, 0, 0);
+        // Right Eye VR180 half-equirectangular pass (right half)
+        const rightW = Math.max(1, texW - halfW);
+        particlePass.setViewport(halfW, 0, rightW, texH, 0, 1);
+        particlePass.setScissorRect(halfW, 0, rightW, texH);
+        particlePass.setBindGroup(0, uniformBindGroupRight);
+        particlePass.draw(6, particleCount, 0, 0);
+      } else if (vrMode === "vr360") {
+        const halfH = Math.max(1, Math.floor(texH / 2));
+        // Left Eye VR360 full-equirectangular pass (top half, y=0..halfH)
+        particlePass.setViewport(0, 0, texW, halfH, 0, 1);
+        particlePass.setScissorRect(0, 0, texW, halfH);
+        particlePass.setBindGroup(0, uniformBindGroup);
+        particlePass.draw(6, particleCount, 0, 0);
+        // Right Eye VR360 full-equirectangular pass (bottom half, y=halfH..texH)
+        const botH = Math.max(1, texH - halfH);
+        particlePass.setViewport(0, halfH, texW, botH, 0, 1);
+        particlePass.setScissorRect(0, halfH, texW, botH);
+        particlePass.setBindGroup(0, uniformBindGroupRight);
+        particlePass.draw(6, particleCount, 0, 0);
+      } else {
+        particlePass.setBindGroup(0, uniformBindGroup);
+        particlePass.draw(6, particleCount, 0, 0);
+      }
       particlePass.end();
 
       for (let m = 0; m < mipLevels - 1; m++) {
@@ -1438,6 +1511,10 @@ function ensureGlobalMeshDropListener(onMeshUpdated) {
 if (typeof window !== "undefined") {
   window.__lagopusStepFrame = stepDeterministicFrame;
   window.__lagopusSetExportSize = setOfflineExportSize;
+  window.__lagopusSetVrMode = setVrMode;
+  window.__lagopusGetVrMode = getVrMode;
+  window.__lagopusSetVr180Mode = setVr180Mode;
+  window.__lagopusIsVr180Mode = isVr180Mode;
   window.__lagopusWaitGpuIdle = waitGpuIdle;
   window.__lagopusPauseLoop = () => {
     const wasRunning = animRunning;

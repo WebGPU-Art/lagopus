@@ -4,7 +4,7 @@
 //   2. Offline frame-exact 4K60 WebCodecs VideoEncoder (VP9) + AudioEncoder (Opus) dual-track .webm muxing
 //   3. Standalone 48kHz 16-bit stereo RIFF .wav ambient soundtrack export
 
-import { paint_lagopus_tree_$x_ as paintLagopusTree } from "./js-out/lagopus.core.gpu.mjs";
+import { paint_lagopus_tree_$x_ as paintLagopusTree } from "../js-out/lagopus.core.gpu.mjs";
 import { MiniWebmMuxer } from "./webm-muxer.mjs";
 import {
   synthesizeAmbientTrack,
@@ -409,7 +409,17 @@ export async function renderOfflineWebCodecsVideo({
   const totalFrames = Math.max(1, Math.round(durationSec * fps));
   const dt = 1.0 / fps;
 
-  const vp9Candidates = ["vp09.00.51.08", "vp09.00.50.08", "vp09.00.41.08", "vp09.00.31.08", "vp09.00.10.08"];
+  // Pick highest supported VP9 level for requested resolution/fps (Level 6.0/6.1 supports 4096x4096@60fps & 8K)
+  const vp9Candidates = [
+    "vp09.00.61.08",
+    "vp09.00.60.08",
+    "vp09.00.52.08",
+    "vp09.00.51.08",
+    "vp09.00.50.08",
+    "vp09.00.41.08",
+    "vp09.00.31.08",
+    "vp09.00.10.08",
+  ];
   let chosenCodec = "vp09.00.51.08";
   const baseCfg = {
     width,
@@ -519,6 +529,103 @@ export async function renderOfflineWebCodecsVideo({
   };
 }
 
+// WebCodecs Offline VR180 Stereoscopic Side-by-Side (Half-Equirectangular ODS) Exporter
+// Tuned for Apple Vision Pro M2: defaults to 90fps (matches 90Hz OLED) at 2048x2048/eye (4096x2048 SBS)
+// or pass eyeSize: 2880 (5760x2880 @ 90fps) / eyeSize: 3840, fps: 60 (7680x3840 @ 60fps).
+export async function renderOfflineVR180Video({
+  durationSec = 8,
+  fps = 90,
+  eyeSize = 2048,
+  ipd = 18.0,
+  bitrateMbps = 44,
+  prefix = "lagopus-vr180",
+  demoId = sharedAmbientAudio.demoId,
+  includeAudio = true,
+  audioMood = sharedAmbientAudio.mood,
+  audioVolume = sharedAmbientAudio.volume,
+  stepFn = null,
+  onProgress = null,
+} = {}) {
+  const prevMode =
+    typeof window !== "undefined" && typeof window.__lagopusGetVrMode === "function"
+      ? window.__lagopusGetVrMode()
+      : "off";
+  if (typeof window !== "undefined" && typeof window.__lagopusSetVrMode === "function") {
+    window.__lagopusSetVrMode("vr180", ipd);
+  } else if (typeof window !== "undefined" && typeof window.__lagopusSetVr180Mode === "function") {
+    window.__lagopusSetVr180Mode(true, ipd);
+  }
+  try {
+    return await renderOfflineWebCodecsVideo({
+      durationSec,
+      fps,
+      width: eyeSize * 2,
+      height: eyeSize,
+      bitrateMbps,
+      prefix: `${prefix}-${fps}fps`,
+      demoId,
+      includeAudio,
+      audioMood,
+      audioVolume,
+      stepFn,
+      onProgress,
+    });
+  } finally {
+    if (typeof window !== "undefined" && typeof window.__lagopusSetVrMode === "function") {
+      window.__lagopusSetVrMode(prevMode);
+    } else if (typeof window !== "undefined" && typeof window.__lagopusSetVr180Mode === "function") {
+      window.__lagopusSetVr180Mode(prevMode === "vr180");
+    }
+  }
+}
+
+// WebCodecs Offline VR360 Stereoscopic Over-Under (360° x 180° Full-Equirectangular ODS) Exporter
+// Layout: Top Half = Left Eye (eyeWidth x eyeWidth/2), Bottom Half = Right Eye (eyeWidth x eyeWidth/2)
+// Total frame is square (eyeWidth x eyeWidth), matching industry-standard 3D-360 Over-Under.
+// Tuned for Apple Vision Pro M2: eyeWidth 4096 (4096x2048/eye) @ 60fps or 3840 (3840x1920/eye) @ 90fps.
+export async function renderOfflineVR360Video({
+  durationSec = 8,
+  fps = 60,
+  eyeWidth = 2048,
+  ipd = 18.0,
+  bitrateMbps = 44,
+  prefix = "lagopus-vr360",
+  demoId = sharedAmbientAudio.demoId,
+  includeAudio = true,
+  audioMood = sharedAmbientAudio.mood,
+  audioVolume = sharedAmbientAudio.volume,
+  stepFn = null,
+  onProgress = null,
+} = {}) {
+  const prevMode =
+    typeof window !== "undefined" && typeof window.__lagopusGetVrMode === "function"
+      ? window.__lagopusGetVrMode()
+      : "off";
+  if (typeof window !== "undefined" && typeof window.__lagopusSetVrMode === "function") {
+    window.__lagopusSetVrMode("vr360", ipd);
+  }
+  try {
+    return await renderOfflineWebCodecsVideo({
+      durationSec,
+      fps,
+      width: eyeWidth,
+      height: eyeWidth, // Over-Under: 2 stacked 2:1 equirectangular eyes -> W x (W/2 + W/2) = W x W
+      bitrateMbps,
+      prefix: `${prefix}-${fps}fps`,
+      demoId,
+      includeAudio,
+      audioMood,
+      audioVolume,
+      stepFn,
+      onProgress,
+    });
+  } finally {
+    if (typeof window !== "undefined" && typeof window.__lagopusSetVrMode === "function") {
+      window.__lagopusSetVrMode(prevMode);
+    }
+  }
+}
+
 if (typeof window !== "undefined") {
   window.__lagopusRecorder = {
     start: startCanvasRecording,
@@ -527,6 +634,8 @@ if (typeof window !== "undefined") {
     exportAmbientWav,
     captureDeterministicFrames,
     renderOfflineWebCodecsVideo,
+    renderOfflineVR180Video,
+    renderOfflineVR360Video,
     isRecording,
     getFormat: pickSupportedVideoFormat,
     ambientAudio: sharedAmbientAudio,

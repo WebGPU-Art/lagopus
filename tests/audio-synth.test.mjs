@@ -4,7 +4,7 @@ import {
   encodeWavBytes,
   resolveMoodForDemo,
   synthesizeAmbientTrack,
-} from "../audio-synth.mjs";
+} from "../runtime/audio-synth.mjs";
 
 test("resolveMoodForDemo maps distinct demo categories to curated ambient moods", () => {
   assert.equal(resolveMoodForDemo("blackhole-lens", "auto"), "cosmic");
