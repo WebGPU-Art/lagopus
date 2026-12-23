@@ -1,0 +1,318 @@
+#!/usr/bin/env swift
+// Native macOS VideoToolbox MV-HEVC + Apple Projected Media Profile (APMP) VR180 / VR360 Encoder
+// Converts a Side-by-Side (SBS) VR180 or Over-Under (OU, Top=Left, Bottom=Right) VR360 .mov/.mp4
+// into a native Apple Vision Pro MV-HEVC .mov (HalfEquirectangular 180° or Equirectangular 360° + 63mm IPD + audio).
+//
+// Usage:
+//   swift scripts/encode-vr180-mvhevc.swift <input.mov> <output.mov> [bitrateMbps] [eyeWidth] [eyeHeight] [mode: vr180|vr360]
+
+import AVFoundation
+import CoreImage
+import CoreMedia
+import CoreVideo
+import Foundation
+import VideoToolbox
+
+func fail(_ msg: String) -> Never {
+  fputs("Error: \(msg)\n", stderr)
+  exit(1)
+}
+
+let args = CommandLine.arguments
+if args.count < 3 {
+  print("Usage: swift scripts/encode-vr180-mvhevc.swift <input.mov> <output.mov> [bitrateMbps] [eyeWidth] [eyeHeight] [vr180|vr360]")
+  exit(1)
+}
+
+let inputURL = URL(fileURLWithPath: args[1])
+let outputURL = URL(fileURLWithPath: args[2])
+let bitrateMbps = args.count >= 4 ? (Double(args[3]) ?? 90.0) : 90.0
+let overrideEyeW = args.count >= 5 ? (Int(args[4]) ?? 0) : 0
+let overrideEyeH = args.count >= 6 ? (Int(args[5]) ?? 0) : 0
+let vrMode = (args.count >= 7 ? args[6].lowercased() : "vr180")
+let isVr360 = (vrMode == "vr360")
+let isSpatial = (vrMode == "spatial")
+
+if FileManager.default.fileExists(atPath: outputURL.path) {
+  try? FileManager.default.removeItem(at: outputURL)
+}
+
+let sema = DispatchSemaphore(value: 0)
+var exitCode: Int32 = 0
+
+Task {
+  do {
+    let asset = AVURLAsset(url: inputURL)
+    let videoTracks = try await asset.loadTracks(withMediaType: .video)
+    guard let videoTrack = videoTracks.first else {
+      fail("No video track found in \(inputURL.path)")
+    }
+    let audioTracks = try await asset.loadTracks(withMediaType: .audio)
+    let naturalSize = try await videoTrack.load(.naturalSize)
+    let nominalFps = try await videoTrack.load(.nominalFrameRate)
+
+    let srcW = Int(naturalSize.width.rounded())
+    let srcH = Int(naturalSize.height.rounded())
+    let rawEyeW = isVr360 ? max(64, srcW & ~1) : max(64, (srcW / 2) & ~1)
+    let rawEyeH = isVr360 ? max(64, (srcH / 2) & ~1) : max(64, srcH & ~1)
+    let outEyeW = overrideEyeW > 0 ? (overrideEyeW & ~1) : rawEyeW
+    let outEyeH = overrideEyeH > 0 ? (overrideEyeH & ~1) : rawEyeH
+    let fps = nominalFps > 1 ? Double(nominalFps) : 60.0
+
+    let layoutLabel = isVr360 ? "VR360 Over-Under" : (isSpatial ? "Spatial Video SBS" : "VR180 SBS")
+    print("Input \(layoutLabel): \(srcW)x\(srcH) @ \(String(format: "%.2f", fps))fps -> MV-HEVC per-eye: \(outEyeW)x\(outEyeH) @ \(Int(bitrateMbps)) Mbps")
+
+    let reader = try AVAssetReader(asset: asset)
+    let videoReaderOutput = AVAssetReaderTrackOutput(
+      track: videoTrack,
+      outputSettings: [
+        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+      ]
+    )
+    videoReaderOutput.alwaysCopiesSampleData = false
+    guard reader.canAdd(videoReaderOutput) else { fail("Cannot add video reader output") }
+    reader.add(videoReaderOutput)
+
+    var audioReaderOutput: AVAssetReaderTrackOutput? = nil
+    if let aTrack = audioTracks.first {
+      let aOut = AVAssetReaderTrackOutput(
+        track: aTrack,
+        outputSettings: [
+          AVFormatIDKey: kAudioFormatLinearPCM,
+          AVLinearPCMBitDepthKey: 16,
+          AVLinearPCMIsFloatKey: false,
+          AVLinearPCMIsBigEndianKey: false,
+          AVLinearPCMIsNonInterleaved: false,
+          AVSampleRateKey: 48000,
+          AVNumberOfChannelsKey: 2,
+        ]
+      )
+      if reader.canAdd(aOut) {
+        reader.add(aOut)
+        audioReaderOutput = aOut
+      }
+    }
+
+    let writer = try AVAssetWriter(outputURL: outputURL, fileType: .mov)
+
+    // Configure Apple Vision Pro native MV-HEVC + APMP Half-Equirectangular VR180 properties
+    var compressionProps: [String: Any] = [
+      AVVideoAverageBitRateKey: Int(bitrateMbps * 1_000_000.0),
+      AVVideoExpectedSourceFrameRateKey: fps,
+      AVVideoMaxKeyFrameIntervalKey: Int(fps.rounded()),
+      AVVideoProfileLevelKey: kVTProfileLevel_HEVC_Main_AutoLevel as String,
+      kVTCompressionPropertyKey_MVHEVCVideoLayerIDs as String: [0, 1],
+      kVTCompressionPropertyKey_MVHEVCViewIDs as String: [0, 1],
+      kVTCompressionPropertyKey_MVHEVCLeftAndRightViewIDs as String: [0, 1],
+      kVTCompressionPropertyKey_HasLeftStereoEyeView as String: true,
+      kVTCompressionPropertyKey_HasRightStereoEyeView as String: true,
+      kVTCompressionPropertyKey_HeroEye as String: kCMFormatDescriptionHeroEye_Left as String,
+      kVTCompressionPropertyKey_HorizontalFieldOfView as String: isSpatial ? 63_400 : (isVr360 ? 360_000 : 180_000), // 63.4°, 360°, or 180°
+      kVTCompressionPropertyKey_StereoCameraBaseline as String: 63_000,   // 63.000 mm IPD
+      kVTCompressionPropertyKey_HorizontalDisparityAdjustment as String: 0,
+    ]
+    if !isSpatial {
+      if #available(macOS 26.0, *) {
+        compressionProps[kVTCompressionPropertyKey_ProjectionKind as String] =
+          (isVr360
+            ? kCMFormatDescriptionProjectionKind_Equirectangular
+            : kCMFormatDescriptionProjectionKind_HalfEquirectangular) as String
+      }
+    }
+
+    let videoWriterInput = AVAssetWriterInput(
+      mediaType: .video,
+      outputSettings: [
+        AVVideoCodecKey: AVVideoCodecType.hevc,
+        AVVideoWidthKey: outEyeW,
+        AVVideoHeightKey: outEyeH,
+        AVVideoCompressionPropertiesKey: compressionProps,
+      ]
+    )
+    videoWriterInput.expectsMediaDataInRealTime = false
+
+    let sourceBufAttrs: [String: Any] = [
+      kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+      kCVPixelBufferWidthKey as String: outEyeW,
+      kCVPixelBufferHeightKey as String: outEyeH,
+      kCVPixelBufferIOSurfacePropertiesKey as String: [:],
+    ]
+    let adaptor = AVAssetWriterInputTaggedPixelBufferGroupAdaptor(
+      assetWriterInput: videoWriterInput,
+      sourcePixelBufferAttributes: sourceBufAttrs
+    )
+    guard writer.canAdd(videoWriterInput) else { fail("Cannot add MV-HEVC video writer input") }
+    writer.add(videoWriterInput)
+
+    var audioWriterInput: AVAssetWriterInput? = nil
+    if audioReaderOutput != nil {
+      let aIn = AVAssetWriterInput(
+        mediaType: .audio,
+        outputSettings: [
+          AVFormatIDKey: kAudioFormatMPEG4AAC,
+          AVEncoderBitRateKey: 192_000,
+          AVSampleRateKey: 48000,
+          AVNumberOfChannelsKey: 2,
+        ]
+      )
+      aIn.expectsMediaDataInRealTime = false
+      if writer.canAdd(aIn) {
+        writer.add(aIn)
+        audioWriterInput = aIn
+      }
+    }
+
+    guard reader.startReading() else {
+      fail("AVAssetReader failed to start: \(reader.error?.localizedDescription ?? "unknown")")
+    }
+    guard writer.startWriting() else {
+      fail("AVAssetWriter failed to start: \(writer.error?.localizedDescription ?? "unknown")")
+    }
+    writer.startSession(atSourceTime: .zero)
+
+    let ciContext = CIContext(options: [.useSoftwareRenderer: false])
+    let colorSpace = CGColorSpaceCreateDeviceRGB()
+
+    // Create reusable CVPixelBufferPool for per-eye crops
+    var poolOut: CVPixelBufferPool?
+    let poolAttrs: [String: Any] = [
+      kCVPixelBufferPoolMinimumBufferCountKey as String: 6
+    ]
+    let pbAttrs: [String: Any] = [
+      kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+      kCVPixelBufferWidthKey as String: outEyeW,
+      kCVPixelBufferHeightKey as String: outEyeH,
+      kCVPixelBufferIOSurfacePropertiesKey as String: [:],
+    ]
+    CVPixelBufferPoolCreate(nil, poolAttrs as CFDictionary, pbAttrs as CFDictionary, &poolOut)
+    guard let pool = poolOut else { fail("Failed to create CVPixelBufferPool") }
+
+    // CoreImage origin (0,0) is bottom-left:
+    // - VR180 SBS: Left = [0..rawEyeW], Right = [rawEyeW..2*rawEyeW]
+    // - VR360 OU (Visual Top = Left, Visual Bottom = Right): Left = y:[rawEyeH..2*rawEyeH], Right = y:[0..rawEyeH]
+    let leftRect = isVr360
+      ? CGRect(x: 0, y: rawEyeH, width: rawEyeW, height: rawEyeH)
+      : CGRect(x: 0, y: 0, width: rawEyeW, height: rawEyeH)
+    let rightRect = isVr360
+      ? CGRect(x: 0, y: 0, width: rawEyeW, height: rawEyeH)
+      : CGRect(x: rawEyeW, y: 0, width: rawEyeW, height: rawEyeH)
+    let scaleX = CGFloat(outEyeW) / CGFloat(rawEyeW)
+    let scaleY = CGFloat(outEyeH) / CGFloat(rawEyeH)
+    let needsScale = (outEyeW != rawEyeW || outEyeH != rawEyeH)
+
+    var frameCount = 0
+    var lastVideoEndPts = CMTime.zero
+    var pendingAudio: CMSampleBuffer? = audioReaderOutput?.copyNextSampleBuffer()
+    var audioDone = (audioReaderOutput == nil || audioWriterInput == nil)
+    var audioMarkedFinished = false
+
+    // Helper: drain audio samples up to targetPts so AVAssetWriter interleaving never deadlocks!
+    func pumpAudio(upTo targetPts: CMTime?) async throws {
+      guard !audioDone, let aOut = audioReaderOutput, let aIn = audioWriterInput else { return }
+      while let aSample = pendingAudio {
+        let aPts = CMSampleBufferGetPresentationTimeStamp(aSample)
+        if let limit = targetPts, aPts > limit {
+          break
+        }
+        if targetPts == nil && lastVideoEndPts > .zero && aPts >= lastVideoEndPts {
+          pendingAudio = nil
+          audioDone = true
+          break
+        }
+        if !aIn.isReadyForMoreMediaData {
+          if targetPts != nil { break }
+          try await Task.sleep(nanoseconds: 2_000_000)
+          continue
+        }
+        aIn.append(aSample)
+        pendingAudio = aOut.copyNextSampleBuffer()
+      }
+      if pendingAudio == nil {
+        audioDone = true
+        if !audioMarkedFinished {
+          aIn.markAsFinished()
+          audioMarkedFinished = true
+        }
+      }
+    }
+
+    while let sampleBuf = videoReaderOutput.copyNextSampleBuffer() {
+      guard let srcPix = CMSampleBufferGetImageBuffer(sampleBuf) else { continue }
+      let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuf)
+      let dur = CMSampleBufferGetDuration(sampleBuf)
+      let endPts = dur.isValid && dur.seconds > 0 ? CMTimeAdd(pts, dur) : CMTimeAdd(pts, CMTime(value: 1, timescale: Int32(max(1, fps.rounded()))))
+      if endPts > lastVideoEndPts { lastVideoEndPts = endPts }
+
+      // Interleave audio up to current video PTS before waiting for videoWriterInput
+      try await pumpAudio(upTo: pts)
+
+      while !videoWriterInput.isReadyForMoreMediaData {
+        try await pumpAudio(upTo: CMTimeAdd(pts, CMTime(seconds: 0.5, preferredTimescale: 600)))
+        try await Task.sleep(nanoseconds: 2_000_000)
+      }
+
+      var leftBufOpt: CVPixelBuffer?
+      var rightBufOpt: CVPixelBuffer?
+      CVPixelBufferPoolCreatePixelBuffer(nil, pool, &leftBufOpt)
+      CVPixelBufferPoolCreatePixelBuffer(nil, pool, &rightBufOpt)
+      guard let leftBuf = leftBufOpt, let rightBuf = rightBufOpt else {
+        fail("Failed to allocate eye pixel buffers")
+      }
+
+      let fullImg = CIImage(cvPixelBuffer: srcPix)
+      var leftImg = fullImg.cropped(to: leftRect)
+      var rightImg = fullImg.cropped(to: rightRect)
+      if isVr360 {
+        leftImg = leftImg.transformed(by: CGAffineTransform(translationX: 0, y: CGFloat(-rawEyeH)))
+      } else {
+        rightImg = rightImg.transformed(by: CGAffineTransform(translationX: CGFloat(-rawEyeW), y: 0))
+      }
+      if needsScale {
+        let sc = CGAffineTransform(scaleX: scaleX, y: scaleY)
+        leftImg = leftImg.transformed(by: sc)
+        rightImg = rightImg.transformed(by: sc)
+      }
+
+      let bounds = CGRect(x: 0, y: 0, width: outEyeW, height: outEyeH)
+      ciContext.render(leftImg, to: leftBuf, bounds: bounds, colorSpace: colorSpace)
+      ciContext.render(rightImg, to: rightBuf, bounds: bounds, colorSpace: colorSpace)
+
+      let leftTagged = CMTaggedBuffer(
+        tags: [.stereoView(.leftEye), .videoLayerID(0)],
+        pixelBuffer: leftBuf
+      )
+      let rightTagged = CMTaggedBuffer(
+        tags: [.stereoView(.rightEye), .videoLayerID(1)],
+        pixelBuffer: rightBuf
+      )
+      if !adaptor.appendTaggedBuffers([leftTagged, rightTagged], withPresentationTime: pts) {
+        fail("Failed to append MV-HEVC frame #\(frameCount): \(writer.error?.localizedDescription ?? "unknown")")
+      }
+      frameCount += 1
+    }
+    videoWriterInput.markAsFinished()
+
+    // Drain any remaining audio cleanly trimmed to the video track's end timestamp
+    if let aIn = audioWriterInput {
+      try await pumpAudio(upTo: nil)
+      if !audioMarkedFinished {
+        aIn.markAsFinished()
+        audioMarkedFinished = true
+      }
+    }
+
+    await writer.finishWriting()
+    if writer.status != .completed {
+      fail("AVAssetWriter did not complete: \(writer.error?.localizedDescription ?? "unknown")")
+    }
+    let modeTag = isVr360 ? "VR360" : (isSpatial ? "Spatial Video" : "VR180")
+    print("✓ Encoded native Apple Vision Pro \(modeTag) MV-HEVC (\(frameCount) frames): \(outputURL.path)")
+  } catch {
+    fputs("Error: \(error)\n", stderr)
+    exitCode = 1
+  }
+  sema.signal()
+}
+
+sema.wait()
+exit(exitCode)

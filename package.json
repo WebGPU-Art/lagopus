@@ -1,11 +1,12 @@
 {
   "version": "0.5.36",
   "exports": {
-    "./optics-host": "./optics-host.mjs",
-    "./mesh-loader": "./mesh-loader.mjs",
-    "./canvas-ui": "./canvas-ui.mjs",
-    "./camera-rig": "./camera-rig.mjs",
-    "./video-recorder": "./video-recorder.mjs"
+    "./optics-host": "./runtime/optics-host.mjs",
+    "./mesh-loader": "./runtime/mesh-loader.mjs",
+    "./canvas-ui": "./runtime/canvas-ui.mjs",
+    "./video-recorder": "./runtime/video-recorder.mjs",
+    "./audio-synth": "./runtime/audio-synth.mjs",
+    "./webm-muxer": "./runtime/webm-muxer.mjs"
   },
   "dependencies": {
     "@calcit/procs": "0.74.4",
