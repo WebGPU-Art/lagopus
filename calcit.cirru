@@ -2284,6 +2284,11 @@
               demo-spec :nebula-flight "|星云体积光飞行" :st-vr180 wgsl-nebula-flight 32768 false 135.0 $ [] (param-spec :density "|星云密度" 1.0 0.4 2.0 0.05) (param-spec :swirl "|旋臂扭转" 1.0 -2.0 2.0 0.05) (param-spec :glow "|星云辉光" 1.2 0.3 2.5 0.05) (param-spec :speed "|航行速度" 0.85 0.0 2.5 0.05)
               demo-spec :escher-lattice "|埃舍尔螺旋回廊" :st-vr180 wgsl-escher-lattice 16384 false 135.0 $ [] (param-spec :twist "|回廊扭转" 1.0 -2.0 2.0 0.05) (param-spec :arch "|拱门张度" 1.0 0.6 1.4 0.05) (param-spec :glow "|灯火辉光" 1.2 0.2 2.5 0.05) (param-spec :speed "|穿行速度" 0.8 0.0 2.5 0.05)
               demo-spec :circuit-trench "|赛博分形电路峡谷" :st-vr180 wgsl-circuit-trench 24576 false 135.0 $ [] (param-spec :fold "|折迭尺度" 1.0 0.7 1.35 0.02) (param-spec :trace "|电路光迹" 1.25 0.2 2.5 0.05) (param-spec :glow "|霓虹辉度" 1.2 0.2 2.5 0.05) (param-spec :speed "|穿行速度" 0.85 0.0 2.5 0.05)
+              demo-spec :cathedral-glass-vr "|哥特彩窗光殿 VR180" :orig-180 wgsl-cathedral-glass-vr 16384 false 135.0 $ [] (param-spec :glass_glow "|彩窗亮度" 1.25 0.3 2.4 0.05) (param-spec :sunbeams "|光柱强度" 1.2 0.2 2.5 0.05) (param-spec :speed "|漫步速度" 0.75 0.0 2.5 0.05)
+              demo-spec :torii-lantern-vr "|千本鸟居浮灯 VR180" :orig-180 wgsl-torii-lantern-vr 16384 false 135.0 $ [] (param-spec :curve "|长廊曲度" 1.0 0.0 2.0 0.05) (param-spec :lantern "|灯火辉光" 1.2 0.3 2.5 0.05) (param-spec :speed "|穿行速度" 0.75 0.0 2.5 0.05)
+              demo-spec :bamboo-mist-vr "|翠竹晨雾光林 VR180" :orig-180 wgsl-bamboo-mist-vr 16384 false 135.0 $ [] (param-spec :density "|竹林密度" 1.0 0.5 1.8 0.05) (param-spec :breeze "|清风摇曳" 1.0 0.0 2.5 0.05) (param-spec :mist "|晨雾丁达尔" 1.15 0.3 2.4 0.05) (param-spec :speed "|漫步速度" 0.75 0.0 2.5 0.05)
+              demo-spec :kinetic-orrery-vr "|黄金浑天仪星穹 VR180" :orig-180 wgsl-kinetic-orrery-vr 24576 false 135.0 $ [] (param-spec :ring_scale "|星环尺度" 1.0 0.6 1.6 0.05) (param-spec :glow "|星核辉光" 1.2 0.3 2.5 0.05) (param-spec :speed "|运转速度" 0.8 0.0 2.5 0.05)
+              demo-spec :jellyfish-bloom-vr "|深海发光水母群 VR180" :orig-180 wgsl-jellyfish-bloom-vr 24576 false 135.0 $ [] (param-spec :pulse "|伞膜律动" 1.0 0.3 2.2 0.05) (param-spec :biolum "|荧光强度" 1.25 0.3 2.5 0.05) (param-spec :speed "|漂游速度" 0.75 0.0 2.5 0.05)
           :examples $ []
           :schema $ quote $ List OpticalDemoSpec
         'optical-tab? $ %{} 'CodeEntry (:doc |)
@@ -2301,12 +2306,20 @@
           :code $ quote $ def wgsl-apollonian-twist (inline-shader |demo-apollonian-twist)
           :examples $ []
           :schema $ quote String
+        'wgsl-bamboo-mist-vr $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-bamboo-mist-vr (inline-shader |demo-bamboo-mist-vr)
+          :examples $ []
+          :schema $ quote String
         'wgsl-biolum-abyss-360 $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-biolum-abyss-360 (inline-shader |demo-biolum-abyss-360)
           :examples $ []
           :schema $ quote String
         'wgsl-blackhole-lens $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-blackhole-lens (inline-shader |demo-blackhole-lens)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-cathedral-glass-vr $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-cathedral-glass-vr (inline-shader |demo-cathedral-glass-vr)
           :examples $ []
           :schema $ quote String
         'wgsl-circuit-trench $ %{} 'CodeEntry (:doc |)
@@ -2353,8 +2366,16 @@
           :code $ quote $ def wgsl-hyperbolic-dome (inline-shader |demo-hyperbolic-dome)
           :examples $ []
           :schema $ quote String
+        'wgsl-jellyfish-bloom-vr $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-jellyfish-bloom-vr (inline-shader |demo-jellyfish-bloom-vr)
+          :examples $ []
+          :schema $ quote String
         'wgsl-kaliset-sanctuary $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-kaliset-sanctuary (inline-shader |demo-kaliset-sanctuary)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-kinetic-orrery-vr $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-kinetic-orrery-vr (inline-shader |demo-kinetic-orrery-vr)
           :examples $ []
           :schema $ quote String
         'wgsl-kleinian-limit $ %{} 'CodeEntry (:doc |)
@@ -2407,6 +2428,10 @@
           :schema $ quote String
         'wgsl-sierpinski-vault $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-sierpinski-vault (inline-shader |demo-sierpinski-vault)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-torii-lantern-vr $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-torii-lantern-vr (inline-shader |demo-torii-lantern-vr)
           :examples $ []
           :schema $ quote String
         'wgsl-truchet-tubes $ %{} 'CodeEntry (:doc |)

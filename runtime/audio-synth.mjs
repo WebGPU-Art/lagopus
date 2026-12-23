@@ -60,6 +60,11 @@ const DEMO_MOOD_MAP = {
   "nebula-flight": "cosmic",
   "escher-lattice": "cathedral",
   "circuit-trench": "quantum",
+  "cathedral-glass-vr": "cathedral",
+  "torii-lantern-vr": "cathedral",
+  "bamboo-mist-vr": "deep-sea",
+  "kinetic-orrery-vr": "cosmic",
+  "jellyfish-bloom-vr": "deep-sea",
   control: "cathedral",
 };
 

@@ -35,6 +35,15 @@ export const SHADERTOY_VR180_BATCH = [
   { demo: "circuit-trench", mode: "vr180", preset: "90fps-4k", title: "Cybernetic Fractal Circuit Trench (Kali)" },
 ];
 
+// 5 Original Non-Shadertoy VR180 3D Spatial Art Worlds (Architectural, Natural, Kinetic, Marine)
+export const ORIGINAL_VR180_BATCH = [
+  { demo: "cathedral-glass-vr", mode: "vr180", preset: "90fps-4k", title: "Gothic Stained-Glass Cathedral Nave (Original VR180)" },
+  { demo: "torii-lantern-vr", mode: "vr180", preset: "90fps-4k", title: "Thousand Vermilion Torii & Lanterns (Original VR180)" },
+  { demo: "bamboo-mist-vr", mode: "vr180", preset: "90fps-4k", title: "Sunlit Emerald Bamboo Forest & Mist (Original VR180)" },
+  { demo: "kinetic-orrery-vr", mode: "vr180", preset: "90fps-4k", title: "Renaissance Brass Celestial Orrery (Original VR180)" },
+  { demo: "jellyfish-bloom-vr", mode: "vr180", preset: "90fps-4k", title: "Bioluminescent Deep-Sea Jellyfish Bloom (Original VR180)" },
+];
+
 // 5 Additional Mathematical / Physical 4K Showcase Demos (VR360 native 4096x4096@60fps + 2D 4K60)
 export const OTHER_SHOWCASE_BATCH = [
   { demo: "blackhole-lens", mode: "vr360", preset: "60fps-4k", title: "Relativistic Black Hole Gravity Lens (VR360)" },
@@ -60,7 +69,7 @@ function main() {
   const args = process.argv.slice(2);
   if (args.includes("-h") || args.includes("--help")) {
     console.log(`Lagopus Curated Batch 4K Video Renderer
-Usage: node scripts/render-batch.mjs [--group all|vr180|others] [--duration 6] [--format moonplayer|mvhevc|both] [--out ./exports] [--skip-existing] [--open]`);
+Usage: node scripts/render-batch.mjs [--group all|vr180|original|others] [--duration 6] [--format moonplayer|mvhevc|both] [--out ./exports] [--skip-existing] [--open]`);
     process.exit(0);
   }
 
@@ -83,8 +92,9 @@ Usage: node scripts/render-batch.mjs [--group all|vr180|others] [--duration 6] [
 
   let jobs = [];
   if (group === "vr180") jobs = SHADERTOY_VR180_BATCH;
+  else if (group === "original") jobs = ORIGINAL_VR180_BATCH;
   else if (group === "others") jobs = OTHER_SHOWCASE_BATCH;
-  else jobs = [...SHADERTOY_VR180_BATCH, ...OTHER_SHOWCASE_BATCH];
+  else jobs = [...SHADERTOY_VR180_BATCH, ...ORIGINAL_VR180_BATCH, ...OTHER_SHOWCASE_BATCH];
 
   console.log(`\n=== Lagopus Batch 4K Render (${jobs.length} jobs, group=${group}, duration=${durationSec}s, format=${formatMode}) ===\n`);
 

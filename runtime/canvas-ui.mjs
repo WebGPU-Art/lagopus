@@ -62,6 +62,11 @@ const ASCII_DEMO_NAMES = {
   "nebula-flight": "NEBULA FLIGHT",
   "escher-lattice": "ESCHER LATTICE",
   "circuit-trench": "CIRCUIT TRENCH",
+  "cathedral-glass-vr": "STAINED GLASS",
+  "torii-lantern-vr": "TORII LANTERNS",
+  "bamboo-mist-vr": "BAMBOO MIST",
+  "kinetic-orrery-vr": "CELESTIAL ORRERY",
+  "jellyfish-bloom-vr": "JELLYFISH BLOOM",
   control: "3D WIDGETS",
 };
 
@@ -85,6 +90,7 @@ const GROUP_BADGE_META = {
   "vr360-bio": { tag: "360-BIO", color: "#2dd4bf" },
   "vr360-3d": { tag: "360-3D", color: "#c084fc" },
   "st-vr180": { tag: "ST-180", color: "#38bdf8" },
+  "orig-180": { tag: "ART-180", color: "#fb7185" },
   classic: { tag: "3D", color: "#64748b" },
 };
 
