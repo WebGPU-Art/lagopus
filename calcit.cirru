@@ -899,7 +899,8 @@
           :examples $ []
           :schema $ quote $ Ref Number
         '*keyframes $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defref *keyframes $ assert-type ([]) (List CameraKeyframe)
+          :code $ quote $ defref *keyframes
+            assert-type ([]) (List CameraKeyframe)
           :examples $ []
           :schema $ quote $ Ref (List CameraKeyframe)
         'CameraKeyframe $ %{} 'CodeEntry (:doc |)
@@ -919,36 +920,39 @@
           :schema $ quote Trait
         'apply-camera-state-js! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn apply-camera-state-js! (state)
-            if (js-nullish? state) &unit $ do
-              let
-                  pos $ raw-prop state |pos
-                  fwd $ raw-prop state |fwd
-                  up $ raw-prop state |up
-                  sc $ raw-prop state |scale
-                if (not (js-nullish? pos))
-                  let
-                      v $ decode-map-as (calcit.js/to-calcit-data pos) (List Number)
-                    reset! persp/*viewer-position v
-                    , &unit
-                  , &unit
-                if (not (js-nullish? fwd))
-                  let
-                      v $ decode-map-as (calcit.js/to-calcit-data fwd) (List Number)
-                    reset! persp/*viewer-forward $ persp/v-normalize v
-                    , &unit
-                  , &unit
-                if (not (js-nullish? up))
-                  let
-                      v $ decode-map-as (calcit.js/to-calcit-data up) (List Number)
-                    reset! persp/*viewer-upward $ persp/v-normalize v
-                    , &unit
-                  , &unit
-                if (not (js-nullish? sc))
-                  let
-                      n $ decode-map-as (calcit.js/to-calcit-data sc) Number
-                    if (> n 0.05) (persp/set-viewer-scale! n) &unit
+            if (js-nullish? state) &unit $ do $ let
+                pos $ raw-prop state |pos
+                fwd $ raw-prop state |fwd
+                up $ raw-prop state |up
+                sc $ raw-prop state |scale
+              if
+                not $ js-nullish? pos
+                let
+                    v $ decode-map-as (calcit.js/to-calcit-data pos) (List Number)
+                  reset! persp/*viewer-position v
                   , &unit
                 , &unit
+              if
+                not $ js-nullish? fwd
+                let
+                    v $ decode-map-as (calcit.js/to-calcit-data fwd) (List Number)
+                  reset! persp/*viewer-forward $ persp/v-normalize v
+                  , &unit
+                , &unit
+              if
+                not $ js-nullish? up
+                let
+                    v $ decode-map-as (calcit.js/to-calcit-data up) (List Number)
+                  reset! persp/*viewer-upward $ persp/v-normalize v
+                  , &unit
+                , &unit
+              if
+                not $ js-nullish? sc
+                let
+                    n $ decode-map-as (calcit.js/to-calcit-data sc) Number
+                  if (> n 0.05) (persp/set-viewer-scale! n) &unit
+                , &unit
+              , &unit
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsValue (-> Unit) (:features :js-ffi :state) (:open :decode)
@@ -963,9 +967,8 @@
                 fwd @persp/*viewer-forward
                 up @persp/*viewer-upward
                 scale @persp/*viewer-scale
-                target $ persp/v-add pos (persp/v-scale fwd 600)
-                next $ conj @*keyframes
-                  CameraKeyframe :pos pos :fwd fwd :target target :up up :scale scale
+                target $ persp/v-add pos $ persp/v-scale fwd 600
+                next $ conj @*keyframes $ CameraKeyframe :pos pos :fwd fwd :target target :up up :scale scale
               reset! *keyframes next
               .len next
           :examples $ []
@@ -977,8 +980,12 @@
                 t3 $ * t2 t
               * 0.5 $ + (* 2 p1)
                 * (- p2 p0) t
-                * (+ (* 2 p0) (* -5 p1) (* 4 p2) (- 0 p3)) t2
-                * (+ (- 0 p0) (* 3 p1) (* -3 p2) p3) t3
+                *
+                  + (* 2 p0) (* -5 p1) (* 4 p2) (- 0 p3)
+                  , t2
+                *
+                  + (- 0 p0) (* 3 p1) (* -3 p2) p3
+                  , t3
           :examples $ []
           :schema $ quote $ Fn Number Number Number Number Number (-> Number)
         'catmull-rom-v3 $ %{} 'CodeEntry (:doc |)
@@ -1015,10 +1022,12 @@
                           let
                               p $ js-value:from $ calcit.js/aget pads idx
                             if
-                              and (not (js-nullish? p))
-                                = true $ decode-map-as (calcit.js/to-calcit-data (raw-prop p |connected)) Bool
-                              , p
-                              recur $ inc idx
+                              and
+                                not $ js-nullish? p
+                                = true $ decode-map-as
+                                  calcit.js/to-calcit-data $ raw-prop p |connected
+                                  , Bool
+                              , p $ recur $ inc idx
                           js-value:from js/null
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
@@ -1029,13 +1038,19 @@
           :schema $ quote $ Fn (-> Number) (:features :state)
         'get-camera-state-js $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn get-camera-state-js ()
-            js-object (:pos (persp/get-viewer-position-js)) (:fwd (persp/get-viewer-forward-js)) (:up (persp/get-viewer-upward-js)) (:scale @persp/*viewer-scale)
+            js-object
+              :pos $ persp/get-viewer-position-js
+              :fwd $ persp/get-viewer-forward-js
+              :up $ persp/get-viewer-upward-js
+              :scale @persp/*viewer-scale
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> JsObject) (:features :js-ffi :state)
         'make-target-kf $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn make-target-kf (pos target up scale)
-            CameraKeyframe :pos pos :fwd (persp/v-normalize (persp/v-sub target pos)) :target target :up up :scale scale
+            CameraKeyframe :pos pos :fwd
+              persp/v-normalize $ persp/v-sub target pos
+              , :target target :up up :scale scale
           :examples $ []
           :schema $ quote $ Fn (List Number) (List Number) (List Number) Number (-> CameraKeyframe)
         'poll-camera-gamepad! $ %{} 'CodeEntry (:doc |)
@@ -1058,29 +1073,47 @@
                   rx $ read-gamepad-axis axes 2
                   ry $ read-gamepad-axis axes 3
                   th state/threshold
-                  dlx $ if (> (abs lx) th) lx 0
-                  dly $ if (> (abs ly) th) ly 0
-                  drx $ if (> (abs rx) th) rx 0
-                  dry $ if (> (abs ry) th) ry 0
+                  dlx $ if
+                    > (abs lx) th
+                    , lx 0
+                  dly $ if
+                    > (abs ly) th
+                    , ly 0
+                  drx $ if
+                    > (abs rx) th
+                    , rx 0
+                  dry $ if
+                    > (abs ry) th
+                    , ry 0
                   dpitch $ let
                       v $ - b12 b13
-                    if (> (abs v) th) v 0
+                    if
+                      > (abs v) th
+                      , v 0
                   dspin $ let
                       v $ - b15 b14
-                    if (> (abs v) th) v 0
-                  speedy $ if (or (> b4 0.5) (> b5 0.5)) 8 1
+                    if
+                      > (abs v) th
+                      , v 0
+                  speedy $ if
+                    or (> b4 0.5) (> b5 0.5)
+                    , 8 1
                   faster $ if (> speedy 4) 4 1
                   ss $ / speedy @persp/*viewer-scale
                   moved $ or (not= dlx 0) (not= dly 0) (not= drx 0) (not= dry 0) (not= dpitch 0) (not= dspin 0) (> b6 0.5) (> b7 0.5)
-                persp/move-viewer-by! (* drx 10 ss) (* (- 0 dry) 10 ss) (* dly 10 ss)
+                persp/move-viewer-by! (* drx 10 ss)
+                  * (- 0 dry) 10 ss
+                  * dly 10 ss
                 persp/rotate-glance-by! (* -0.1 faster dlx) (* 0.05 faster dpitch)
-                persp/spin-glance-by! (* 0.1 faster dspin)
-                if (> b6 0.5) (persp/change-scale-by! (* 0.01 speedy)) &unit
-                if (> b7 0.5) (persp/change-scale-by! (* -0.01 speedy)) &unit
+                persp/spin-glance-by! $ * 0.1 faster dspin
+                if (> b6 0.5)
+                  persp/change-scale-by! $ * 0.01 speedy
+                  , &unit
+                if (> b7 0.5)
+                  persp/change-scale-by! $ * -0.01 speedy
+                  , &unit
                 if moved
-                  do
-                    reset! *autopilot-enabled false
-                    core-gpu/paint-lagopus-tree!
+                  do (reset! *autopilot-enabled false) (core-gpu/paint-lagopus-tree!)
                   , &unit
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
@@ -1089,8 +1122,7 @@
           :code $ quote $ defn read-gamepad-axis (axes idx)
             if (js-nullish? axes) 0 $ let
                 v $ js-value:from $ calcit.js/aget axes idx
-              if (js-nullish? v) 0
-                decode-map-as (calcit.js/to-calcit-data v) Number
+              if (js-nullish? v) 0 $ decode-map-as (calcit.js/to-calcit-data v) Number
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsValue Number (-> Number) (:features :js-ffi) (:open :decode)
@@ -1100,8 +1132,7 @@
                 b $ js-value:from $ calcit.js/aget buttons idx
               if (js-nullish? b) 0 $ let
                   v $ raw-prop b |value
-                if (js-nullish? v) 0
-                  decode-map-as (calcit.js/to-calcit-data v) Number
+                if (js-nullish? v) 0 $ decode-map-as (calcit.js/to-calcit-data v) Number
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsValue Number (-> Number) (:features :js-ffi) (:open :decode)
@@ -1115,28 +1146,38 @@
                 i0 $ wrap-index (- i1 1) n
                 i2 $ wrap-index (+ i1 1) n
                 i3 $ wrap-index (+ i1 2) n
-                k0 $ .unwrap (nth kfs i0)
-                k1 $ .unwrap (nth kfs i1)
-                k2 $ .unwrap (nth kfs i2)
-                k3 $ .unwrap (nth kfs i3)
+                k0 $ .unwrap $ nth kfs i0
+                k1 $ .unwrap $ nth kfs i1
+                k2 $ .unwrap $ nth kfs i2
+                k3 $ .unwrap $ nth kfs i3
               catmull-rom-v3 (:pos k0) (:pos k1) (:pos k2) (:pos k3) t
           :examples $ []
           :schema $ quote $ Fn (List CameraKeyframe) Number
             -> $ List Number
         'set-autopilot-enabled! $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn set-autopilot-enabled! (enabled)
-            reset! *autopilot-enabled enabled
+          :code $ quote $ defn set-autopilot-enabled! (enabled) (reset! *autopilot-enabled enabled)
             if
-              and enabled (< (.len @*keyframes) 2)
-              do
-                reset! *autopilot-mode :manual
+              and enabled $ < (.len @*keyframes) 2
+              do (reset! *autopilot-mode :manual)
                 let
                     r 560
                   reset! *keyframes $ []
                     make-target-kf ([] 0 80 r) ([] 0 0 0) ([] 0 1 0) 1.0
-                    make-target-kf ([] (* r 0.85) 160 (* r 0.35)) ([] 0 0 0) ([] 0 1 0) 1.05
-                    make-target-kf ([] (* r -0.7) -90 (* r 0.65)) ([] 0 0 0) ([] 0 1 0) 0.95
-                    make-target-kf ([] (* r -0.5) 190 (* r -0.75)) ([] 0 0 0) ([] 0 1 0) 1.08
+                    make-target-kf
+                      [] (* r 0.85) 160 $ * r 0.35
+                      [] 0 0 0
+                      [] 0 1 0
+                      , 1.05
+                    make-target-kf
+                      [] (* r -0.7) -90 $ * r 0.65
+                      [] 0 0 0
+                      [] 0 1 0
+                      , 0.95
+                    make-target-kf
+                      [] (* r -0.5) 190 $ * r -0.75
+                      [] 0 0 0
+                      [] 0 1 0
+                      , 1.08
                 , enabled
               , enabled
           :examples $ []
@@ -1170,28 +1211,30 @@
               if
                 or (not @*autopilot-enabled) (< n 2)
                 , &unit $ let
-                    phase $ wrap-phase (+ @*autopilot-phase (* dt-sec @*autopilot-speed)) n
+                    phase $ wrap-phase
+                      + @*autopilot-phase $ * dt-sec @*autopilot-speed
+                      , n
                     i1 $ floor phase
                     t $ - phase i1
                     i0 $ wrap-index (- i1 1) n
                     i2 $ wrap-index (+ i1 1) n
                     i3 $ wrap-index (+ i1 2) n
-                    k0 $ .unwrap (nth kfs i0)
-                    k1 $ .unwrap (nth kfs i1)
-                    k2 $ .unwrap (nth kfs i2)
-                    k3 $ .unwrap (nth kfs i3)
+                    k0 $ .unwrap $ nth kfs i0
+                    k1 $ .unwrap $ nth kfs i1
+                    k2 $ .unwrap $ nth kfs i2
+                    k3 $ .unwrap $ nth kfs i3
                     pos $ catmull-rom-v3 (:pos k0) (:pos k1) (:pos k2) (:pos k3) t
                     fwd $ if (= @*autopilot-mode :forward-glide)
                       let
-                          ahead $ sample-spline-pos kfs (+ phase 0.06)
-                          tangent $ persp/v-normalize (persp/v-sub ahead pos)
+                          ahead $ sample-spline-pos kfs $ + phase 0.06
+                          tangent $ persp/v-normalize $ persp/v-sub ahead pos
                           target $ catmull-rom-v3 (:target k0) (:target k1) (:target k2) (:target k3) t
-                          to-target $ persp/v-normalize (persp/v-sub target pos)
+                          to-target $ persp/v-normalize $ persp/v-sub target pos
                         persp/v-normalize $ persp/v-add (persp/v-scale tangent 0.55) (persp/v-scale to-target 0.45)
                       persp/v-normalize $ catmull-rom-v3 (:fwd k0) (:fwd k1) (:fwd k2) (:fwd k3) t
                     raw-up $ persp/v-normalize $ catmull-rom-v3 (:up k0) (:up k1) (:up k2) (:up k3) t
-                    right $ persp/v-normalize (persp/v-cross fwd raw-up)
-                    up $ persp/v-normalize (persp/v-cross right fwd)
+                    right $ persp/v-normalize $ persp/v-cross fwd raw-up
+                    up $ persp/v-normalize $ persp/v-cross right fwd
                     sc $ catmull-rom (:scale k0) (:scale k1) (:scale k2) (:scale k3) t
                     scale $ if (> sc 0.2) sc 0.2
                   reset! *autopilot-phase phase
@@ -1211,8 +1254,8 @@
         'wrap-phase $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn wrap-phase (p n)
             let
-                q $ floor (/ p n)
-              - p (* q n)
+                q $ floor $ / p n
+              - p $ * q n
           :examples $ []
           :schema $ quote $ Fn Number Number (-> Number)
       :ns $ %{} 'NsEntry (:doc |)
