@@ -17,6 +17,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { VR180_PRESETS } from "./encode-vr180.mjs";
 import { VR360_PRESETS } from "./encode-vr360.mjs";
+import { SPATIAL_PRESETS } from "./encode-spatial.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
@@ -253,11 +254,12 @@ async function main() {
     else if (a === "--open") openFinder = true;
   }
 
-  if (!["vr180", "vr360", "2d"].includes(mode)) {
-    throw new Error(`Unsupported --mode "${mode}". Use vr180, vr360, or 2d.`);
+  if (!["vr180", "vr360", "spatial", "2d"].includes(mode)) {
+    throw new Error(`Unsupported --mode "${mode}". Use vr180, vr360, spatial, or 2d.`);
   }
   if (!presetName) {
-    presetName = mode === "vr180" ? "90fps-4k" : mode === "vr360" ? "60fps-4k" : "4k60";
+    presetName =
+      mode === "vr180" ? "90fps-4k" : mode === "vr360" ? "60fps-4k" : mode === "spatial" ? "1080p-60" : "4k60";
   }
 
   // Ensure dist/ is built
@@ -374,6 +376,27 @@ async function main() {
         includeAudio: ${bgmMood !== "mute"},
         audioMood: ${JSON.stringify(bgmMood)},
       })`;
+    } else if (mode === "spatial") {
+      const preset = SPATIAL_PRESETS[presetName];
+      if (!preset) throw new Error(`Unknown Spatial Video preset "${presetName}"`);
+      const fps = fpsOverride || preset.fps;
+      const eyeW = eyeOverride || preset.eyeW;
+      const eyeH = eyeOverride ? Math.round((eyeOverride * 9) / 16) & ~1 : preset.eyeH;
+      console.log(
+        `→ Rendering Apple Spatial Video SBS (native): ${eyeW * 2}x${eyeH} (${eyeW}x${eyeH}/eye) @ ${fps}fps (${durationSec}s) + BGM (${bgmMood})...`
+      );
+      renderExpr = `window.__lagopusRecorder.renderOfflineSpatialVideo({
+        durationSec: ${durationSec},
+        fps: ${fps},
+        eyeW: ${eyeW},
+        eyeH: ${eyeH},
+        ipd: ${ipd},
+        bitrateMbps: ${Math.max(36, preset.bitrateMbps)},
+        prefix: ${JSON.stringify(`lagopus-${demo}-spatial`)},
+        demoId: ${JSON.stringify(demo)},
+        includeAudio: ${bgmMood !== "mute"},
+        audioMood: ${JSON.stringify(bgmMood)},
+      })`;
     } else {
       const fps = fpsOverride || 60;
       console.log(`→ Rendering 2D 4K60: 3840x2160 @ ${fps}fps (${durationSec}s) + BGM (${bgmMood})...`);
@@ -435,6 +458,22 @@ async function main() {
       const outStem = path.join(outDir, `${demo}-${presetName}`);
       const encArgs = [
         path.join(__dirname, "encode-vr360.mjs"),
+        webmPath,
+        outStem,
+        "--preset",
+        presetName,
+        "--format",
+        formatMode,
+      ];
+      if (!meta.hasAudio && bgmMood !== "mute") {
+        encArgs.push("--bgm", bgmMood);
+      }
+      const res = spawnSync(process.execPath, encArgs, { stdio: "inherit" });
+      if (res.status !== 0) process.exit(res.status || 1);
+    } else if (mode === "spatial") {
+      const outStem = path.join(outDir, `${demo}-${presetName}`);
+      const encArgs = [
+        path.join(__dirname, "encode-spatial.mjs"),
         webmPath,
         outStem,
         "--preset",

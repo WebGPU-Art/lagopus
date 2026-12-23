@@ -479,8 +479,8 @@ export class LagopusCanvasUI {
       accent: isRecording() ? "#fb7185" : "#34d399",
       run: () => this.toggleRecording(),
     });
-    const vrModes = ["off", "vr180", "vr360"];
-    const vrLabels = { off: "OFF (2D)", vr180: "VR180 SBS", vr360: "VR360 OU" };
+    const vrModes = ["off", "vr180", "vr360", "spatial"];
+    const vrLabels = { off: "OFF (2D)", vr180: "VR180 SBS", vr360: "VR360 OU", spatial: "SPATIAL SBS" };
     items.push({
       kind: "cycle",
       label: "VR MODE",

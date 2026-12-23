@@ -82,3 +82,29 @@ node scripts/render-vr.mjs --demo apollonian-cathedral --mode vr180 --preset 90f
 # Render 8s VR360 Dyson Orb for both Moon Player (*_360_TB.mp4) and Apple Files/Photos (MV-HEVC .mov)
 node scripts/render-vr.mjs --demo dyson-orb-360 --mode vr360 --preset 60fps-4k --duration 8 --format both --open
 ```
+
+---
+
+## Additional Apple Vision Pro Spatial Formats
+
+Beyond VR180 & VR360, Lagopus also supports 3 additional Apple Vision Pro spatial media pipelines:
+
+### 1. Apple Spatial Video (Floating 3D Window, Rectilinear MV-HEVC `.mov`)
+Renders rectilinear perspective Side-by-Side stereo (`VR MODE: SPATIAL SBS`) and encodes native `hvc1 (multilayer)` MV-HEVC `.mov` with `HFOV=63.4°`, `IPD=63mm`, and rectilinear framing (opens in visionOS **Photos / Files** as a floating stereo window with feathered edges):
+```bash
+node scripts/render-vr.mjs --demo hopf-fibration --mode spatial --preset 2k-60 --duration 6 --format mvhevc --out ./exports/spatial-video
+```
+
+### 2. True 6DoF Animated USDZ Sculptures (Quick Look / Files / Safari / RealityKit)
+Generates procedural PBR metallic/clearcoat animated `.usdz` sculptures packaged with macOS `/usr/bin/usdzip` (AirDrop to Vision Pro and place directly in your room in 6DoF):
+```bash
+node scripts/export-usdz.mjs --demo all --out ./exports/usdz
+# Outputs: lorenz-attractor-6dof.usdz, hopf-fibration-6dof.usdz, celestial-orrery-6dof.usdz
+```
+
+### 3. True 6DoF 3D Gaussian Splatting (`.ply` for MetalSplatter / Spatial Film / RealityKit)
+Exports binary little-endian 3DGS `.ply` point clouds (48,000–60,000 spherical-harmonic anisotropic splats) you can physically walk inside:
+```bash
+node scripts/export-gaussian-splat.mjs --demo all --out ./exports/gaussian-splats
+# Outputs: quantum-orbital-3dgs.ply, nebula-spiral-3dgs.ply, curl-aurora-3dgs.ply
+```

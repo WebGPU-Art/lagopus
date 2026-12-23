@@ -31,6 +31,7 @@ let overrideEyeW = args.count >= 5 ? (Int(args[4]) ?? 0) : 0
 let overrideEyeH = args.count >= 6 ? (Int(args[5]) ?? 0) : 0
 let vrMode = (args.count >= 7 ? args[6].lowercased() : "vr180")
 let isVr360 = (vrMode == "vr360")
+let isSpatial = (vrMode == "spatial")
 
 if FileManager.default.fileExists(atPath: outputURL.path) {
   try? FileManager.default.removeItem(at: outputURL)
@@ -58,7 +59,7 @@ Task {
     let outEyeH = overrideEyeH > 0 ? (overrideEyeH & ~1) : rawEyeH
     let fps = nominalFps > 1 ? Double(nominalFps) : 60.0
 
-    let layoutLabel = isVr360 ? "VR360 Over-Under" : "VR180 SBS"
+    let layoutLabel = isVr360 ? "VR360 Over-Under" : (isSpatial ? "Spatial Video SBS" : "VR180 SBS")
     print("Input \(layoutLabel): \(srcW)x\(srcH) @ \(String(format: "%.2f", fps))fps -> MV-HEVC per-eye: \(outEyeW)x\(outEyeH) @ \(Int(bitrateMbps)) Mbps")
 
     let reader = try AVAssetReader(asset: asset)
@@ -106,15 +107,17 @@ Task {
       kVTCompressionPropertyKey_HasLeftStereoEyeView as String: true,
       kVTCompressionPropertyKey_HasRightStereoEyeView as String: true,
       kVTCompressionPropertyKey_HeroEye as String: kCMFormatDescriptionHeroEye_Left as String,
-      kVTCompressionPropertyKey_HorizontalFieldOfView as String: isVr360 ? 360_000 : 180_000, // 360.000° or 180.000°
+      kVTCompressionPropertyKey_HorizontalFieldOfView as String: isSpatial ? 63_400 : (isVr360 ? 360_000 : 180_000), // 63.4°, 360°, or 180°
       kVTCompressionPropertyKey_StereoCameraBaseline as String: 63_000,   // 63.000 mm IPD
       kVTCompressionPropertyKey_HorizontalDisparityAdjustment as String: 0,
     ]
-    if #available(macOS 26.0, *) {
-      compressionProps[kVTCompressionPropertyKey_ProjectionKind as String] =
-        (isVr360
-          ? kCMFormatDescriptionProjectionKind_Equirectangular
-          : kCMFormatDescriptionProjectionKind_HalfEquirectangular) as String
+    if !isSpatial {
+      if #available(macOS 26.0, *) {
+        compressionProps[kVTCompressionPropertyKey_ProjectionKind as String] =
+          (isVr360
+            ? kCMFormatDescriptionProjectionKind_Equirectangular
+            : kCMFormatDescriptionProjectionKind_HalfEquirectangular) as String
+      }
     }
 
     let videoWriterInput = AVAssetWriterInput(
@@ -199,6 +202,35 @@ Task {
 
     var frameCount = 0
     var lastVideoEndPts = CMTime.zero
+    var pendingAudio: CMSampleBuffer? = audioReaderOutput?.copyNextSampleBuffer()
+    var audioDone = (audioReaderOutput == nil || audioWriterInput == nil)
+
+    // Helper: drain audio samples up to targetPts so AVAssetWriter interleaving never deadlocks!
+    func pumpAudio(upTo targetPts: CMTime?) async throws {
+      guard !audioDone, let aOut = audioReaderOutput, let aIn = audioWriterInput else { return }
+      while let aSample = pendingAudio {
+        let aPts = CMSampleBufferGetPresentationTimeStamp(aSample)
+        if let limit = targetPts, aPts > limit {
+          break
+        }
+        if targetPts == nil && lastVideoEndPts > .zero && aPts >= lastVideoEndPts {
+          pendingAudio = nil
+          audioDone = true
+          break
+        }
+        if !aIn.isReadyForMoreMediaData {
+          if targetPts != nil { break }
+          try await Task.sleep(nanoseconds: 2_000_000)
+          continue
+        }
+        aIn.append(aSample)
+        pendingAudio = aOut.copyNextSampleBuffer()
+      }
+      if pendingAudio == nil {
+        audioDone = true
+      }
+    }
+
     while let sampleBuf = videoReaderOutput.copyNextSampleBuffer() {
       guard let srcPix = CMSampleBufferGetImageBuffer(sampleBuf) else { continue }
       let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuf)
@@ -206,7 +238,11 @@ Task {
       let endPts = dur.isValid && dur.seconds > 0 ? CMTimeAdd(pts, dur) : CMTimeAdd(pts, CMTime(value: 1, timescale: Int32(max(1, fps.rounded()))))
       if endPts > lastVideoEndPts { lastVideoEndPts = endPts }
 
+      // Interleave audio up to current video PTS before waiting for videoWriterInput
+      try await pumpAudio(upTo: pts)
+
       while !videoWriterInput.isReadyForMoreMediaData {
+        try await pumpAudio(upTo: CMTimeAdd(pts, CMTime(seconds: 0.5, preferredTimescale: 600)))
         try await Task.sleep(nanoseconds: 2_000_000)
       }
 
@@ -251,18 +287,9 @@ Task {
     }
     videoWriterInput.markAsFinished()
 
-    // Copy audio track trimmed cleanly to the video track's end timestamp
-    if let aOut = audioReaderOutput, let aIn = audioWriterInput {
-      while let aSample = aOut.copyNextSampleBuffer() {
-        let aPts = CMSampleBufferGetPresentationTimeStamp(aSample)
-        if lastVideoEndPts > .zero && aPts >= lastVideoEndPts {
-          break
-        }
-        while !aIn.isReadyForMoreMediaData {
-          try await Task.sleep(nanoseconds: 2_000_000)
-        }
-        aIn.append(aSample)
-      }
+    // Drain any remaining audio cleanly trimmed to the video track's end timestamp
+    if let aIn = audioWriterInput {
+      try await pumpAudio(upTo: nil)
       aIn.markAsFinished()
     }
 
@@ -270,7 +297,7 @@ Task {
     if writer.status != .completed {
       fail("AVAssetWriter did not complete: \(writer.error?.localizedDescription ?? "unknown")")
     }
-    let modeTag = isVr360 ? "VR360" : "VR180"
+    let modeTag = isVr360 ? "VR360" : (isSpatial ? "Spatial Video" : "VR180")
     print("✓ Encoded native Apple Vision Pro \(modeTag) MV-HEVC (\(frameCount) frames): \(outputURL.path)")
   } catch {
     fputs("Error: \(error)\n", stderr)

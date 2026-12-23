@@ -48,7 +48,7 @@ let animRunning = false;
 let fixedClockOverride = null; // { timeSec, dtSec } when doing deterministic offline capture
 let exportSizeOverride = null; // { width, height } when rendering native 4K offline video
 let savedExportState = null;
-let vrMode = "off"; // "off" | "vr180" | "vr360"
+let vrMode = "off"; // "off" | "vr180" | "vr360" | "spatial"
 let vr180Ipd = 18.0;
 const activeSceneHandles = new Set();
 
@@ -57,7 +57,7 @@ export function getVrMode() {
 }
 
 export function setVrMode(mode, ipd = null) {
-  if (mode === "vr180" || mode === "vr360" || mode === "off") {
+  if (mode === "vr180" || mode === "vr360" || mode === "spatial" || mode === "off") {
     vrMode = mode;
   } else if (typeof mode === "boolean") {
     vrMode = mode ? "vr180" : "off";
@@ -1213,13 +1213,14 @@ export function createOpticalSceneV2(options) {
       frameArray[19] = dpr;
       frameArray[20] = canvasW;
       frameArray[21] = canvasH;
-      frameArray[22] = vrMode === "vr360" ? -2.0 : vrMode === "vr180" ? -1.0 : 0.0;
+      frameArray[22] =
+        vrMode === "spatial" ? -3.0 : vrMode === "vr360" ? -2.0 : vrMode === "vr180" ? -1.0 : 0.0;
       frameArray[23] = vrMode !== "off" ? vr180Ipd : 0.0;
 
       device.queue.writeBuffer(frameUniformBuffer, 0, frameArray);
       if (vrMode !== "off") {
         frameArrayRight.set(frameArray);
-        frameArrayRight[22] = vrMode === "vr360" ? 2.0 : 1.0; // Right Eye pass for Stage 3 stereo particles
+        frameArrayRight[22] = vrMode === "spatial" ? 3.0 : vrMode === "vr360" ? 2.0 : 1.0; // Right Eye pass for Stage 3 stereo particles
         device.queue.writeBuffer(frameUniformBufferRight, 0, frameArrayRight);
       }
 
@@ -1339,7 +1340,7 @@ export function createOpticalSceneV2(options) {
       const particlePass = commandEncoder.beginRenderPass(particlePassDesc);
       particlePass.setPipeline(particlePipeline);
       particlePass.setBindGroup(1, readParticleBindGroups[ping]);
-      if (vrMode === "vr180") {
+      if (vrMode === "vr180" || vrMode === "spatial") {
         const halfW = Math.max(1, Math.floor(texW / 2));
         // Left Eye VR180 half-equirectangular pass (left half)
         particlePass.setViewport(0, 0, halfW, texH, 0, 1);

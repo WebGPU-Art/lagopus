@@ -626,6 +626,52 @@ export async function renderOfflineVR360Video({
   }
 }
 
+// WebCodecs Offline Apple Spatial Video (Rectilinear Perspective Stereo Window, SBS) Exporter
+// Renders Left/Right rectilinear perspective views side-by-side (eyeW*2 x eyeH) for native visionOS Spatial Video MV-HEVC.
+export async function renderOfflineSpatialVideo({
+  durationSec = 8,
+  fps = 60,
+  eyeW = 1920,
+  eyeH = 1080,
+  ipd = 18.0,
+  bitrateMbps = 36,
+  prefix = "lagopus-spatial",
+  demoId = sharedAmbientAudio.demoId,
+  includeAudio = true,
+  audioMood = sharedAmbientAudio.mood,
+  audioVolume = sharedAmbientAudio.volume,
+  stepFn = null,
+  onProgress = null,
+} = {}) {
+  const prevMode =
+    typeof window !== "undefined" && typeof window.__lagopusGetVrMode === "function"
+      ? window.__lagopusGetVrMode()
+      : "off";
+  if (typeof window !== "undefined" && typeof window.__lagopusSetVrMode === "function") {
+    window.__lagopusSetVrMode("spatial", ipd);
+  }
+  try {
+    return await renderOfflineWebCodecsVideo({
+      durationSec,
+      fps,
+      width: eyeW * 2,
+      height: eyeH,
+      bitrateMbps,
+      prefix: `${prefix}-${fps}fps`,
+      demoId,
+      includeAudio,
+      audioMood,
+      audioVolume,
+      stepFn,
+      onProgress,
+    });
+  } finally {
+    if (typeof window !== "undefined" && typeof window.__lagopusSetVrMode === "function") {
+      window.__lagopusSetVrMode(prevMode);
+    }
+  }
+}
+
 if (typeof window !== "undefined") {
   window.__lagopusRecorder = {
     start: startCanvasRecording,
@@ -636,6 +682,7 @@ if (typeof window !== "undefined") {
     renderOfflineWebCodecsVideo,
     renderOfflineVR180Video,
     renderOfflineVR360Video,
+    renderOfflineSpatialVideo,
     isRecording,
     getFormat: pickSupportedVideoFormat,
     ambientAudio: sharedAmbientAudio,

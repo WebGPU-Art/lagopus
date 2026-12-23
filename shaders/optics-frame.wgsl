@@ -28,6 +28,25 @@ struct ProjectedPoint {
 
 fn project_point(p: vec3f) -> ProjectedPoint {
   let abs_vr = abs(frame.vr180_mode);
+  if (abs_vr > 2.5) {
+    // Rectilinear Perspective Side-by-Side Stereo for Apple Spatial Video (-3 Left / +3 Right)
+    let eye_sign = select(-1.0, 1.0, frame.vr180_mode > 0.0);
+    let eye_shift = frame.rightward * (eye_sign * frame.vr180_ipd * 0.5);
+    let moved_s = p - (frame.camera_position + eye_shift);
+    let s_sp = frame.cone_back_scale;
+    let r_sp = dot(moved_s, frame.forward) / max(frame.look_distance, 0.001);
+    if (r_sp < -s_sp * 0.85) {
+      return ProjectedPoint(vec3f(0.0, 0.0, 2.0), r_sp, false);
+    }
+    let screen_scale_s = (s_sp + 1.0) / (r_sp + s_sp);
+    let k_s = 0.002 * frame.scale;
+    let eye_aspect = max(frame.viewport_ratio * 2.0, 0.001);
+    let x_ndc_s = dot(moved_s, frame.rightward) * screen_scale_s * k_s;
+    let y_ndc_s = (dot(moved_s, frame.upward) * screen_scale_s / eye_aspect) * k_s;
+    let z_ndc_s = clamp((r_sp + s_sp * 0.85) / (12.0 + r_sp + s_sp * 0.85), 0.0001, 0.9999);
+    return ProjectedPoint(vec3f(x_ndc_s, y_ndc_s, z_ndc_s), r_sp, true);
+  }
+
   if (abs_vr > 1.5) {
     // Full 360° x 180° Equirectangular Spherical Projection for VR360 Over-Under Left (-2) / Right (+2) Eye
     let eye_sign = select(-1.0, 1.0, frame.vr180_mode > 0.0);
@@ -105,6 +124,20 @@ fn compute_camera_ray(ndc: vec2f) -> CameraRay {
   let eye_offset = s * frame.look_distance;
   let eye_center = frame.camera_position - eye_offset * frame.forward;
   let abs_vr = abs(frame.vr180_mode);
+
+  if (abs_vr > 2.5) {
+    // Side-by-Side Rectilinear Perspective Stereo for Apple Spatial Video (floating 3D window)
+    let is_right = ndc.x >= 0.0;
+    let eye_sign = select(-1.0, 1.0, is_right);
+    let eye_ndc_x = select(ndc.x * 2.0 + 1.0, ndc.x * 2.0 - 1.0, is_right);
+    let eye_aspect = max(frame.viewport_ratio * 2.0, 0.001);
+    let k_s = max(0.002 * frame.scale * (s + 1.0), 0.00001);
+    let unnorm_s = (eye_ndc_x / k_s) * frame.rightward
+      + (ndc.y * eye_aspect / k_s) * frame.upward
+      + frame.look_distance * frame.forward;
+    let origin_s = eye_center + frame.rightward * (eye_sign * frame.vr180_ipd * 0.5);
+    return CameraRay(origin_s, normalize(unnorm_s), eye_offset);
+  }
 
   if (abs_vr > 1.5) {
     // Over-Under (Top-Bottom) Full 360° x 180° Equirectangular ODS VR360:
