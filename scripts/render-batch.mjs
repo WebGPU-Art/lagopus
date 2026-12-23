@@ -53,16 +53,16 @@ export const OTHER_SHOWCASE_BATCH = [
   { demo: "quaternion-julia", mode: "2d", preset: "4k60", title: "4D Quaternion Julia Porcelain Sculpture (4K60)" },
 ];
 
-function expectedOutputFile(item, outDir, formatMode) {
-  if (item.mode === "2d") return path.join(outDir, `${item.demo}-4k60.mp4`);
+function expectedOutputFiles(item, outDir, formatMode) {
+  if (item.mode === "2d") return [path.join(outDir, `${item.demo}-4k60.mp4`)];
   if (item.mode === "vr180") {
-    return formatMode === "mvhevc"
-      ? path.join(outDir, `${item.demo}-${item.preset}-visionpro-vr180.mov`)
-      : path.join(outDir, `${item.demo}-${item.preset}_180_LR.mp4`);
+    const mov = path.join(outDir, `${item.demo}-${item.preset}-visionpro-vr180.mov`);
+    const mp4 = path.join(outDir, `${item.demo}-${item.preset}_180_LR.mp4`);
+    return formatMode === "both" ? [mp4, mov] : formatMode === "mvhevc" ? [mov] : [mp4];
   }
-  return formatMode === "mvhevc"
-    ? path.join(outDir, `${item.demo}-${item.preset}-visionpro-vr360.mov`)
-    : path.join(outDir, `${item.demo}-${item.preset}_360_TB.mp4`);
+  const mov = path.join(outDir, `${item.demo}-${item.preset}-visionpro-vr360.mov`);
+  const mp4 = path.join(outDir, `${item.demo}-${item.preset}_360_TB.mp4`);
+  return formatMode === "both" ? [mp4, mov] : formatMode === "mvhevc" ? [mov] : [mp4];
 }
 
 function main() {
@@ -102,9 +102,9 @@ Usage: node scripts/render-batch.mjs [--group all|vr180|original|others] [--dura
   let skipped = 0;
   for (let i = 0; i < jobs.length; i++) {
     const item = jobs[i];
-    const target = expectedOutputFile(item, outDir, formatMode);
-    if (skipExisting && fs.existsSync(target) && fs.statSync(target).size > 1024 * 100) {
-      console.log(`[${i + 1}/${jobs.length}] SKIP (exists): ${path.basename(target)}`);
+    const targets = expectedOutputFiles(item, outDir, formatMode);
+    if (skipExisting && targets.every((t) => fs.existsSync(t) && fs.statSync(t).size > 1024 * 100)) {
+      console.log(`[${i + 1}/${jobs.length}] SKIP (exists): ${targets.map((t) => path.basename(t)).join(", ")}`);
       skipped++;
       continue;
     }

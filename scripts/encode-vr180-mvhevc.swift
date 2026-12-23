@@ -204,6 +204,7 @@ Task {
     var lastVideoEndPts = CMTime.zero
     var pendingAudio: CMSampleBuffer? = audioReaderOutput?.copyNextSampleBuffer()
     var audioDone = (audioReaderOutput == nil || audioWriterInput == nil)
+    var audioMarkedFinished = false
 
     // Helper: drain audio samples up to targetPts so AVAssetWriter interleaving never deadlocks!
     func pumpAudio(upTo targetPts: CMTime?) async throws {
@@ -228,6 +229,10 @@ Task {
       }
       if pendingAudio == nil {
         audioDone = true
+        if !audioMarkedFinished {
+          aIn.markAsFinished()
+          audioMarkedFinished = true
+        }
       }
     }
 
@@ -290,7 +295,10 @@ Task {
     // Drain any remaining audio cleanly trimmed to the video track's end timestamp
     if let aIn = audioWriterInput {
       try await pumpAudio(upTo: nil)
-      aIn.markAsFinished()
+      if !audioMarkedFinished {
+        aIn.markAsFinished()
+        audioMarkedFinished = true
+      }
     }
 
     await writer.finishWriting()

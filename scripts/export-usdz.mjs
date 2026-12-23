@@ -104,7 +104,7 @@ function addSphere(mesh, center, radius, latSegs = 14, lonSegs = 20, color = [0.
       const a = baseIdx + y * stride + x;
       const b = a + stride;
       mesh.faceCounts.push(4);
-      mesh.faceIndices.push(a, b, b + 1, a + 1);
+      mesh.faceIndices.push(a, a + 1, b + 1, b);
     }
   }
 }

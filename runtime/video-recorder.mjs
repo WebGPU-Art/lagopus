@@ -506,9 +506,13 @@ export async function renderOfflineWebCodecsVideo({
     }
 
     await encoder.flush();
-    encoder.close();
     if (encodeError) throw encodeError;
   } finally {
+    if (encoder.state !== "closed") {
+      try {
+        encoder.close();
+      } catch (_e) {}
+    }
     if (useResize) {
       window.__lagopusSetExportSize(null);
     }

@@ -492,6 +492,10 @@ export class LagopusCanvasUI {
         return vrLabels[cur] || "OFF (2D)";
       },
       stepBy: (delta) => {
+        if (this.offlineBusy) {
+          this.setStatus("LOCKED DURING OFFLINE EXPORT", "#fde68a");
+          return;
+        }
         if (typeof window !== "undefined" && typeof window.__lagopusSetVrMode === "function") {
           const cur =
             typeof window.__lagopusGetVrMode === "function" ? window.__lagopusGetVrMode() : "off";

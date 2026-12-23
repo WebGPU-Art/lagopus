@@ -73,7 +73,7 @@ node scripts/encode-vr360.mjs ~/Downloads/lagopus-dyson-orb-360-vr360-60fps-*.we
 
 ## Headless Node.js CLI Rendering (No Manual Browser Clicking)
 
-You can render any Lagopus demo directly from the terminal using [scripts/render-vr.mjs](file:///Users/chenyong/repo/webgpu-art/lagopus/scripts/render-vr.mjs), which drives local Chrome's Metal WebGPU engine headlessly via CDP and outputs ready-to-play **Moon Player** (`*_180_LR.mp4` / `*_360_TB.mp4`) and/or **Apple Vision Pro MV-HEVC** (`.mov`) files into `./exports/`:
+You can render any Lagopus demo directly from the terminal using [scripts/render-vr.mjs](../scripts/render-vr.mjs), which drives local Chrome's Metal WebGPU engine headlessly via CDP and outputs ready-to-play **Moon Player** (`*_180_LR.mp4` / `*_360_TB.mp4`) and/or **Apple Vision Pro MV-HEVC** (`.mov`) files into `./exports/`:
 
 ```bash
 # Render 8s VR180 Apollonian Cathedral for Moon Player (*_180_LR.mp4)

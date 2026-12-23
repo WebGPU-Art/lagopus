@@ -78,6 +78,10 @@ Usage: node scripts/encode-spatial.mjs <input_sbs.webm|mp4|mov> [output_stem] [-
     console.error(`Unknown preset "${presetName}". Valid: ${Object.keys(SPATIAL_PRESETS).join(", ")}`);
     process.exit(1);
   }
+  if (!["mvhevc", "moonplayer", "both"].includes(formatMode)) {
+    console.error(`Unknown format "${formatMode}". Valid: mvhevc, moonplayer, both`);
+    process.exit(1);
+  }
 
   const input = positional[0];
   if (!input || !fs.existsSync(input)) {
