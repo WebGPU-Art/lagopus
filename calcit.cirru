@@ -920,7 +920,7 @@
           :schema $ quote Trait
         'apply-camera-state-js! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn apply-camera-state-js! (state)
-            if (js-nullish? state) &unit $ do $ let
+            if (js-nullish? state) &unit $ let
                 pos $ raw-prop state |pos
                 fwd $ raw-prop state |fwd
                 up $ raw-prop state |up
