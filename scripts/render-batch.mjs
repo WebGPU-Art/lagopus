@@ -119,21 +119,59 @@ function expectedOutputFiles(item, itemOutDir, formatMode) {
   return formatMode === "both" ? [mp4, mov] : formatMode === "mvhevc" ? [mov] : [mp4];
 }
 
-function cleanSuperseded4kFiles(item, itemOutDir) {
-  const staleNames =
-    item.mode === "vr180"
-      ? [
-          `${item.demo}-90fps-4k_180_LR.mp4`,
-          `${item.demo}-60fps-4k_180_LR.mp4`,
-          `${item.demo}-90fps-4k-visionpro-vr180.mov`,
-        ]
-      : item.mode === "vr360"
-        ? [
-            `${item.demo}-60fps-4k_360_TB.mp4`,
-            `${item.demo}-90fps-4k_360_TB.mp4`,
-            `${item.demo}-60fps-4k-visionpro-vr360.mov`,
-          ]
-        : [];
+function newestTreeMtimeMs(targetPath) {
+  if (!fs.existsSync(targetPath)) return 0;
+  const st = fs.statSync(targetPath);
+  if (!st.isDirectory()) return st.mtimeMs;
+  let maxMs = st.mtimeMs;
+  for (const ent of fs.readdirSync(targetPath, { withFileTypes: true })) {
+    const m = newestTreeMtimeMs(path.join(targetPath, ent.name));
+    if (m > maxMs) maxMs = m;
+  }
+  return maxMs;
+}
+
+function ensureSharedFrontendBuild() {
+  const distIndex = path.join(repoRoot, "dist", "index.html");
+  const distMtime = fs.existsSync(distIndex) ? fs.statSync(distIndex).mtimeMs : 0;
+  const srcMtime = Math.max(
+    newestTreeMtimeMs(path.join(repoRoot, "runtime")),
+    newestTreeMtimeMs(path.join(repoRoot, "shaders")),
+    newestTreeMtimeMs(path.join(repoRoot, "calcit.cirru"))
+  );
+  if (!distMtime || distMtime < srcMtime) {
+    console.log("→ Building shared frontend bundle once before launching batch workers...");
+    const b = spawnSync("yarn", ["build"], { cwd: repoRoot, stdio: "inherit" });
+    if (b.status !== 0) {
+      throw new Error(`yarn build failed with exit code ${b.status || 1}`);
+    }
+  }
+}
+
+function cleanSuperseded4kFiles(item, itemOutDir, formatMode, verifiedTargets) {
+  const producedMp4 =
+    (formatMode === "moonplayer" || formatMode === "both") &&
+    verifiedTargets.some((t) => t.toLowerCase().endsWith(".mp4") && fs.existsSync(t) && fs.statSync(t).size > 1024 * 100);
+  const producedMov =
+    (formatMode === "mvhevc" || formatMode === "both") &&
+    verifiedTargets.some((t) => t.toLowerCase().endsWith(".mov") && fs.existsSync(t) && fs.statSync(t).size > 1024 * 100);
+
+  const staleNames = [];
+  if (item.mode === "vr180") {
+    if (producedMp4) {
+      staleNames.push(`${item.demo}-90fps-4k_180_LR.mp4`, `${item.demo}-60fps-4k_180_LR.mp4`);
+    }
+    if (producedMov) {
+      staleNames.push(`${item.demo}-90fps-4k-visionpro-vr180.mov`);
+    }
+  } else if (item.mode === "vr360") {
+    if (producedMp4) {
+      staleNames.push(`${item.demo}-60fps-4k_360_TB.mp4`, `${item.demo}-90fps-4k_360_TB.mp4`);
+    }
+    if (producedMov) {
+      staleNames.push(`${item.demo}-60fps-4k-visionpro-vr360.mov`);
+    }
+  }
   for (const name of staleNames) {
     const full = path.join(itemOutDir, name);
     if (fs.existsSync(full)) {
@@ -233,6 +271,8 @@ Usage: node scripts/render-batch.mjs [--group all|all-vr|fractal-vr180|vr180|ori
     `\n=== Lagopus Batch 8K-MAX Render (${jobs.length} jobs, group=${group}, jobs=${concurrency}, format=${formatMode}) ===\n`
   );
 
+  ensureSharedFrontendBuild();
+
   let completed = 0;
   let skipped = 0;
   let cursor = 0;
@@ -265,7 +305,6 @@ Usage: node scripts/render-batch.mjs [--group all|all-vr|fractal-vr180|vr180|ori
           return true;
         })
       ) {
-        if (cleanOld4k) cleanSuperseded4kFiles(item, itemOutDir);
         console.log(`[${idx + 1}/${jobs.length}] SKIP (exists): ${targets.map((t) => path.basename(t)).join(", ")}`);
         skipped++;
         continue;
@@ -306,7 +345,7 @@ Usage: node scripts/render-batch.mjs [--group all|all-vr|fractal-vr180|vr180|ori
         }
       }
       if (!lastErr) {
-        if (cleanOld4k) cleanSuperseded4kFiles(item, itemOutDir);
+        if (cleanOld4k) cleanSuperseded4kFiles(item, itemOutDir, formatMode, targets);
         completed++;
         console.log(`✓ [${idx + 1}/${jobs.length}] DONE  ${item.demo} -> ${targets.map((t) => path.relative(repoRoot, t)).join(", ")}`);
       } else {

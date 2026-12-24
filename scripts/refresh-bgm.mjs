@@ -74,7 +74,7 @@ function inferDemoId(filename) {
     .replace(/_(?:180_LR|360_TB|3D_LR)$/i, "")
     .replace(/-(?:hdr|spatial)$/i, "")
     .replace(
-      /-(?:youtube-vr180-8k|youtube-vr360-8k|youtube-vr180|youtube-vr360|youtube-vr|youtube-8k60|youtube-6k60|youtube-5k60|youtube-4k60|bilibili-4k60|shorts-9x16-4k60|9x16-4k60|deovr-8k90|deovr-6k90|deovr|visionpro-8k-max|visionpro-6k90|visionpro-vr180|visionpro-vr360|visionpro|90fps-8k-max|90fps-8k|90fps-4k|90fps-6k|60fps-8k-max|60fps-8k|60fps-6k|60fps-4k|4k-60|2k-60|1080p-60|4k60|60fps|8k|4k)(?:-hdr|-spatial)?$/i,
+      /-(?:youtube-vr180-8k|youtube-vr360-8k|youtube-vr180|youtube-vr360|youtube-vr|youtube-8k60|youtube-6k60|youtube-5k60|youtube-4k60|bilibili-4k60|shorts-9x16-4k60|9x16-4k60|deovr-8k90|deovr-6k90|deovr|visionpro-8k-max|visionpro-6k90|visionpro-vr180|visionpro-vr360|visionpro|90fps-8k-max|90fps-8k|90fps-4k|90fps-6k|60fps-8k-max|60fps-8k|60fps-6k|60fps-4k|4k-60|2k-60|1080p-60|8k60|4k60|60fps|8k|4k)(?:-hdr|-spatial)?$/i,
       ""
     );
 }

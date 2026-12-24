@@ -144,7 +144,7 @@ function addTube(mesh, points, radius, radialSegs = 10, closed = false, colorFn 
       }
     }
     prevTang = tang;
-    const binorm = vecNorm(vecCross(tang, side));
+    const binorm = vecNorm(vecCross(side, tang));
     const u = i / Math.max(1, n - 1);
     const col = colorFn ? colorFn(u, points[i]) : [0.75, 0.85, 1.0];
     const rHere = radiusFn ? radiusFn(u) : radius;
@@ -722,7 +722,8 @@ function generateHopfUsdz() {
     const shellCol = hslToRgb(cfg.hue, 0.86, 0.54);
     const pearlCol = hslToRgb(cfg.hue + 0.06, 0.96, 0.72);
     for (let f = 0; f < cfg.fibers; f++) {
-      const phi = (f / cfg.fibers) * Math.PI * 2;
+      // Sweep phi over [0, pi) because projectHopf(eta, phi + pi, xi) == projectHopf(eta, phi, xi + pi)
+      const phi = (f / cfg.fibers) * Math.PI;
       const pts = [];
       const steps = 96;
       for (let s = 0; s < steps; s++) {
@@ -1656,20 +1657,25 @@ function generatePolytope120CellUsdz() {
     addSphere(vertMeshes[s], [x, y, z], shellConfigs[s].rad * 1.65, 6, 8, vCol);
   }
 
-  // Exact 1,200 edges of the radius-sqrt(8) 120-Cell: dot product u.v == 5 + sqrt(5) ≈ 7.236068
-  const targetDot = 5 + rt5;
+  // Exact 1,200 nearest-neighbor edges of the radius-sqrt(8) 120-Cell: dot product u.v == 1 + 3 * sqrt(5) ≈ 7.708204
+  const targetDot = 1 + 3 * rt5;
+  let edgeCount = 0;
   for (let i = 0; i < verts4D.length; i++) {
     const a = verts4D[i];
     for (let j = i + 1; j < verts4D.length; j++) {
       const b = verts4D[j];
       const dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
       if (Math.abs(dot - targetDot) < 0.04) {
+        edgeCount++;
         const pa = pts3D[i], pb = pts3D[j];
         const s = wToShell((pa[3] + pb[3]) * 0.5);
         const cfg = shellConfigs[s];
         addTube(shellMeshes[s], [[pa[0], pa[1], pa[2]], [pb[0], pb[1], pb[2]]], cfg.rad, 6, false, () => cfg.col);
       }
     }
+  }
+  if (edgeCount !== 1200) {
+    throw new Error(`120-Cell nearest-neighbor edge count mismatch: expected 1200, got ${edgeCount}`);
   }
 
   // Central blazing 4D origin core
@@ -2028,7 +2034,8 @@ function generateRiemannHelicoidUsdz() {
       const i0 = iv * stride + iu;
       const i1 = i0 + stride;
       helicoid.faceCounts.push(4);
-      helicoid.faceIndices.push(i0, i1, i1 + 1, i0 + 1);
+      // Match u-cross-v vertex normal orientation
+      helicoid.faceIndices.push(i0, i0 + 1, i1 + 1, i1);
     }
   }
 
@@ -2044,17 +2051,20 @@ function generateRiemannHelicoidUsdz() {
   const centralAxis = createMesh("HelicoidCentralAxis", "EmissiveCoreMat");
   addTube(centralAxis, [[0, 0.06, 0], [0, yBase + height + 0.03, 0]], 0.0075, 10, false, () => [1.0, 0.86, 0.40]);
 
-  // 6 Animated Luminous Crystal Pearls gliding smoothly up the helical tracks!
+  // 6 Animated Luminous Crystal Pearls gliding smoothly up & back along the helical tracks (periodic seamless loop!)
+  const travelSpan = 28;
   const pearlNodes = Array.from({ length: 6 }, (_, k) => {
     const orb = createMesh(`HelixPearl_${k}`, "EmissiveCoreMat");
     const col = k % 2 === 0 ? [0.28, 0.94, 1.0] : [1.0, 0.80, 0.30];
     addSphere(orb, [0, 0, 0], 0.017, 12, 16, col);
     const track = k % 2 === 0 ? rimLeft : rimRight;
-    const baseIdx = Math.floor((k / 6) * (vSteps - 36));
+    const baseIdx = Math.floor((k / 6) * (vSteps - travelSpan));
     const samples = [];
     for (let s = 0; s <= 36; s++) {
       const tCode = s * 10;
-      const idx = Math.min(vSteps, baseIdx + s);
+      const phase = (s / 36) * Math.PI * 2;
+      const offset = Math.round(((1 - Math.cos(phase)) * 0.5) * travelSpan);
+      const idx = Math.min(vSteps, baseIdx + offset);
       samples.push([tCode, track[idx]]);
     }
     return {
@@ -2413,6 +2423,7 @@ function packageUsdz(doc, outUsdzPath) {
 
     // Compile ASCII .usda -> binary Crate .usdc via Apple /usr/bin/usdcat (validates schema + 4-6x smaller & faster!)
     let mainFile = "scene.usda";
+    let layerFormat = "ASCII-USDA";
     if (fs.existsSync("/usr/bin/usdcat")) {
       const catRes = spawnSync("/usr/bin/usdcat", ["-o", usdcPath, usdaPath], {
         stdio: "inherit",
@@ -2421,6 +2432,7 @@ function packageUsdz(doc, outUsdzPath) {
         throw new Error(`usdcat schema/binary conversion failed with exit code ${catRes.status}`);
       }
       mainFile = "scene.usdc";
+      layerFormat = "binary-Crate";
     }
 
     if (fs.existsSync(outUsdzPath)) fs.unlinkSync(outUsdzPath);
@@ -2431,6 +2443,7 @@ function packageUsdz(doc, outUsdzPath) {
     if (res.status !== 0) {
       throw new Error(`usdzip failed with exit code ${res.status}`);
     }
+    return layerFormat;
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -2473,9 +2486,9 @@ function main() {
     const outPath = path.join(outDir, entry.file);
     console.log(`\n→ Generating high-detail animated 6DoF USDZ: ${entry.file}...`);
     const usda = entry.fn();
-    packageUsdz(usda, outPath);
+    const layerFormat = packageUsdz(usda, outPath);
     const kb = (fs.statSync(outPath).size / 1024).toFixed(1);
-    console.log(`✓ Exported binary-Crate Vision Pro 6DoF USDZ (${kb} KB): ${outPath}`);
+    console.log(`✓ Exported ${layerFormat} Vision Pro 6DoF USDZ (${kb} KB): ${outPath}`);
   }
 }
 

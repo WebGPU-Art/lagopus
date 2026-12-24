@@ -21,6 +21,7 @@ import { SPATIAL_PRESETS } from "./encode-spatial.mjs";
 import {
   PLATFORM_PRESETS,
   buildHevcEncodeArgs,
+  buildSourceAudioPtsArgs,
   resolvePlatformPreset,
 } from "./platform-presets.mjs";
 
@@ -609,6 +610,7 @@ async function main() {
     const webmPath = await waitForDownloadedWebm(downloadDir);
 
     const hdrSuffix = hdr ? "-hdr" : "";
+    const effectiveVrBitrate = bitrateOverride || (platform && platform.bitrateMbps) || null;
     if (mode === "vr180") {
       const stemBase = platform ? `${demo}-${platform.id}${hdrSuffix}` : `${demo}-${presetName}${hdrSuffix}`;
       const outStem = path.join(outDir, stemBase);
@@ -622,12 +624,12 @@ async function main() {
         formatMode,
         hdr ? "--hdr" : bitDepth === 8 ? "--8bit" : "--10bit",
       ];
-      if (bitrateOverride) encArgs.push("--bitrate", String(bitrateOverride));
+      if (effectiveVrBitrate) encArgs.push("--bitrate", String(effectiveVrBitrate));
       if (!meta.hasAudio && bgmMood !== "mute") {
         encArgs.push("--bgm", bgmMood);
       }
       const res = spawnSync(process.execPath, encArgs, { stdio: "inherit" });
-      if (res.status !== 0) process.exit(res.status || 1);
+      if (res.status !== 0) throw new Error(`encode-vr180 exited with status ${res.status || 1}`);
     } else if (mode === "vr360") {
       const stemBase = platform ? `${demo}-${platform.id}${hdrSuffix}` : `${demo}-${presetName}${hdrSuffix}`;
       const outStem = path.join(outDir, stemBase);
@@ -641,12 +643,12 @@ async function main() {
         formatMode,
         hdr ? "--hdr" : bitDepth === 8 ? "--8bit" : "--10bit",
       ];
-      if (bitrateOverride) encArgs.push("--bitrate", String(bitrateOverride));
+      if (effectiveVrBitrate) encArgs.push("--bitrate", String(effectiveVrBitrate));
       if (!meta.hasAudio && bgmMood !== "mute") {
         encArgs.push("--bgm", bgmMood);
       }
       const res = spawnSync(process.execPath, encArgs, { stdio: "inherit" });
-      if (res.status !== 0) process.exit(res.status || 1);
+      if (res.status !== 0) throw new Error(`encode-vr360 exited with status ${res.status || 1}`);
     } else if (mode === "spatial") {
       const outStem = path.join(outDir, `${demo}-${presetName}`);
       const encArgs = [
@@ -662,7 +664,7 @@ async function main() {
         encArgs.push("--bgm", bgmMood);
       }
       const res = spawnSync(process.execPath, encArgs, { stdio: "inherit" });
-      if (res.status !== 0) process.exit(res.status || 1);
+      if (res.status !== 0) throw new Error(`encode-spatial exited with status ${res.status || 1}`);
     } else {
       const is8kTag = target2dW >= 7680 || presetName === "8k60" || presetName === "8k";
       const tag = platform
@@ -683,19 +685,17 @@ async function main() {
           bitDepth,
           hdr,
         }),
-        "-af",
-        "asetpts=PTS-STARTPTS",
+        ...buildSourceAudioPtsArgs(webmPath),
         "-c:a",
         "aac",
         "-b:a",
         "192k",
-        "-shortest",
         "-movflags",
         "+faststart",
         outMp4,
       ];
       const res = spawnSync("ffmpeg", ffArgs, { stdio: "inherit" });
-      if (res.status !== 0) process.exit(res.status || 1);
+      if (res.status !== 0) throw new Error(`ffmpeg 2D HEVC encode exited with status ${res.status || 1}`);
       console.log(`✓ Saved ${mode === "portrait" ? "9:16 Portrait" : "2D"} ${hdr ? "10-bit HLG HDR" : `${bitDepth}-bit`} HEVC MP4: ${outMp4}`);
     }
 

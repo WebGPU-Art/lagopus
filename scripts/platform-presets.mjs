@@ -1,6 +1,37 @@
 // Canonical Multi-Platform Publishing Presets & Hardware 10-bit / HLG HDR VideoToolbox Filter Builder
 // Shared across render-vr.mjs, encode-vr180.mjs, encode-vr360.mjs, and encode-video.mjs.
 
+import { spawnSync } from "node:child_process";
+
+// Returns audio filter args (`["-af", "asetpts=PTS-STARTPTS"]`) ONLY when the source audio stream starts
+// at a negative PTS (such as WebM Opus `-0.0065s` pre-skip), preserving intentional positive A/V offsets.
+export function buildSourceAudioPtsArgs(inputPath) {
+  try {
+    const pr = spawnSync(
+      "ffprobe",
+      [
+        "-v",
+        "error",
+        "-select_streams",
+        "a:0",
+        "-show_entries",
+        "stream=start_time",
+        "-of",
+        "default=noprint_wrappers=1:nokey=1",
+        inputPath,
+      ],
+      { encoding: "utf8" }
+    );
+    if (pr.status === 0) {
+      const st = Number((pr.stdout || "").trim().split(/\s+/)[0]);
+      if (Number.isFinite(st) && st < -1e-6) {
+        return ["-af", "asetpts=PTS-STARTPTS"];
+      }
+    }
+  } catch (_e) {}
+  return [];
+}
+
 export const PLATFORM_PRESETS = {
   "youtube-vr": {
     id: "youtube-vr",

@@ -23,7 +23,7 @@ import {
   synthesizeAmbientTrack,
 } from "../runtime/audio-synth.mjs";
 import { injectSpatialMetadataFile } from "./spatial-metadata.mjs";
-import { buildHevcEncodeArgs } from "./platform-presets.mjs";
+import { buildHevcEncodeArgs, buildSourceAudioPtsArgs } from "./platform-presets.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const swiftEncoderPath = path.join(__dirname, "encode-vr180-mvhevc.swift");
@@ -243,7 +243,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       if (tempWavPath) {
         mpArgs.push("-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "192k", "-shortest");
       } else {
-        mpArgs.push("-af", "asetpts=PTS-STARTPTS", "-c:a", "aac", "-b:a", "192k", "-shortest");
+        mpArgs.push(...buildSourceAudioPtsArgs(input), "-c:a", "aac", "-b:a", "192k");
       }
       const stagingMp4 = `${moonOutput}.enc-tmp-${process.pid}.mp4`;
       mpArgs.push(stagingMp4);

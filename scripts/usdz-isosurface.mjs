@@ -104,11 +104,11 @@ export function extractMandelbulbMesh({
   ];
 
   // 1. Place one Newton-refined vertex per sign-changing voxel cell
+  const cv = new Float32Array(8);
   for (let z = 0; z < N; z++) {
     for (let y = 0; y < N; y++) {
       for (let x = 0; x < N; x++) {
         let mask = 0;
-        const cv = new Float32Array(8);
         for (let c = 0; c < 8; c++) {
           const [ox, oy, oz] = cornerOffsets[c];
           const val = vals[vIdx(x + ox, y + oy, z + oz)];
@@ -191,7 +191,7 @@ export function extractMandelbulbMesh({
               cellVert[cIdx(x, y, z - 1)],
               cellVert[cIdx(x, y, z)],
               cellVert[cIdx(x, y - 1, z)],
-              v0
+              !v0
             );
           }
         }
@@ -204,7 +204,7 @@ export function extractMandelbulbMesh({
               cellVert[cIdx(x - 1, y, z)],
               cellVert[cIdx(x, y, z)],
               cellVert[cIdx(x, y, z - 1)],
-              v0
+              !v0
             );
           }
         }
@@ -217,7 +217,7 @@ export function extractMandelbulbMesh({
               cellVert[cIdx(x, y - 1, z)],
               cellVert[cIdx(x, y, z)],
               cellVert[cIdx(x - 1, y, z)],
-              v0
+              !v0
             );
           }
         }
@@ -343,11 +343,11 @@ export function extractSdfSurfaceMesh({
     [0, 4], [1, 5], [2, 6], [3, 7],
   ];
 
+  const cv = new Float32Array(8);
   for (let z = 0; z < N; z++) {
     for (let y = 0; y < N; y++) {
       for (let x = 0; x < N; x++) {
         let mask = 0;
-        const cv = new Float32Array(8);
         for (let c = 0; c < 8; c++) {
           const [ox, oy, oz] = cornerOffsets[c];
           const val = vals[vIdx(x + ox, y + oy, z + oz)];
@@ -419,7 +419,7 @@ export function extractSdfSurfaceMesh({
               cellVert[cIdx(x, y, z - 1)],
               cellVert[cIdx(x, y, z)],
               cellVert[cIdx(x, y - 1, z)],
-              v0
+              !v0
             );
           }
         }
@@ -431,7 +431,7 @@ export function extractSdfSurfaceMesh({
               cellVert[cIdx(x - 1, y, z)],
               cellVert[cIdx(x, y, z)],
               cellVert[cIdx(x, y, z - 1)],
-              v0
+              !v0
             );
           }
         }
@@ -443,7 +443,7 @@ export function extractSdfSurfaceMesh({
               cellVert[cIdx(x, y - 1, z)],
               cellVert[cIdx(x, y, z)],
               cellVert[cIdx(x - 1, y, z)],
-              v0
+              !v0
             );
           }
         }

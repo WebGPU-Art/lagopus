@@ -452,7 +452,8 @@ function generateHopfSplats() {
 
   for (const sh of shells) {
     for (let f = 0; f < sh.fibers; f++) {
-      const phi = (f / sh.fibers) * Math.PI * 2;
+      // Sweep phi over [0, pi) because projectHopf(eta, phi + pi, xi) == projectHopf(eta, phi, xi + pi)
+      const phi = (f / sh.fibers) * Math.PI;
       const hue = (sh.hue + (f / sh.fibers) * 0.12) % 1.0;
       for (let s = 0; s < ptsPerFiber; s++) {
         const xi = (s / ptsPerFiber) * Math.PI * 2 + (rand() - 0.5) * 0.008;
@@ -874,6 +875,7 @@ function generateJellyfishSplats() {
 
   function addJellyfish(cx, cy, cz, scale, hueBase, tiltX, sCount) {
     const cosT = Math.cos(tiltX), sinT = Math.sin(tiltX);
+    const tiltRot = [Math.cos(tiltX * 0.5), Math.sin(tiltX * 0.5), 0, 0];
     const xform = (x, y, z) => [
       cx + x * scale,
       cy + (y * cosT - z * sinT) * scale,
@@ -890,7 +892,8 @@ function generateJellyfishSplats() {
       const r = Math.sin(u * Math.PI * 0.58) * 0.78 * scallop;
       const y = Math.cos(u * Math.PI * 0.58) * 0.56;
       const p = xform(Math.cos(theta) * r, y, Math.sin(theta) * r);
-      const nrm = vecNorm([Math.cos(theta) * u, 1.0 - u * 0.6, Math.sin(theta) * u]);
+      const n0 = vecNorm([Math.cos(theta) * u, 1.0 - u * 0.6, Math.sin(theta) * u]);
+      const nrm = [n0[0], n0[1] * cosT - n0[2] * sinT, n0[1] * sinT + n0[2] * cosT];
       const rgb = rib > 0.45
         ? hslToRgb((hueBase + 0.08) % 1, 0.96, 0.68)
         : hslToRgb((hueBase - u * 0.14 + 1) % 1, 0.88, 0.48 + u * 0.16);
@@ -921,6 +924,7 @@ function generateJellyfishSplats() {
         rgb: hslToRgb((hueBase + 0.16 - h * 0.12) % 1, 0.94, 0.60),
         alpha: 0.36 * (1 - h * 0.45),
         scale: [sc * 0.8, sc * 2.2, sc * 0.8],
+        rot: tiltRot,
       });
     }
 
@@ -944,6 +948,7 @@ function generateJellyfishSplats() {
         rgb: bead ? [1.0, 0.92, 0.65] : hslToRgb((hueBase + h * 0.18) % 1, 0.95, 0.62),
         alpha: bead ? 0.88 : 0.48 * (1 - h * 0.5),
         scale: [sc, sc * (bead ? 1.2 : 3.6), sc],
+        rot: tiltRot,
       });
     }
   }

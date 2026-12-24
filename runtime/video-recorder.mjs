@@ -5,7 +5,11 @@
 //   3. Standalone 48kHz 16-bit stereo RIFF .wav ambient soundtrack export
 
 import { paint_lagopus_tree_$x_ as paintLagopusTree } from "../js-out/lagopus.core.gpu.mjs";
-import { MiniWebmMuxer } from "./webm-muxer.mjs";
+import {
+  buildAv1CodecPrivate,
+  extractAv1SequenceHeaderObu,
+  MiniWebmMuxer,
+} from "./webm-muxer.mjs";
 import {
   synthesizeAmbientTrack,
   encodeWavBytes,
@@ -423,8 +427,8 @@ export async function renderOfflineWebCodecsVideo({
   const effectiveBitrateMbps = Math.max(bitrateMbps, minCaptureMbps);
 
   // Pick highest supported codec:
-  // - For height > 4352 (e.g., 7680x7680 or 8192x8192 8K Stereo VR360 Over-Under), VP9 Level 6.2 caps height at 4352,
-  //   so we automatically include AV1 Level 6.3 (av01.0.19M.08 / V_AV1) which supports up to 8192x8192 @ 60fps!
+  // - For height > 4352 (e.g., 5888x5888 or 5952x5952 8K-class Stereo VR360 Over-Under), VP9 Level 6.2 caps height at 4352,
+  //   so we automatically include AV1 Level 6.3 (av01.0.19M.08 / V_AV1) which supports up to 35,651,584 luma samples @ 60fps.
   const needsTall8K = height > 4352 || width > 8192;
   const codecCandidates = hdr
     ? [
@@ -504,10 +508,28 @@ export async function renderOfflineWebCodecsVideo({
   }
 
   let encodeError = null;
+  let capturedAv1Config = false;
   const encoder = new VideoEncoder({
-    output: (chunk) => {
+    output: (chunk, meta) => {
       const buf = new Uint8Array(chunk.byteLength);
       chunk.copyTo(buf);
+      if (webmCodecId === "V_AV1" && !capturedAv1Config) {
+        const desc = meta && meta.decoderConfig && meta.decoderConfig.description;
+        if (desc && desc.byteLength >= 4) {
+          muxer.setVideoCodecPrivate(
+            desc instanceof Uint8Array
+              ? desc
+              : new Uint8Array(desc.buffer || desc, desc.byteOffset || 0, desc.byteLength)
+          );
+          capturedAv1Config = true;
+        } else if (chunk.type === "key") {
+          const seqObu = extractAv1SequenceHeaderObu(buf);
+          if (seqObu) {
+            muxer.setVideoCodecPrivate(buildAv1CodecPrivate({ hdr: Boolean(hdr), seqHeaderObu: seqObu }));
+            capturedAv1Config = true;
+          }
+        }
+      }
       muxer.addVideoChunk(buf, chunk.timestamp, chunk.type === "key");
     },
     error: (err) => {
@@ -586,7 +608,29 @@ export async function renderOfflineWebCodecsVideo({
           setTimeout(done, 8);
         });
       }
-      await new Promise((resolve) => requestAnimationFrame(resolve));
+      // Wait for next animation-frame swapchain rotation with a bounded fallback so hidden tabs never stall export
+      await new Promise((resolve) => {
+        if (typeof document !== "undefined" && document.hidden) {
+          setTimeout(resolve, 0);
+          return;
+        }
+        let settled = false;
+        let rafId = 0;
+        const timerId = setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            if (rafId && typeof cancelAnimationFrame === "function") cancelAnimationFrame(rafId);
+            resolve();
+          }
+        }, 24);
+        rafId = requestAnimationFrame(() => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timerId);
+            resolve();
+          }
+        });
+      });
       if (onProgress) onProgress(i + 1, totalFrames);
     }
 

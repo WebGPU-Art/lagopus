@@ -72,12 +72,65 @@ export function buildOpusHead(channels = 2, sampleRate = 48000, preSkip = 312) {
   return new Uint8Array(buf);
 }
 
+// AV1 ISOBMFF / Matroska AV1CodecConfigurationRecord (4-byte header + optional Sequence Header OBU)
+export function buildAv1CodecPrivate({ hdr = false, levelIdx = 19, seqHeaderObu = null } = {}) {
+  const hdr4 = new Uint8Array(4);
+  hdr4[0] = 0x81; // marker = 1 (1 bit), version = 1 (7 bits)
+  hdr4[1] = (0 << 5) | (levelIdx & 0x1f); // seq_profile = 0 (Main), seq_level_idx_0 = levelIdx (19 = Level 6.3)
+  // seq_tier_0=0, high_bitdepth=hdr?1:0, twelve_bit=0, monochrome=0, chroma_subsampling_x=1, chroma_subsampling_y=1, csp=0
+  hdr4[2] = (hdr ? 0x40 : 0x00) | 0x0c;
+  hdr4[3] = 0x00;
+  if (seqHeaderObu && seqHeaderObu.byteLength > 0) {
+    const obu = seqHeaderObu instanceof Uint8Array ? seqHeaderObu : new Uint8Array(seqHeaderObu);
+    return concatBytes([hdr4, obu]);
+  }
+  return hdr4;
+}
+
+// Extract the in-band AV1 Sequence Header OBU (obu_type == 1) from an encoded keyframe chunk
+export function extractAv1SequenceHeaderObu(frameBytes) {
+  const buf = frameBytes instanceof Uint8Array ? frameBytes : new Uint8Array(frameBytes);
+  let off = 0;
+  while (off < buf.byteLength) {
+    const header = buf[off];
+    const obuType = (header >> 3) & 0x0f;
+    const hasExt = (header & 0x04) !== 0;
+    const hasSize = (header & 0x02) !== 0;
+    let hdrLen = 1 + (hasExt ? 1 : 0);
+    if (off + hdrLen > buf.byteLength) break;
+    if (!hasSize) {
+      return obuType === 1 ? buf.subarray(off) : null;
+    }
+    // Decode LEB128 OBU payload size
+    let size = 0;
+    let shift = 0;
+    let pos = off + hdrLen;
+    let validLeb = false;
+    for (let i = 0; i < 8 && pos < buf.byteLength; i++) {
+      const b = buf[pos++];
+      size |= (b & 0x7f) << shift;
+      if ((b & 0x80) === 0) {
+        validLeb = true;
+        break;
+      }
+      shift += 7;
+    }
+    if (!validLeb || pos + size > buf.byteLength) break;
+    if (obuType === 1) {
+      return buf.subarray(off, pos + size);
+    }
+    off = pos + size;
+  }
+  return null;
+}
+
 export class MiniWebmMuxer {
   constructor({
     width,
     height,
     fps = 60,
     codecId = "V_VP9",
+    videoCodecPrivate = null,
     hdr = false,
     hasAudio = false,
     audioSampleRate = 48000,
@@ -89,6 +142,7 @@ export class MiniWebmMuxer {
     this.height = height;
     this.fps = fps;
     this.codecId = codecId;
+    this.videoCodecPrivate = videoCodecPrivate ? new Uint8Array(videoCodecPrivate) : null;
     this.hdr = Boolean(hdr);
     this.hasAudio = Boolean(hasAudio);
     this.audioSampleRate = audioSampleRate;
@@ -97,6 +151,13 @@ export class MiniWebmMuxer {
     this.opusCodecPrivate = opusCodecPrivate ? new Uint8Array(opusCodecPrivate) : null;
     this.chunks = []; // { track: 1|2, seq: number, data: Uint8Array, timestampTicks: number (0.1ms units), isKey: boolean }
     this.seqCounter = 0;
+  }
+
+  setVideoCodecPrivate(descBytes) {
+    if (descBytes && descBytes.byteLength > 0) {
+      this.videoCodecPrivate =
+        descBytes instanceof Uint8Array ? descBytes : new Uint8Array(descBytes);
+    }
   }
 
   setAudioCodecPrivate(descBytes) {
@@ -178,14 +239,28 @@ export class MiniWebmMuxer {
     }
     const videoSettings = ebmlEl([0xe0], concatBytes(videoChildren));
 
-    const videoTrackEntry = ebmlEl([0xae], concatBytes([
+    const videoTrackChildren = [
       ebmlEl([0xd7], encodeUint(1)),                       // TrackNumber = 1
       ebmlEl([0x73, 0xc5], encodeUint(1)),                 // TrackUID = 1
       ebmlEl([0x83], encodeUint(1)),                       // TrackType = video
-      ebmlEl([0x86], encodeAscii(this.codecId)),           // CodecID = V_VP9
+      ebmlEl([0x86], encodeAscii(this.codecId)),           // CodecID = V_VP9 | V_AV1
+    ];
+    if (this.codecId === "V_AV1") {
+      let av1Priv = this.videoCodecPrivate;
+      if (!av1Priv) {
+        const firstVideo = ordered.find((ch) => ch.track === 1 && ch.isKey) || ordered.find((ch) => ch.track === 1);
+        const seqObu = firstVideo ? extractAv1SequenceHeaderObu(firstVideo.data) : null;
+        av1Priv = buildAv1CodecPrivate({ hdr: this.hdr, seqHeaderObu: seqObu });
+      }
+      videoTrackChildren.push(ebmlEl([0x63, 0xa2], av1Priv)); // Required Matroska V_AV1 CodecPrivate
+    } else if (this.videoCodecPrivate) {
+      videoTrackChildren.push(ebmlEl([0x63, 0xa2], this.videoCodecPrivate));
+    }
+    videoTrackChildren.push(
       ebmlEl([0x23, 0xe3, 0x83], encodeUint(Math.round(1_000_000_000 / this.fps))), // DefaultDuration (ns)
-      videoSettings,
-    ]));
+      videoSettings
+    );
+    const videoTrackEntry = ebmlEl([0xae], concatBytes(videoTrackChildren));
 
     const trackEntries = [videoTrackEntry];
     if (this.hasAudio) {

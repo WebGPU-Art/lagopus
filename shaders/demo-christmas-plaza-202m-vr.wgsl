@@ -336,8 +336,9 @@ fn eval_pine_tier(p: vec3f, r_xz: f32, ang: f32, tid: f32, tier_h: f32) -> vec2f
   let arm_id = floor(ang_shift / arm_sec + 0.5);
   let local_a = ang_shift - arm_id * arm_sec;
 
+  let detail_gain = clamp(p_detail(), 0.0, 2.0);
   let arm_cos = cos(local_a * n_arms * 0.5);
-  let side_lobe = 0.34 * cos(r_xz * 3.8 - abs(local_a) * n_arms * 2.8) * arm_cos;
+  let side_lobe = 0.34 * detail_gain * cos(r_xz * 3.8 - abs(local_a) * n_arms * 2.8) * arm_cos;
   let tip_r = tier_base_r + 0.48 + 1.50 * arm_cos * arm_cos + side_lobe;
 
   let inner_r = max(0.25, tier_base_r * 0.28);
@@ -634,18 +635,22 @@ fn map_christmas_tree(p: vec3f, t: f32) -> HitInfo {
 
         let ic_col = floor(ang / (l_sec * 3.0) + 0.5);
         let ic_ang = ic_col * (l_sec * 3.0);
-        let ic_seed = hash11(tier_id * 59.1 + ic_col * 23.7);
-        if (ic_seed > 0.38) {
-          let ic_top_y = 6.8 + tier_id * tier_h + 0.45;
-          let ic_len = 0.75 + ic_seed * 0.85;
-          let ic_r = tree_cone_radius(ic_top_y) + 1.72;
-          let ic_xz = vec2f(cos(ic_ang) * ic_r, sin(ic_ang) * ic_r);
-          let ic_dy = ic_top_y - p.y; // 0 at top mount -> ic_len at sharp icicle tip
-          let ic_clamped = clamp(ic_dy, 0.0, ic_len);
-          let ic_taper = mix(0.085, 0.018, ic_clamped / ic_len);
-          let d_icicle = length(vec3f(p.x - ic_xz.x, p.y - (ic_top_y - ic_clamped), p.z - ic_xz.y)) - ic_taper;
-          if (d_icicle < best.d) {
-            best = HitInfo(d_icicle, 4.0, 1.2 + fract(ic_clamped * 1.4 - t * 1.5)); // cascading meteor-icicle light!
+        let ic_base_tier = clamp(ceil((p.y - 7.25) / tier_h), 0.0, 49.0);
+        for (var ic_off: i32 = 0; ic_off <= 1; ic_off = ic_off + 1) {
+          let ic_tid = clamp(ic_base_tier - f32(ic_off), 0.0, 49.0);
+          let ic_seed = hash11(ic_tid * 59.1 + ic_col * 23.7);
+          if (ic_seed > 0.38) {
+            let ic_top_y = 6.8 + ic_tid * tier_h + 0.45;
+            let ic_len = 0.75 + ic_seed * 0.85;
+            let ic_r = tree_cone_radius(ic_top_y) + 1.72;
+            let ic_xz = vec2f(cos(ic_ang) * ic_r, sin(ic_ang) * ic_r);
+            let ic_dy = ic_top_y - p.y; // 0 at top mount -> ic_len at sharp icicle tip
+            let ic_clamped = clamp(ic_dy, 0.0, ic_len);
+            let ic_taper = mix(0.085, 0.018, ic_clamped / ic_len);
+            let d_icicle = length(vec3f(p.x - ic_xz.x, p.y - (ic_top_y - ic_clamped), p.z - ic_xz.y)) - ic_taper;
+            if (d_icicle < best.d) {
+              best = HitInfo(d_icicle, 4.0, 1.2 + fract(ic_clamped * 1.4 - t * 1.5)); // cascading meteor-icicle light!
+            }
           }
         }
       }
