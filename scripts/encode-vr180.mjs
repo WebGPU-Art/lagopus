@@ -62,15 +62,36 @@ export const VR180_PRESETS = {
     eyeW: 3840,
     eyeH: 3840,
     fps: 60,
-    bitrateMbps: 100,
-    desc: "YouTube VR / Quest 8K60 Master (7680x3840 SBS, 60fps, 10-bit HEVC + st3d/sv3d)",
+    bitrateMbps: 68,
+    desc: "YouTube VR / Moon Player UHD 8K60 Ultra-Smooth Master (7680x3840 SBS, 60fps, Level 6.0 bf=2 5s-GOP VBV 68 Mbps)",
   },
   "60fps-8k": {
     eyeW: 3840,
     eyeH: 3840,
     fps: 60,
-    bitrateMbps: 120,
-    desc: "Maximum Vision Pro Micro-OLED clarity (3840x3840/eye, 7680x3840 SBS, 60fps, 120 Mbps)",
+    bitrateMbps: 68,
+    desc: "UHD 8K Vision Pro / Moon Player Ultra-Smooth Master (3840x3840/eye, 7680x3840 SBS, 60fps, Level 6.0 VBV 68 Mbps)",
+  },
+  "90fps-8k": {
+    eyeW: 3840,
+    eyeH: 3840,
+    fps: 90,
+    bitrateMbps: 92,
+    desc: "UHD 8K 90Hz High-Refresh Vision Pro / DeoVR (3840x3840/eye, 7680x3840 SBS, 90fps, VBV 92 Mbps)",
+  },
+  "60fps-8k-max": {
+    eyeW: 4096,
+    eyeH: 4096,
+    fps: 60,
+    bitrateMbps: 74,
+    desc: "DCI 8K+ Ultra-Smooth Clarity (4096x4096/eye, 8192x4096 SBS, 60fps, Level 6.0 bf=2 5s-GOP VBV 74 Mbps)",
+  },
+  "90fps-8k-max": {
+    eyeW: 4096,
+    eyeH: 4096,
+    fps: 90,
+    bitrateMbps: 125,
+    desc: "DCI 8K+ 90Hz Ultra Master (4096x4096/eye, 8192x4096 SBS, 90fps, VBV 125 Mbps)",
   },
 };
 
@@ -222,7 +243,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       if (tempWavPath) {
         mpArgs.push("-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "192k", "-shortest");
       } else {
-        mpArgs.push("-c:a", "aac", "-b:a", "192k");
+        mpArgs.push("-af", "asetpts=PTS-STARTPTS", "-c:a", "aac", "-b:a", "192k", "-shortest");
       }
       const stagingMp4 = `${moonOutput}.enc-tmp-${process.pid}.mp4`;
       mpArgs.push(stagingMp4);

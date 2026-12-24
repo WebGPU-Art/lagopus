@@ -210,7 +210,14 @@ Task {
     func pumpAudio(upTo targetPts: CMTime?) async throws {
       guard !audioDone, let aOut = audioReaderOutput, let aIn = audioWriterInput else { return }
       while let aSample = pendingAudio {
+        if writer.status != .writing {
+          fail("AVAssetWriter failed during audio pump: \(writer.error?.localizedDescription ?? "status=\(writer.status.rawValue)")")
+        }
         let aPts = CMSampleBufferGetPresentationTimeStamp(aSample)
+        if aPts < .zero {
+          pendingAudio = aOut.copyNextSampleBuffer()
+          continue
+        }
         if let limit = targetPts, aPts > limit {
           break
         }
@@ -247,6 +254,9 @@ Task {
       try await pumpAudio(upTo: pts)
 
       while !videoWriterInput.isReadyForMoreMediaData {
+        if writer.status != .writing {
+          fail("AVAssetWriter failed while waiting for video input: \(writer.error?.localizedDescription ?? "status=\(writer.status.rawValue)")")
+        }
         try await pumpAudio(upTo: CMTimeAdd(pts, CMTime(seconds: 0.5, preferredTimescale: 600)))
         try await Task.sleep(nanoseconds: 2_000_000)
       }

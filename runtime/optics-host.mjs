@@ -712,10 +712,19 @@ export function createOpticalSceneV2(options) {
     demoId === ":lorenz-attractor" ||
     label === "lorenz-attractor" ||
     label === "洛伦兹吸引子";
+  const isCrispArchVr =
+    demoId === "christmas-plaza-vr" ||
+    demoId === ":christmas-plaza-vr" ||
+    label === "christmas-plaza-vr" ||
+    demoId === "christmas-plaza-202m-vr" ||
+    demoId === ":christmas-plaza-202m-vr" ||
+    label === "christmas-plaza-202m-vr";
   const opaqueParticles = isLorenz;
   const postFxArray = opaqueParticles
     ? new Float32Array([0.0, 0.0, 0.0, 0.10, 0.0, 0.0, 0.0, 0.0, 1.5, 0.90, 0.0, 0.0])
-    : new Float32Array([0.0, 0.008, 0.06, 0.18, 0.0, 0.0, 0.0, 0.85, 0.72, 1.20, 0.32, 0.0]);
+    : isCrispArchVr
+      ? new Float32Array([0.0, 0.0, 0.0, 0.08, 0.0, 0.0, 0.0, 0.26, 1.35, 0.82, 0.0, 0.0])
+      : new Float32Array([0.0, 0.008, 0.06, 0.18, 0.0, 0.0, 0.0, 0.85, 0.72, 1.20, 0.32, 0.0]);
   const urlFx = readUrlFloatList("fx");
   if (urlFx) {
     for (let i = 0; i < Math.min(urlFx.length, 5); i++) {
@@ -725,6 +734,7 @@ export function createOpticalSceneV2(options) {
     if (urlFx[6] !== undefined) postFxArray[8] = urlFx[6];
     if (urlFx[7] !== undefined) postFxArray[10] = urlFx[7];
   }
+  const postFxGpuArray = new Float32Array(12);
   const postFxUniformBuffer = device.createBuffer({
     label: `${label}@postfx-uniform`,
     size: postFxArray.byteLength,
@@ -1473,7 +1483,15 @@ export function createOpticalSceneV2(options) {
       postFxArray[5] = timeSec;
       postFxArray[6] = stepIndex;
       postFxArray[11] = hdrOutputMode ? 1.0 : 0.0;
-      device.queue.writeBuffer(postFxUniformBuffer, 0, postFxArray);
+      postFxGpuArray.set(postFxArray);
+      if (vrMode === "vr180" || vrMode === "vr360" || vrMode === "spatial") {
+        // Never apply full-canvas radial chromatic aberration, full-canvas vignette, or cross-seam anamorphic streaks
+        // across Side-by-Side / Over-Under stereo atlases: preserves exact integer-pixel sharpness & zero eye asymmetry!
+        postFxGpuArray[2] = 0.0; // lens_ca = 0 -> exact textureLoad() in post_frag (zero resampling blur!)
+        postFxGpuArray[3] = 0.0; // vignette = 0 -> uniform brightness across both eyes
+        postFxGpuArray[10] = 0.0; // bloom_anamorphic = 0 -> no horizontal glare bleeding across SBS eye seam
+      }
+      device.queue.writeBuffer(postFxUniformBuffer, 0, postFxGpuArray);
 
       const workgroups = Math.ceil(particleCount / 64);
 

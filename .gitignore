@@ -9,6 +9,13 @@ exports/
 .calcit/
 .yarn/
 
+# Never track large generated video, audio, or 3D export binaries
+*.mp4
+*.mov
+*.webm
+*.usdz
+*.wav
+
 yarn-error.log
 
 .DS_Store
