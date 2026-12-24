@@ -90,6 +90,8 @@ jobs:
         run: node --test tests/audio-synth.test.mjs
       - name: Test spatial metadata and platform presets
         run: node --test tests/spatial-metadata.test.mjs
+      - name: Test 3D Surface Nets fractal isosurface extractors
+        run: node --test tests/usdz-isosurface.test.mjs
       - name: Upload and verify frontend
         if: steps.production.outputs.current == 'true'
         timeout-minutes: 10

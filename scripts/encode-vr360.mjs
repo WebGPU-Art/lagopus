@@ -23,7 +23,7 @@ import {
   synthesizeAmbientTrack,
 } from "../runtime/audio-synth.mjs";
 import { injectSpatialMetadataFile } from "./spatial-metadata.mjs";
-import { buildHevcEncodeArgs } from "./platform-presets.mjs";
+import { buildHevcEncodeArgs, buildSourceAudioPtsArgs } from "./platform-presets.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const swiftEncoderPath = path.join(__dirname, "encode-vr180-mvhevc.swift");
@@ -55,8 +55,22 @@ export const VR360_PRESETS = {
     eyeW: 5760,
     eyeH: 2880,
     fps: 60,
-    bitrateMbps: 120,
-    desc: "Maximum Vision Pro Micro-OLED 360° clarity (5760x2880/eye, 5760x5760 OU, 60fps, 120 Mbps)",
+    bitrateMbps: 125,
+    desc: "6K Vision Pro 360° (5760x2880/eye, 5760x5760 OU, 60fps, 125 Mbps)",
+  },
+  "60fps-8k": {
+    eyeW: 5888,
+    eyeH: 2944,
+    fps: 60,
+    bitrateMbps: 68,
+    desc: "Vision Pro M2 Ultra-Smooth 8K-Class 35MP Stereo 360° (5888x2944/eye, 5888x5888 OU, Level 6.0 5s-GOP VBV 68 Mbps)",
+  },
+  "60fps-8k-max": {
+    eyeW: 5952,
+    eyeH: 2976,
+    fps: 60,
+    bitrateMbps: 95,
+    desc: "AV1 Level 6.3 / HEVC Level 6.1 Max-Pixel Stereoscopic 360° Master (5952x2976/eye, 5952x5952 OU = 35.4MP, 60fps, 95 Mbps)",
   },
 };
 
@@ -208,7 +222,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       if (tempWavPath) {
         mpArgs.push("-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "192k", "-shortest");
       } else {
-        mpArgs.push("-c:a", "aac", "-b:a", "192k");
+        mpArgs.push(...buildSourceAudioPtsArgs(input), "-c:a", "aac", "-b:a", "192k");
       }
       const stagingMp4 = `${moonOutput}.enc-tmp-${process.pid}.mp4`;
       mpArgs.push(stagingMp4);

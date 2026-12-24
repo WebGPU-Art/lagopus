@@ -74,6 +74,8 @@ const DEMO_MOOD_MAP = {
   "bamboo-mist-vr": "deep-sea",
   "kinetic-orrery-vr": "cosmic",
   "jellyfish-bloom-vr": "deep-sea",
+  "christmas-plaza-vr": "crystal",
+  "christmas-plaza-202m-vr": "crystal",
   control: "cathedral",
 };
 

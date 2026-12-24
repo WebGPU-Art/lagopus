@@ -2332,6 +2332,8 @@
               demo-spec :bamboo-mist-vr "|翠竹晨雾光林 VR180" :orig-180 wgsl-bamboo-mist-vr 16384 false 135.0 $ [] (param-spec :density "|竹林密度" 1.0 0.5 1.8 0.05) (param-spec :breeze "|清风摇曳" 1.0 0.0 2.5 0.05) (param-spec :mist "|晨雾丁达尔" 1.15 0.3 2.4 0.05) (param-spec :speed "|漫步速度" 0.75 0.0 2.5 0.05)
               demo-spec :kinetic-orrery-vr "|黄金浑天仪星穹 VR180" :orig-180 wgsl-kinetic-orrery-vr 24576 false 135.0 $ [] (param-spec :ring_scale "|星环尺度" 1.0 0.6 1.6 0.05) (param-spec :glow "|星核辉光" 1.2 0.3 2.5 0.05) (param-spec :speed "|运转速度" 0.8 0.0 2.5 0.05)
               demo-spec :jellyfish-bloom-vr "|深海发光水母群 VR180" :orig-180 wgsl-jellyfish-bloom-vr 24576 false 135.0 $ [] (param-spec :pulse "|伞膜律动" 1.0 0.3 2.2 0.05) (param-spec :biolum "|荧光强度" 1.25 0.3 2.5 0.05) (param-spec :speed "|漂游速度" 0.75 0.0 2.5 0.05)
+              demo-spec :christmas-plaza-vr "|百米圣诞树广场 VR" :orig-180 wgsl-christmas-plaza-vr 32768 false 135.0 $ [] (param-spec :lights "|灯火辉度" 1.25 0.3 2.5 0.05) (param-spec :ornaments "|挂饰尺度" 1.0 0.6 1.5 0.05) (param-spec :detail "|松针精度" 1.0 0.2 1.8 0.05) (param-spec :snow "|冬雪飘落" 1.0 0.0 2.5 0.05) (param-spec :speed "|漫步速度" 1.0 0.0 2.5 0.05)
+              demo-spec :christmas-plaza-202m-vr "|202.7米巨型圣诞树 VR" :orig-180 wgsl-christmas-plaza-202m-vr 32768 false 135.0 $ [] (param-spec :lights "|灯火辉度" 1.25 0.3 2.5 0.05) (param-spec :ornaments "|挂饰尺度" 1.0 0.6 1.5 0.05) (param-spec :detail "|松针精度" 1.0 0.2 1.8 0.05) (param-spec :snow "|冬雪飘落" 1.0 0.0 2.5 0.05) (param-spec :speed "|漫步速度" 1.0 0.0 2.5 0.05)
               demo-spec :calabi-yau-quintic "|六维卡拉比-丘流形" :highdim wgsl-calabi-yau-quintic 32768 false 135.0 $ [] (param-spec :degree "|流形阶数" 5.0 3.0 7.0 1.0) (param-spec :rot6d "|六维旋速" 1.0 0.0 2.5 0.05) (param-spec :filigree "|全纯镂空" 0.85 0.0 2.0 0.05) (param-spec :glow "|金脉辉光" 1.2 0.3 2.5 0.05) (param-spec :speed "|演化速度" 0.85 0.0 2.5 0.05)
               demo-spec :polytope-120cell "|四维正一百二十胞体" :highdim wgsl-polytope-120cell 32768 false 135.0 $ [] (param-spec :tube "|棱架粗细" 1.0 0.4 2.2 0.05) (param-spec :membrane "|胞膜虹彩" 0.65 0.0 1.5 0.05) (param-spec :rot4d "|四维等倾旋" 1.0 0.0 2.5 0.05) (param-spec :glow "|晶顶辉光" 1.2 0.3 2.5 0.05) (param-spec :speed "|演化速度" 0.85 0.0 2.5 0.05)
               demo-spec :e8-gosset-lattice "|八维 E8 李群晶格" :highdim wgsl-e8-gosset-lattice 49152 false 135.0 $ [] (param-spec :shell "|晶球半径" 1.0 0.6 1.5 0.05) (param-spec :strut "|根系棱宽" 1.0 0.5 1.8 0.05) (param-spec :rot8d "|八维平面旋" 1.0 0.0 2.5 0.05) (param-spec :glow "|根点辉光" 1.2 0.3 2.5 0.05) (param-spec :speed "|演化速度" 0.85 0.0 2.5 0.05)
@@ -2373,6 +2375,14 @@
           :schema $ quote String
         'wgsl-cathedral-glass-vr $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-cathedral-glass-vr (inline-shader |demo-cathedral-glass-vr)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-christmas-plaza-202m-vr $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-christmas-plaza-202m-vr (inline-shader |demo-christmas-plaza-202m-vr)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-christmas-plaza-vr $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-christmas-plaza-vr (inline-shader |demo-christmas-plaza-vr)
           :examples $ []
           :schema $ quote String
         'wgsl-circuit-trench $ %{} 'CodeEntry (:doc |)

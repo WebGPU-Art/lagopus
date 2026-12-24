@@ -21,6 +21,7 @@ import { SPATIAL_PRESETS } from "./encode-spatial.mjs";
 import {
   PLATFORM_PRESETS,
   buildHevcEncodeArgs,
+  buildSourceAudioPtsArgs,
   resolvePlatformPreset,
 } from "./platform-presets.mjs";
 
@@ -417,7 +418,7 @@ async function main() {
     });
 
     const { targetId } = await cdp.send("Target.createTarget", {
-      url: `http://127.0.0.1:${port}/?tab=${encodeURIComponent(demo)}`,
+      url: "about:blank",
     });
     const { sessionId } = await cdp.send("Target.attachToTarget", {
       targetId,
@@ -426,14 +427,20 @@ async function main() {
 
     await cdp.send("Page.enable", {}, sessionId);
     await cdp.send("Runtime.enable", {}, sessionId);
+    await cdp.send(
+      "Page.navigate",
+      { url: `http://127.0.0.1:${port}/?tab=${encodeURIComponent(demo)}` },
+      sessionId
+    );
 
     console.log(`→ Loading demo "${demo}" (${mode.toUpperCase()}) in headless Metal WebGPU Chrome...`);
 
-    // Wait for Lagopus WebGPU optical pipeline & recorder hooks
+    // Wait for Lagopus WebGPU optical pipeline & recorder hooks (retry transparently if navigation swaps context)
     const waitReadyExpr = `(async () => {
-      const deadline = Date.now() + 20000;
+      const deadline = Date.now() + 25000;
       while (Date.now() < deadline) {
         if (
+          location.href.startsWith("http://127.0.0.1:") &&
           window.__lagopusRecorder &&
           window.__lagopusStepFrame &&
           window.__lagopusSetVrMode &&
@@ -441,7 +448,6 @@ async function main() {
           typeof window.__lagopusSetSsaa === "function" &&
           document.querySelector("canvas")
         ) {
-          // Hide floating Canvas UI during headless render if desired (canvas-ui is on separate overlay canvas)
           await new Promise((r) => setTimeout(r, 1200));
           return { ok: true, adapter: Boolean(navigator.gpu) };
         }
@@ -450,11 +456,23 @@ async function main() {
       throw new Error("Timed out waiting for Lagopus WebGPU hooks to initialize");
     })()`;
 
-    const readyRes = await cdp.send(
-      "Runtime.evaluate",
-      { expression: waitReadyExpr, awaitPromise: true, returnByValue: true },
-      sessionId
-    );
+    let readyRes = null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        readyRes = await cdp.send(
+          "Runtime.evaluate",
+          { expression: waitReadyExpr, awaitPromise: true, returnByValue: true },
+          sessionId
+        );
+        break;
+      } catch (err) {
+        if (String(err.message || "").includes("Execution context was destroyed") && attempt < 3) {
+          await new Promise((r) => setTimeout(r, 400));
+          continue;
+        }
+        throw err;
+      }
+    }
     if (readyRes.exceptionDetails) {
       throw new Error(readyRes.exceptionDetails.text || "Init failed");
     }
@@ -542,10 +560,11 @@ async function main() {
       })`;
     } else {
       const isPortrait = mode === "portrait";
-      target2dW = widthOverride || (platform && platform.width) || (isPortrait ? 2160 : 3840);
-      target2dH = heightOverride || (platform && platform.height) || (isPortrait ? 3840 : 2160);
+      const is8k2d = !isPortrait && (presetName === "8k60" || presetName === "8k");
+      target2dW = widthOverride || (platform && platform.width) || (isPortrait ? 2160 : is8k2d ? 7680 : 3840);
+      target2dH = heightOverride || (platform && platform.height) || (isPortrait ? 3840 : is8k2d ? 4320 : 2160);
       target2dFps = fpsOverride || (platform && platform.fps) || 60;
-      target2dBitrate = bitrateOverride || (platform && platform.bitrateMbps) || (isPortrait ? 42 : 48);
+      target2dBitrate = bitrateOverride || (platform && platform.bitrateMbps) || (isPortrait ? 42 : is8k2d ? 82 : 48);
       console.log(
         `→ Rendering ${isPortrait ? "Vertical 9:16 Portrait" : "2D 16:9"} (${hdrTag}, ${ssaa}x SSAA): ${target2dW}x${target2dH} @ ${target2dFps}fps (${durationSec}s) + BGM (${bgmMood})...`
       );
@@ -591,6 +610,7 @@ async function main() {
     const webmPath = await waitForDownloadedWebm(downloadDir);
 
     const hdrSuffix = hdr ? "-hdr" : "";
+    const effectiveVrBitrate = bitrateOverride || (platform && platform.bitrateMbps) || null;
     if (mode === "vr180") {
       const stemBase = platform ? `${demo}-${platform.id}${hdrSuffix}` : `${demo}-${presetName}${hdrSuffix}`;
       const outStem = path.join(outDir, stemBase);
@@ -604,12 +624,12 @@ async function main() {
         formatMode,
         hdr ? "--hdr" : bitDepth === 8 ? "--8bit" : "--10bit",
       ];
-      if (bitrateOverride) encArgs.push("--bitrate", String(bitrateOverride));
+      if (effectiveVrBitrate) encArgs.push("--bitrate", String(effectiveVrBitrate));
       if (!meta.hasAudio && bgmMood !== "mute") {
         encArgs.push("--bgm", bgmMood);
       }
       const res = spawnSync(process.execPath, encArgs, { stdio: "inherit" });
-      if (res.status !== 0) process.exit(res.status || 1);
+      if (res.status !== 0) throw new Error(`encode-vr180 exited with status ${res.status || 1}`);
     } else if (mode === "vr360") {
       const stemBase = platform ? `${demo}-${platform.id}${hdrSuffix}` : `${demo}-${presetName}${hdrSuffix}`;
       const outStem = path.join(outDir, stemBase);
@@ -623,12 +643,12 @@ async function main() {
         formatMode,
         hdr ? "--hdr" : bitDepth === 8 ? "--8bit" : "--10bit",
       ];
-      if (bitrateOverride) encArgs.push("--bitrate", String(bitrateOverride));
+      if (effectiveVrBitrate) encArgs.push("--bitrate", String(effectiveVrBitrate));
       if (!meta.hasAudio && bgmMood !== "mute") {
         encArgs.push("--bgm", bgmMood);
       }
       const res = spawnSync(process.execPath, encArgs, { stdio: "inherit" });
-      if (res.status !== 0) process.exit(res.status || 1);
+      if (res.status !== 0) throw new Error(`encode-vr360 exited with status ${res.status || 1}`);
     } else if (mode === "spatial") {
       const outStem = path.join(outDir, `${demo}-${presetName}`);
       const encArgs = [
@@ -644,13 +664,14 @@ async function main() {
         encArgs.push("--bgm", bgmMood);
       }
       const res = spawnSync(process.execPath, encArgs, { stdio: "inherit" });
-      if (res.status !== 0) process.exit(res.status || 1);
+      if (res.status !== 0) throw new Error(`encode-spatial exited with status ${res.status || 1}`);
     } else {
+      const is8kTag = target2dW >= 7680 || presetName === "8k60" || presetName === "8k";
       const tag = platform
         ? `${platform.suffix}${hdrSuffix}`
         : mode === "portrait"
           ? `9x16-4k60${hdrSuffix}`
-          : `4k60${hdrSuffix}`;
+          : `${is8kTag ? "8k60" : "4k60"}${hdrSuffix}`;
       const outMp4 = path.join(outDir, `${demo}-${tag}.mp4`);
       const ffArgs = [
         "-y",
@@ -664,6 +685,7 @@ async function main() {
           bitDepth,
           hdr,
         }),
+        ...buildSourceAudioPtsArgs(webmPath),
         "-c:a",
         "aac",
         "-b:a",
@@ -673,7 +695,7 @@ async function main() {
         outMp4,
       ];
       const res = spawnSync("ffmpeg", ffArgs, { stdio: "inherit" });
-      if (res.status !== 0) process.exit(res.status || 1);
+      if (res.status !== 0) throw new Error(`ffmpeg 2D HEVC encode exited with status ${res.status || 1}`);
       console.log(`✓ Saved ${mode === "portrait" ? "9:16 Portrait" : "2D"} ${hdr ? "10-bit HLG HDR" : `${bitDepth}-bit`} HEVC MP4: ${outMp4}`);
     }
 

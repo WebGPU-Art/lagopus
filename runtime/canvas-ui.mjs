@@ -67,6 +67,8 @@ const ASCII_DEMO_NAMES = {
   "bamboo-mist-vr": "BAMBOO MIST",
   "kinetic-orrery-vr": "CELESTIAL ORRERY",
   "jellyfish-bloom-vr": "JELLYFISH BLOOM",
+  "christmas-plaza-vr": "100M XMAS PLAZA",
+  "christmas-plaza-202m-vr": "202.7M XMAS TREE",
   "calabi-yau-quintic": "CALABI YAU 6D",
   "polytope-120cell": "4D 120-CELL",
   "e8-gosset-lattice": "8D E8 LATTICE",

@@ -14,6 +14,7 @@ import {
   resolveMoodForDemo,
   synthesizeAmbientTrack,
 } from "../runtime/audio-synth.mjs";
+import { buildSourceAudioPtsArgs } from "./platform-presets.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const swiftEncoderPath = path.join(__dirname, "encode-vr180-mvhevc.swift");
@@ -139,7 +140,7 @@ Usage: node scripts/encode-spatial.mjs <input_sbs.webm|mp4|mov> [output_stem] [-
         "-movflags", "+faststart"
       );
       if (tempWavPath) mpArgs.push("-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "192k", "-shortest");
-      else mpArgs.push("-c:a", "aac", "-b:a", "192k");
+      else mpArgs.push(...buildSourceAudioPtsArgs(input), "-c:a", "aac", "-b:a", "192k");
       mpArgs.push(moonOutput);
       const mpRes = spawnSync("ffmpeg", mpArgs, { stdio: "inherit" });
       if (mpRes.status !== 0) process.exit(mpRes.status || 1);
@@ -162,7 +163,7 @@ Usage: node scripts/encode-spatial.mjs <input_sbs.webm|mp4|mov> [output_stem] [-
           "-pix_fmt", "yuv420p"
         );
         if (tempWavPath) ffArgs.push("-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "192k", "-shortest");
-        else ffArgs.push("-c:a", "aac", "-b:a", "192k");
+        else ffArgs.push(...buildSourceAudioPtsArgs(input), "-c:a", "aac", "-b:a", "192k");
         ffArgs.push(swiftInput);
         const ffRes = spawnSync("ffmpeg", ffArgs, { stdio: "inherit" });
         if (ffRes.status !== 0) process.exit(ffRes.status || 1);

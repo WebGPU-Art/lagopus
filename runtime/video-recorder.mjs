@@ -5,7 +5,11 @@
 //   3. Standalone 48kHz 16-bit stereo RIFF .wav ambient soundtrack export
 
 import { paint_lagopus_tree_$x_ as paintLagopusTree } from "../js-out/lagopus.core.gpu.mjs";
-import { MiniWebmMuxer } from "./webm-muxer.mjs";
+import {
+  buildAv1CodecPrivate,
+  extractAv1SequenceHeaderObu,
+  MiniWebmMuxer,
+} from "./webm-muxer.mjs";
 import {
   synthesizeAmbientTrack,
   encodeWavBytes,
@@ -418,10 +422,15 @@ export async function renderOfflineWebCodecsVideo({
   const height = (useResize ? targetHeight : canvas.height) & ~1;
   const totalFrames = Math.max(1, Math.round(durationSec * fps));
   const dt = 1.0 / fps;
-  const effectiveBitrateMbps = hdr ? Math.max(bitrateMbps, 80) : bitrateMbps;
+  const is8KPlus = width * height >= 7680 * 3840;
+  const minCaptureMbps = is8KPlus ? 240 : hdr ? 95 : 44;
+  const effectiveBitrateMbps = Math.max(bitrateMbps, minCaptureMbps);
 
-  // Pick highest supported VP9 level; require 10-bit Profile 2 when HDR is requested so 10-bit precision is guaranteed
-  const vp9Candidates = hdr
+  // Pick highest supported codec:
+  // - For height > 4352 (e.g., 5888x5888 or 5952x5952 8K-class Stereo VR360 Over-Under), VP9 Level 6.2 caps height at 4352,
+  //   so we automatically include AV1 Level 6.3 (av01.0.19M.08 / V_AV1) which supports up to 35,651,584 luma samples @ 60fps.
+  const needsTall8K = height > 4352 || width > 8192;
+  const codecCandidates = hdr
     ? [
         "vp09.02.62.10",
         "vp09.02.61.10",
@@ -431,17 +440,25 @@ export async function renderOfflineWebCodecsVideo({
         "vp09.02.50.10",
         "vp09.02.41.10",
       ]
-    : [
-        "vp09.00.62.08",
-        "vp09.00.61.08",
-        "vp09.00.60.08",
-        "vp09.00.52.08",
-        "vp09.00.51.08",
-        "vp09.00.50.08",
-        "vp09.00.41.08",
-        "vp09.00.31.08",
-        "vp09.00.10.08",
-      ];
+    : needsTall8K
+      ? [
+          "av01.0.19M.08",
+          "av01.0.18M.08",
+          "av01.0.17M.08",
+          "vp09.00.62.08",
+        ]
+      : [
+          "vp09.00.62.08",
+          "vp09.00.61.08",
+          "vp09.00.60.08",
+          "vp09.00.52.08",
+          "vp09.00.51.08",
+          "vp09.00.50.08",
+          "vp09.00.41.08",
+          "vp09.00.31.08",
+          "vp09.00.10.08",
+          "av01.0.19M.08",
+        ];
   let chosenCodec = null;
   const baseCfg = {
     width,
@@ -449,7 +466,7 @@ export async function renderOfflineWebCodecsVideo({
     bitrate: Math.round(effectiveBitrateMbps * 1_000_000),
     framerate: fps,
   };
-  for (const codec of vp9Candidates) {
+  for (const codec of codecCandidates) {
     try {
       const support = await VideoEncoder.isConfigSupported({ ...baseCfg, codec });
       if (support && support.supported) {
@@ -462,14 +479,18 @@ export async function renderOfflineWebCodecsVideo({
     if (hdr) {
       throw new Error("10-bit VP9 Profile 2 (vp09.02.*.10) is not supported by this browser for HDR capture");
     }
+    if (needsTall8K) {
+      throw new Error(`No WebCodecs encoder (AV1 Level 6.3) supports ${width}x${height} @ ${fps}fps`);
+    }
     chosenCodec = "vp09.00.51.08";
   }
 
+  const webmCodecId = chosenCodec.startsWith("av01.") ? "V_AV1" : "V_VP9";
   const muxer = new MiniWebmMuxer({
     width,
     height,
     fps,
-    codecId: "V_VP9",
+    codecId: webmCodecId,
     hdr: Boolean(hdr),
     audioSampleRate: 48000,
     audioChannels: 2,
@@ -487,10 +508,28 @@ export async function renderOfflineWebCodecsVideo({
   }
 
   let encodeError = null;
+  let capturedAv1Config = false;
   const encoder = new VideoEncoder({
-    output: (chunk) => {
+    output: (chunk, meta) => {
       const buf = new Uint8Array(chunk.byteLength);
       chunk.copyTo(buf);
+      if (webmCodecId === "V_AV1" && !capturedAv1Config) {
+        const desc = meta && meta.decoderConfig && meta.decoderConfig.description;
+        if (desc && desc.byteLength >= 4) {
+          muxer.setVideoCodecPrivate(
+            desc instanceof Uint8Array
+              ? desc
+              : new Uint8Array(desc.buffer || desc, desc.byteOffset || 0, desc.byteLength)
+          );
+          capturedAv1Config = true;
+        } else if (chunk.type === "key") {
+          const seqObu = extractAv1SequenceHeaderObu(buf);
+          if (seqObu) {
+            muxer.setVideoCodecPrivate(buildAv1CodecPrivate({ hdr: Boolean(hdr), seqHeaderObu: seqObu }));
+            capturedAv1Config = true;
+          }
+        }
+      }
       muxer.addVideoChunk(buf, chunk.timestamp, chunk.type === "key");
     },
     error: (err) => {
@@ -532,6 +571,8 @@ export async function renderOfflineWebCodecsVideo({
         paintLagopusTree();
       }
 
+      // Snapshot `new VideoFrame(canvas)` synchronously in the same JS turn while WebGPU's
+      // `context.getCurrentTexture()` IOSurface is still bound (before yielding to Blink's compositor!).
       let frame = null;
       if (
         hdr &&
@@ -546,15 +587,50 @@ export async function renderOfflineWebCodecsVideo({
           duration: exactDurationUs,
         });
       }
-      encoder.encode(frame, { keyFrame: i % fps === 0 });
+      encoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
       frame.close();
 
+      // Now wait for GPU execution + VideoEncoder dequeue + next animation-frame swapchain rotation
+      // BEFORE Frame i+1 renders, without calling encoder.flush() mid-stream!
       if (typeof window !== "undefined" && typeof window.__lagopusWaitGpuIdle === "function") {
         await window.__lagopusWaitGpuIdle();
       }
-      if (encoder.encodeQueueSize > 3) {
-        await encoder.flush();
+      while (encoder.encodeQueueSize > 1 && !encodeError && encoder.state === "configured") {
+        await new Promise((resolve) => {
+          let settled = false;
+          const done = () => {
+            if (!settled) {
+              settled = true;
+              resolve();
+            }
+          };
+          encoder.addEventListener("dequeue", done, { once: true });
+          setTimeout(done, 8);
+        });
       }
+      // Wait for next animation-frame swapchain rotation with a bounded fallback so hidden tabs never stall export
+      await new Promise((resolve) => {
+        if (typeof document !== "undefined" && document.hidden) {
+          setTimeout(resolve, 0);
+          return;
+        }
+        let settled = false;
+        let rafId = 0;
+        const timerId = setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            if (rafId && typeof cancelAnimationFrame === "function") cancelAnimationFrame(rafId);
+            resolve();
+          }
+        }, 24);
+        rafId = requestAnimationFrame(() => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timerId);
+            resolve();
+          }
+        });
+      });
       if (onProgress) onProgress(i + 1, totalFrames);
     }
 

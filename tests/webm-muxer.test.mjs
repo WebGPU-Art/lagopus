@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MiniWebmMuxer, buildOpusHead } from "../runtime/webm-muxer.mjs";
+import {
+  MiniWebmMuxer,
+  buildAv1CodecPrivate,
+  buildOpusHead,
+  extractAv1SequenceHeaderObu,
+} from "../runtime/webm-muxer.mjs";
 
 test("MiniWebmMuxer generates valid EBML WebM header and VP9 clusters", () => {
   const muxer = new MiniWebmMuxer({ width: 1280, height: 720, fps: 60, codecId: "V_VP9" });
@@ -51,4 +56,23 @@ test("MiniWebmMuxer embeds Matroska Colour element (0x55B0: BT.2020 + HLG) when 
   assert.ok(bytes.includes(Buffer.from([0x55, 0xba, 0x81, 0x12])), "declares HLG transfer 18");
   // Primaries 0x55BB = 9 (0x09, ITU-R BT.2020)
   assert.ok(bytes.includes(Buffer.from([0x55, 0xbb, 0x81, 0x09])), "declares BT.2020 primaries 9");
+  // VP9 path omits video CodecPrivate (0x63A2) when video-only
+  assert.ok(!bytes.includes(Buffer.from([0x63, 0xa2])), "VP9 track omits CodecPrivate");
+});
+
+test("MiniWebmMuxer serializes required AV1CodecConfigurationRecord CodecPrivate for V_AV1", () => {
+  // OBU header 0x0A (obu_type=1 Sequence Header, obu_has_size_field=1), LEB128 size=3, payload [0xAA, 0xBB, 0xCC]
+  const keyframeWithSeqObu = new Uint8Array([0x0a, 0x03, 0xaa, 0xbb, 0xcc, 0x32, 0x01, 0x00]);
+  const extracted = extractAv1SequenceHeaderObu(keyframeWithSeqObu);
+  assert.deepEqual(Array.from(extracted), [0x0a, 0x03, 0xaa, 0xbb, 0xcc]);
+
+  const muxer = new MiniWebmMuxer({ width: 5888, height: 5888, fps: 60, codecId: "V_AV1" });
+  muxer.addVideoChunk(keyframeWithSeqObu, 0, true);
+  const bytes = Buffer.from(muxer.finalize());
+  const expectedPriv = Buffer.from(buildAv1CodecPrivate({ hdr: false, seqHeaderObu: extracted }));
+  assert.ok(bytes.includes(Buffer.from("V_AV1")), "contains V_AV1 CodecID");
+  assert.ok(
+    bytes.includes(Buffer.concat([Buffer.from([0x63, 0xa2, 0x80 | expectedPriv.length]), expectedPriv])),
+    "serializes AV1 CodecPrivate element (0x63A2) with sequence header OBU"
+  );
 });
