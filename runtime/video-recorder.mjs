@@ -587,7 +587,7 @@ export async function renderOfflineWebCodecsVideo({
           duration: exactDurationUs,
         });
       }
-      encoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
+      encoder.encode(frame, { keyFrame: i % (fps * 5) === 0 });
       frame.close();
 
       // Now wait for GPU execution + VideoEncoder dequeue + next animation-frame swapchain rotation
@@ -653,8 +653,9 @@ export async function renderOfflineWebCodecsVideo({
     }
   }
 
-  const webmBytes = muxer.finalize();
-  const blob = new Blob([webmBytes], { type: "video/webm" });
+  const blobParts = muxer.finalizeParts();
+  muxer.chunks = [];
+  const blob = new Blob(blobParts, { type: "video/webm" });
   const filename = `${prefix}-${formatTimestamp()}.webm`;
   triggerDownload(blob, filename);
   return {

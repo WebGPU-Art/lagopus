@@ -172,8 +172,8 @@ export class MiniWebmMuxer {
       track: 1,
       seq: this.seqCounter++,
       data: dataUint8 instanceof Uint8Array ? dataUint8 : new Uint8Array(dataUint8),
-      // Use 0.1ms (100us) timebase ticks to eliminate 1ms rounding jitter at 30/60fps!
-      timestampTicks: Math.round(timestampUs / 100),
+      // Use 0.01ms (10us) timebase ticks to keep 60fps/90fps timestamp error < 5us (eliminates CFR drop/dup!)
+      timestampTicks: Math.round(timestampUs / 10),
       isKey: Boolean(isKey),
     });
   }
@@ -184,12 +184,13 @@ export class MiniWebmMuxer {
       track: 2,
       seq: this.seqCounter++,
       data: dataUint8 instanceof Uint8Array ? dataUint8 : new Uint8Array(dataUint8),
-      timestampTicks: Math.round(timestampUs / 100),
+      timestampTicks: Math.round(timestampUs / 10),
       isKey: true, // Opus packets are independently keyframes in WebM SimpleBlock
     });
   }
 
-  finalize() {
+  // Zero-copy Blob-part finalizer: avoids allocating multi-GB contiguous Uint8Arrays on long 8K renders!
+  finalizeParts() {
     const ebmlHeader = ebmlEl([0x1a, 0x45, 0xdf, 0xa3], concatBytes([
       ebmlEl([0x42, 0x86], encodeUint(1)), // EBMLVersion
       ebmlEl([0x42, 0xf7], encodeUint(1)), // EBMLReadVersion
@@ -209,13 +210,13 @@ export class MiniWebmMuxer {
     for (const ch of ordered) {
       const endTick =
         ch.track === 1
-          ? ch.timestampTicks + Math.round(10_000 / this.fps)
-          : ch.timestampTicks + 200; // ~20ms Opus frame
+          ? ch.timestampTicks + Math.round(100_000 / this.fps)
+          : ch.timestampTicks + 2_000; // ~20ms Opus frame in 10us ticks
       if (endTick > lastTicks) lastTicks = endTick;
     }
 
     const segmentInfo = ebmlEl([0x15, 0x49, 0xa9, 0x66], concatBytes([
-      ebmlEl([0x2a, 0xd7, 0xb1], encodeUint(100_000)), // TimestampScale = 100,000ns (0.1ms)
+      ebmlEl([0x2a, 0xd7, 0xb1], encodeUint(10_000)), // TimestampScale = 10,000ns (10us = 0.01ms)
       ebmlEl([0x44, 0x89], encodeFloat64(lastTicks)),  // Duration in TimestampScale units
       ebmlEl([0x4d, 0x80], encodeAscii("lagopus-webcodecs")),
       ebmlEl([0x57, 0x41], encodeAscii("lagopus-webcodecs")),
@@ -293,41 +294,57 @@ export class MiniWebmMuxer {
 
     const tracks = ebmlEl([0x16, 0x54, 0xae, 0x6b], concatBytes(trackEntries));
 
-    // Group interleaved chunks into Clusters starting on VIDEO keyframes (or every <= 3.0s so int16 deltaTicks never overflows)
-    const clusters = [];
+    // Group interleaved chunks into Clusters without re-copying video frame payloads!
+    const clusterParts = [];
+    let clustersTotalBytes = 0;
     let clusterStartTicks = 0;
-    let clusterBlocks = [];
+    let clusterBlockParts = [];
+    let clusterBodyBytes = 0;
 
     const flushCluster = () => {
-      if (clusterBlocks.length === 0) return;
-      const body = concatBytes([
-        ebmlEl([0xe7], encodeUint(clusterStartTicks)), // Cluster Timestamp
-        ...clusterBlocks,
-      ]);
-      clusters.push(ebmlEl([0x1f, 0x43, 0xb6, 0x75], body));
-      clusterBlocks = [];
+      if (clusterBlockParts.length === 0) return;
+      const tsEl = ebmlEl([0xe7], encodeUint(clusterStartTicks));
+      const bodyLen = tsEl.byteLength + clusterBodyBytes;
+      const clusterHdr = concatBytes([new Uint8Array([0x1f, 0x43, 0xb6, 0x75]), encodeVint(bodyLen)]);
+      clusterParts.push(clusterHdr, tsEl, ...clusterBlockParts);
+      clustersTotalBytes += clusterHdr.byteLength + bodyLen;
+      clusterBlockParts = [];
+      clusterBodyBytes = 0;
     };
 
     for (const ch of ordered) {
       const relTicks = ch.timestampTicks - clusterStartTicks;
       const isVideoKey = ch.track === 1 && ch.isKey;
-      if (clusterBlocks.length > 0 && (isVideoKey || relTicks > 30_000)) {
+      // Flush cluster on video keyframe or every <= 0.25s (25,000 * 10us ticks < 32,767 int16 max)
+      if (clusterBlockParts.length > 0 && (isVideoKey || relTicks > 25_000)) {
         flushCluster();
       }
-      if (clusterBlocks.length === 0) {
+      if (clusterBlockParts.length === 0) {
         clusterStartTicks = ch.timestampTicks;
       }
       const deltaTicks = Math.max(-32768, Math.min(32767, ch.timestampTicks - clusterStartTicks));
-      const blockHeader = new Uint8Array(4);
-      blockHeader[0] = 0x80 | (ch.track & 0x7f); // Track 1 (0x81) or Track 2 (0x82) VINT
-      blockHeader[1] = (deltaTicks >> 8) & 0xff;
-      blockHeader[2] = deltaTicks & 0xff;
-      blockHeader[3] = ch.isKey ? 0x80 : 0x00; // Keyframe flag
-      clusterBlocks.push(ebmlEl([0xa3], concatBytes([blockHeader, ch.data])));
+      const blockPayloadLen = 4 + ch.data.byteLength;
+      const blockPrefix = concatBytes([
+        new Uint8Array([0xa3]),
+        encodeVint(blockPayloadLen),
+        new Uint8Array([
+          0x80 | (ch.track & 0x7f),
+          (deltaTicks >> 8) & 0xff,
+          deltaTicks & 0xff,
+          ch.isKey ? 0x80 : 0x00,
+        ]),
+      ]);
+      clusterBlockParts.push(blockPrefix, ch.data);
+      clusterBodyBytes += blockPrefix.byteLength + ch.data.byteLength;
     }
     flushCluster();
 
-    const segment = ebmlEl([0x18, 0x53, 0x80, 0x67], concatBytes([segmentInfo, tracks, ...clusters]));
-    return concatBytes([ebmlHeader, segment]);
+    const segmentBodyLen = segmentInfo.byteLength + tracks.byteLength + clustersTotalBytes;
+    const segmentHdr = concatBytes([new Uint8Array([0x18, 0x53, 0x80, 0x67]), encodeVint(segmentBodyLen)]);
+    return [ebmlHeader, segmentHdr, segmentInfo, tracks, ...clusterParts];
+  }
+
+  finalize() {
+    return concatBytes(this.finalizeParts());
   }
 }

@@ -153,8 +153,9 @@ export function extractMandelbulbMesh({
 
         // Rich jewel-toned orbit-trap iridescence (indigo crevices -> sapphire -> turquoise -> gold ridges -> rose tips)
         const rLen = Math.hypot(wx, wy, wz);
-        const trap = Math.max(0, Math.min(1, f0.trapMin * 0.95));
-        const gradT = Math.max(0.02, Math.min(0.98, 0.12 + (1.0 - trap) * 0.56 + (rLen - 0.78) * 0.48));
+        const trap = Math.max(0, Math.min(1, Math.pow(f0.trapMin, 0.42)));
+        const radial = Math.max(0, Math.min(1, (rLen - 0.72) / 0.46));
+        const gradT = Math.max(0.02, Math.min(0.98, 0.04 + radial * 0.64 + (1.0 - trap) * 0.30));
         const hue = (0.64 - trap * 0.52 + (rLen - 0.75) * 0.28) % 1.0;
         const light = 0.28 + Math.min(0.42, rLen * 0.34) + (1 - Math.min(1, f0.trapPlane * 2.5)) * 0.12;
         const rgb = hslToRgb(hue, 0.82, Math.max(0.22, Math.min(0.76, light)));
@@ -510,6 +511,126 @@ export function extractGyroidReefMesh({
       const wave = 0.5 + 0.5 * Math.sin(wx * 5.4 + wy * 3.2 - wz * 4.1);
       const gradT = Math.max(0.02, Math.min(0.98, r * 0.72 + wave * 0.28));
       const rgb = hslToRgb((0.48 - gradT * 0.42 + 1.0) % 1.0, 0.86, 0.54);
+      return { rgb, gradT };
+    },
+  });
+}
+
+// 3D Pseudo-Kleinian / Apollonian Box-Sphere Inversion Fractal Cathedral Dome SDF
+export function kleinianCathedralField(x, y, z, maxIter = 7) {
+  let px = x * 1.15;
+  let py = y * 1.15;
+  let pz = z * 1.15;
+  let scale = 1.15;
+  let trapMin = 1e6;
+
+  for (let i = 0; i < maxIter; i++) {
+    // Box-fold [-1, 1]^3
+    px = 2.0 * Math.max(-1.0, Math.min(1.0, px)) - px;
+    py = 2.0 * Math.max(-1.0, Math.min(1.0, py)) - py;
+    pz = 2.0 * Math.max(-1.0, Math.min(1.0, pz)) - pz;
+    const r2 = px * px + py * py + pz * pz;
+    if (r2 < trapMin) trapMin = r2;
+    const k = Math.max(1.34 / Math.max(r2, 0.16), 1.0);
+    px *= k;
+    py *= k;
+    pz *= k;
+    scale *= k;
+  }
+
+  // Kleinian rib-vault colonnade distance estimator
+  const kleinianDe = (Math.hypot(px, pz) - 0.56) / scale - 0.011;
+
+  // Carve into a spherical cathedral sanctuary with 4 grand arched viewing portals & central nave chamber
+  const r = Math.hypot(x, y, z);
+  const outerDome = r - 0.96;
+  const innerSanctum = 0.26 - r;
+  const portalCross = Math.min(Math.hypot(x, y * 0.82), Math.hypot(z, y * 0.82));
+  const grandPortals = 0.22 - portalCross;
+
+  const smax = (a, b, k = 0.03) => {
+    const h = Math.max(k - Math.abs(a - b), 0.0) / k;
+    return Math.max(a, b) + h * h * k * 0.25;
+  };
+  const de = smax(smax(smax(kleinianDe, outerDome, 0.032), innerSanctum, 0.025), grandPortals, 0.025);
+  return { de, trap: Math.sqrt(trapMin), r };
+}
+
+export function extractKleinianCathedralMesh({
+  gridN = 240,
+  bound = 1.04,
+  scale = 0.36,
+  yOffset = 0.0,
+} = {}) {
+  return extractSdfSurfaceMesh({
+    name: "KleinianCathedralSurface",
+    gridN,
+    bound,
+    scale,
+    yOffset,
+    evalSdf: (x, y, z) => {
+      const r = Math.hypot(x, y, z);
+      if (r > 1.03) return r - 0.96;
+      return kleinianCathedralField(x, y, z).de;
+    },
+    colorAndGradFn: (wx, wy, wz) => {
+      const f = kleinianCathedralField(wx, wy, wz);
+      const rNorm = Math.min(1, f.r / 0.98);
+      const trapNorm = Math.max(0, Math.min(1, Math.pow(f.trap, 0.45)));
+      const gradT = Math.max(0.02, Math.min(0.98, 0.08 + trapNorm * 0.54 + rNorm * 0.36));
+      const rgb = hslToRgb((0.66 - gradT * 0.55 + 1.0) % 1.0, 0.86, 0.54);
+      return { rgb, gradT };
+    },
+  });
+}
+
+// High-frequency Dual-Channel Schoen Gyroid + Secondary Harmonic Minimal-Surface Hyper-Labyrinth
+export function dualGyroidLabyrinthField(x, y, z, freq = 8.4) {
+  const smax = (a, b, k = 0.032) => {
+    const h = Math.max(k - Math.abs(a - b), 0.0) / k;
+    return Math.max(a, b) + h * h * k * 0.25;
+  };
+  const k = freq;
+  const g =
+    Math.sin(k * x) * Math.cos(k * y) +
+    Math.sin(k * y) * Math.cos(k * z) +
+    Math.sin(k * z) * Math.cos(k * x);
+  // Dual interpenetrating thin Gyroid shells at g = +0.55 and g = -0.55 -> ultra-dense double labyrinth!
+  const dualShells = (Math.abs(Math.abs(g) - 0.52) - 0.16) / k;
+  const r = Math.hypot(x, y, z);
+  const outerSphere = r - 0.96;
+  const innerChamber = 0.26 - r;
+  // Carve 3 orthogonal viewing windows so the deep interior double-labyrinth is visible
+  const windowCross = Math.min(Math.hypot(x, y), Math.min(Math.hypot(y, z), Math.hypot(z, x)));
+  const viewingWindows = 0.18 - windowCross;
+  const de = smax(smax(smax(dualShells, outerSphere, 0.032), innerChamber, 0.028), viewingWindows, 0.024);
+  return { de, g, r };
+}
+
+export function extractDualGyroidLabyrinthMesh({
+  gridN = 208,
+  bound = 1.02,
+  scale = 0.36,
+  yOffset = 0.0,
+} = {}) {
+  return extractSdfSurfaceMesh({
+    name: "DualGyroidLabyrinthSurface",
+    gridN,
+    bound,
+    scale,
+    yOffset,
+    evalSdf: (x, y, z) => {
+      const r = Math.hypot(x, y, z);
+      if (r > 1.01) return r - 0.96;
+      return dualGyroidLabyrinthField(x, y, z).de;
+    },
+    colorAndGradFn: (wx, wy, wz) => {
+      const f = dualGyroidLabyrinthField(wx, wy, wz);
+      // Differentiate the +0.52 and -0.52 complementary minimal-surface networks across the jewel palette!
+      const channelShift = f.g >= 0 ? 0.0 : 0.42;
+      const rNorm = Math.min(1, f.r / 0.96);
+      const gradT = Math.max(0.02, Math.min(0.98, 0.06 + channelShift + rNorm * 0.50));
+      const rgb = hslToRgb((0.58 - gradT * 0.48 + 1.0) % 1.0, 0.88, 0.54);
       return { rgb, gradT };
     },
   });

@@ -23,6 +23,7 @@
     "compile": "calcit",
     "watch": "calcit -w",
     "dev": "yarn compile && vite",
-    "build": "yarn compile && vite build"
+    "build": "yarn compile && vite build",
+    "test": "node --test"
   }
 }

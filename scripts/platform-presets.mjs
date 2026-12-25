@@ -183,6 +183,7 @@ export function buildHevcEncodeArgs({
   bitrateMbps = 50,
   bitDepth = 10,
   hdr = false,
+  exactFramePts = false,
   extraVfPrefix = [],
 } = {}) {
   const use10Bit = Boolean(hdr) || Number(bitDepth) >= 10;
@@ -192,8 +193,11 @@ export function buildHevcEncodeArgs({
   // and strict VBV peak cap for uniform packet sizes and zero hitching on macOS QuickTime / IINA / Vision Pro Moon Player!
   const maxRateMbps = Math.max(bitrateMbps + 8, Math.round(bitrateMbps * 1.22));
   const bufSizeMbps = Math.max(bitrateMbps + 16, Math.round(bitrateMbps * 1.65));
-  const gopFrames = Math.max(60, Math.round(fps * 5));
-  const vf = [...extraVfPrefix];
+  const fpsInt = Math.max(1, Math.round(fps));
+  const gopFrames = Math.max(60, fpsInt * 5);
+  const vf = exactFramePts
+    ? [`settb=1/${fpsInt}`, "setpts=N", ...extraVfPrefix]
+    : [...extraVfPrefix];
 
   if (hdr) {
     vf.push(

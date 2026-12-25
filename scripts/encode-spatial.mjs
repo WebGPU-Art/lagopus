@@ -14,7 +14,7 @@ import {
   resolveMoodForDemo,
   synthesizeAmbientTrack,
 } from "../runtime/audio-synth.mjs";
-import { buildSourceAudioPtsArgs } from "./platform-presets.mjs";
+import { buildHevcEncodeArgs, buildSourceAudioPtsArgs } from "./platform-presets.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const swiftEncoderPath = path.join(__dirname, "encode-vr180-mvhevc.swift");
@@ -130,13 +130,15 @@ Usage: node scripts/encode-spatial.mjs <input_sbs.webm|mp4|mov> [output_stem] [-
       const mpArgs = ["-y", "-i", input];
       if (tempWavPath) mpArgs.push("-stream_loop", "-1", "-i", tempWavPath);
       mpArgs.push(
-        "-vf", `scale=${preset.eyeW * 2}:${preset.eyeH}:flags=lanczos`,
-        "-fps_mode", "cfr",
-        "-r", String(preset.fps),
-        "-c:v", "hevc_videotoolbox",
-        "-b:v", `${bitrateMbps}M`,
-        "-tag:v", "hvc1",
-        "-pix_fmt", "yuv420p",
+        ...buildHevcEncodeArgs({
+          targetW: preset.eyeW * 2,
+          targetH: preset.eyeH,
+          fps: preset.fps,
+          bitrateMbps,
+          bitDepth: 10,
+          hdr: false,
+          exactFramePts: parsed.ext.toLowerCase() === ".webm",
+        }),
         "-movflags", "+faststart"
       );
       if (tempWavPath) mpArgs.push("-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "192k", "-shortest");
@@ -152,13 +154,18 @@ Usage: node scripts/encode-spatial.mjs <input_sbs.webm|mp4|mov> [output_stem] [-
       const ext = parsed.ext.toLowerCase();
       if ((ext !== ".mov" && ext !== ".mp4") || Boolean(tempWavPath)) {
         swiftInput = path.join(tempDir, "intermediate-spatial.mov");
+        const fpsInt = Math.max(1, Math.round(preset.fps));
         const ffArgs = ["-y", "-i", input];
         if (tempWavPath) ffArgs.push("-stream_loop", "-1", "-i", tempWavPath);
+        // Preserve 1:1 exact frame count (zero CFR drop/dup!) and ultra-high All-Intra / short-GOP mezzanine quality
         ffArgs.push(
+          "-vf", `settb=1/${fpsInt},setpts=N`,
           "-fps_mode", "cfr",
-          "-r", String(preset.fps),
+          "-r", String(fpsInt),
           "-c:v", "hevc_videotoolbox",
-          "-b:v", `${Math.round(bitrateMbps * 1.35)}M`,
+          "-bf", "0",
+          "-g", "15",
+          "-b:v", `${Math.max(220, Math.round(bitrateMbps * 3.2))}M`,
           "-tag:v", "hvc1",
           "-pix_fmt", "yuv420p"
         );

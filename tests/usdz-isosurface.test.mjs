@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  dualGyroidLabyrinthField,
+  extractDualGyroidLabyrinthMesh,
   extractGyroidReefMesh,
+  extractKleinianCathedralMesh,
   extractMandelbulbMesh,
   extractQuaternionJuliaMesh,
   gyroidReefField,
+  kleinianCathedralField,
   mandelbulbField,
   quaternionJuliaField,
 } from "../scripts/usdz-isosurface.mjs";
@@ -20,6 +24,12 @@ test("mandelbulbField & quaternionJuliaField return finite positive exterior DE 
 
   const g = gyroidReefField(0.4, 0.2, 0.1);
   assert.ok(Number.isFinite(g.de));
+
+  const k = kleinianCathedralField(0.3, 0.2, 0.4);
+  assert.ok(Number.isFinite(k.de) && Number.isFinite(k.trap));
+
+  const dg = dualGyroidLabyrinthField(0.25, 0.35, -0.2);
+  assert.ok(Number.isFinite(dg.de));
 });
 
 test("Surface Nets extractors produce valid quad meshes with unit analytical normals and clamped UVs", () => {
@@ -27,6 +37,8 @@ test("Surface Nets extractors produce valid quad meshes with unit analytical nor
     extractMandelbulbMesh({ gridN: 22 }),
     extractQuaternionJuliaMesh({ gridN: 22 }),
     extractGyroidReefMesh({ gridN: 38 }),
+    extractKleinianCathedralMesh({ gridN: 42 }),
+    extractDualGyroidLabyrinthMesh({ gridN: 84 }),
   ];
 
   for (const m of meshes) {

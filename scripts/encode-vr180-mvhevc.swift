@@ -33,6 +33,13 @@ let vrMode = (args.count >= 7 ? args[6].lowercased() : "vr180")
 let isVr360 = (vrMode == "vr360")
 let isSpatial = (vrMode == "spatial")
 
+// Serialize Apple VideoToolbox hardware Multiview HEVC (MV-HEVC) sessions across parallel CLI jobs
+// so 3+ simultaneous 4K/eye MV-HEVC encodes never contend/deadlock on hardware encoder pipes!
+let mvhevcLockFd = open("/tmp/lagopus-mvhevc-vt.lock", O_CREAT | O_RDWR, 0o666)
+if mvhevcLockFd >= 0 {
+  flock(mvhevcLockFd, LOCK_EX)
+}
+
 if FileManager.default.fileExists(atPath: outputURL.path) {
   try? FileManager.default.removeItem(at: outputURL)
 }
@@ -96,10 +103,13 @@ Task {
     let writer = try AVAssetWriter(outputURL: outputURL, fileType: .mov)
 
     // Configure Apple Vision Pro native MV-HEVC + APMP Half-Equirectangular VR180 properties
+    // Use a 5.0-second GOP (300 frames @ 60fps) + exact rational CMTime to eliminate 1s-2s IDR decode spikes!
+    let fpsInt = max(1, Int(fps.rounded()))
     var compressionProps: [String: Any] = [
       AVVideoAverageBitRateKey: Int(bitrateMbps * 1_000_000.0),
       AVVideoExpectedSourceFrameRateKey: fps,
-      AVVideoMaxKeyFrameIntervalKey: Int(fps.rounded()),
+      AVVideoMaxKeyFrameIntervalKey: fpsInt * 5,
+      AVVideoMaxKeyFrameIntervalDurationKey: 5.0,
       AVVideoProfileLevelKey: kVTProfileLevel_HEVC_Main_AutoLevel as String,
       kVTCompressionPropertyKey_MVHEVCVideoLayerIDs as String: [0, 1],
       kVTCompressionPropertyKey_MVHEVCViewIDs as String: [0, 1],
@@ -243,21 +253,22 @@ Task {
       }
     }
 
+    let frameStepPts = CMTime(value: 1, timescale: Int32(fpsInt))
     while let sampleBuf = videoReaderOutput.copyNextSampleBuffer() {
       guard let srcPix = CMSampleBufferGetImageBuffer(sampleBuf) else { continue }
-      let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuf)
-      let dur = CMSampleBufferGetDuration(sampleBuf)
-      let endPts = dur.isValid && dur.seconds > 0 ? CMTimeAdd(pts, dur) : CMTimeAdd(pts, CMTime(value: 1, timescale: Int32(max(1, fps.rounded()))))
+      // Normalize output frame PTS to exact rational N / fpsInt to eliminate any source/WebM timestamp jitter!
+      let exactPts = CMTime(value: Int64(frameCount), timescale: Int32(fpsInt))
+      let endPts = CMTimeAdd(exactPts, frameStepPts)
       if endPts > lastVideoEndPts { lastVideoEndPts = endPts }
 
       // Interleave audio up to current video PTS before waiting for videoWriterInput
-      try await pumpAudio(upTo: pts)
+      try await pumpAudio(upTo: exactPts)
 
       while !videoWriterInput.isReadyForMoreMediaData {
         if writer.status != .writing {
           fail("AVAssetWriter failed while waiting for video input: \(writer.error?.localizedDescription ?? "status=\(writer.status.rawValue)")")
         }
-        try await pumpAudio(upTo: CMTimeAdd(pts, CMTime(seconds: 0.5, preferredTimescale: 600)))
+        try await pumpAudio(upTo: CMTimeAdd(exactPts, CMTime(seconds: 0.5, preferredTimescale: 600)))
         try await Task.sleep(nanoseconds: 2_000_000)
       }
 
@@ -295,7 +306,7 @@ Task {
         tags: [.stereoView(.rightEye), .videoLayerID(1)],
         pixelBuffer: rightBuf
       )
-      if !adaptor.appendTaggedBuffers([leftTagged, rightTagged], withPresentationTime: pts) {
+      if !adaptor.appendTaggedBuffers([leftTagged, rightTagged], withPresentationTime: exactPts) {
         fail("Failed to append MV-HEVC frame #\(frameCount): \(writer.error?.localizedDescription ?? "unknown")")
       }
       frameCount += 1
@@ -325,4 +336,8 @@ Task {
 }
 
 sema.wait()
+if mvhevcLockFd >= 0 {
+  flock(mvhevcLockFd, LOCK_UN)
+  close(mvhevcLockFd)
+}
 exit(exitCode)

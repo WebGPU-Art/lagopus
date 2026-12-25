@@ -72,7 +72,7 @@ Options:
   --fps <N>             Override capture & output FPS
   --eye <N>             Override WebGPU capture eyeSize (VR180) or eyeWidth (VR360)
   --ipd <N>             Stereo IPD in world units [default: 18.0]
-  --bgm <mood>          auto | ethereal | cosmic | crystal | deep-sea | quantum | cathedral | mute [default: auto]
+  --bgm <mood>          auto | ethereal | cosmic | crystal | deep-sea | quantum | cathedral | zen-garden | music-box | cyber-pulse | singing-bowl | baroque-lute | aurora-shimmer | mute [default: auto]
   --out <dir>           Output directory [default: ./exports]
   --open                Open output folder in Finder when finished`);
 }
@@ -185,6 +185,7 @@ function launchHeadlessChrome(chromeBin, profileDir) {
       "--disable-background-timer-throttling",
       "--disable-renderer-backgrounding",
       "--disable-backgrounding-occluded-windows",
+      "--js-flags=--max-old-space-size=8192",
       "--no-first-run",
       "--no-default-browser-check",
       "--window-size=1280,720",
@@ -684,6 +685,7 @@ async function main() {
           bitrateMbps: target2dBitrate,
           bitDepth,
           hdr,
+          exactFramePts: true,
         }),
         ...buildSourceAudioPtsArgs(webmPath),
         "-c:a",

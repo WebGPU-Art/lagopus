@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Lagopus Museum-Grade 6DoF Animated USDZ & Fractal Sculpture Exporter for Apple Vision Pro
-// Generates high-detail 3D mathematical & recursive animated fractal sculptures with:
+// Generates 23 high-detail 3D mathematical & recursive animated fractal sculptures with:
 //   - Exact smooth vertex normals (Bishop parallel-transport frames on tubes, analytical gradients on fractals)
-//   - Multi-material PBR library (Iridescent Metallic Clearcoat, 24K Brushed Brass, Emissive Core, Crystal Glass, Obsidian Base)
-//   - Deep hierarchical Xform time-sampled keyframe animations (60fps seamless 6s loops, 100% RealityKit / Quick Look native)
+//   - Low-glare, bright, 2D-textured satin-matte ceramic & mineral PBR materials (UsdUVTexture @palette.png@ & @grain_*.png@)
+//   - Native 90Hz (timeCodesPerSecond = 90) 24-second seamless loops with 1°-stepped rotations (quaternion-slerp safe)
+//     and 540–720 keyframe C^1 Catmull-Rom spline trajectories (zero chord jumping or loop-wrap stalls)
 //   - Binary Crate .usdc compilation via Apple /usr/bin/usdcat + /usr/bin/usdzip packaging
 //
 // Usage:
@@ -16,7 +17,9 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import {
+  extractDualGyroidLabyrinthMesh,
   extractGyroidReefMesh,
+  extractKleinianCathedralMesh,
   extractMandelbulbMesh,
   extractQuaternionJuliaMesh,
 } from "./usdz-isosurface.mjs";
@@ -40,32 +43,33 @@ function pngChunk(type, data) {
   return Buffer.concat([len, t, data, crc]);
 }
 
-function makeGradientPalettePng(stops, width = 256, height = 4) {
-  // stops: [[pos01, [r,g,b]], ...] with r,g,b in [0..1]
-  const raw = Buffer.alloc(height * (1 + width * 3));
-  for (let x = 0; x < width; x++) {
-    const t = x / (width - 1);
-    let s0 = stops[0];
-    let s1 = stops[stops.length - 1];
-    for (let i = 0; i < stops.length - 1; i++) {
-      if (t >= stops[i][0] && t <= stops[i + 1][0]) {
-        s0 = stops[i];
-        s1 = stops[i + 1];
-        break;
-      }
-    }
-    const f = s1[0] > s0[0] ? (t - s0[0]) / (s1[0] - s0[0]) : 0;
-    const r = Math.round(Math.max(0, Math.min(1, s0[1][0] + (s1[1][0] - s0[1][0]) * f)) * 255);
-    const g = Math.round(Math.max(0, Math.min(1, s0[1][1] + (s1[1][1] - s0[1][1]) * f)) * 255);
-    const b = Math.round(Math.max(0, Math.min(1, s0[1][2] + (s1[1][2] - s0[1][2]) * f)) * 255);
-    for (let y = 0; y < height; y++) {
-      const rowOff = y * (1 + width * 3);
-      raw[rowOff] = 0;
-      raw[rowOff + 1 + x * 3] = r;
-      raw[rowOff + 1 + x * 3 + 1] = g;
-      raw[rowOff + 1 + x * 3 + 2] = b;
-    }
-  }
+// Lift dark/saturated colors into comfortable, bright, daylight-readable museum satin tones
+function liftBrightColor(rgb, lift = 0.17, gamma = 0.72) {
+  return [
+    Math.min(1, Math.pow(Math.max(0.03, rgb[0]), gamma) * (1 - lift) + lift),
+    Math.min(1, Math.pow(Math.max(0.03, rgb[1]), gamma) * (1 - lift) + lift),
+    Math.min(1, Math.pow(Math.max(0.03, rgb[2]), gamma) * (1 - lift) + lift),
+  ];
+}
+
+// Seamless periodic 2D fine ceramic / linen-weave / mineral contour micro-grain (u, v periodic mod 1)
+function evalCeramicGrain(u, v) {
+  const TAU = Math.PI * 2;
+  const weaveU = Math.sin(TAU * 16 * u + 0.35 * Math.sin(TAU * 4 * v));
+  const weaveV = Math.sin(TAU * 16 * v + 0.35 * Math.cos(TAU * 4 * u));
+  const crossWeave = weaveU * weaveV * 0.048;
+  const diagA = Math.sin(TAU * (11 * u + 11 * v)) * 0.026;
+  const diagB = Math.cos(TAU * (9 * u - 13 * v)) * 0.022;
+  const contour = Math.sin(TAU * 5 * v + 0.55 * Math.sin(TAU * 3 * u)) * 0.034;
+  // Deterministic periodic speckle harmonics
+  const speck =
+    Math.sin(TAU * (29 * u + 17 * v) + 1.3) *
+    Math.cos(TAU * (19 * u - 31 * v) + 0.7) *
+    0.032;
+  return 0.965 + crossWeave + diagA + diagB + contour + speck;
+}
+
+function encodeRgbPng(width, height, raw) {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
@@ -78,6 +82,66 @@ function makeGradientPalettePng(stops, width = 256, height = 4) {
     pngChunk("IDAT", idat),
     pngChunk("IEND", Buffer.alloc(0)),
   ]);
+}
+
+// 256x256 2D textured bright satin color-ramp PNG (U = lifted gradient, U+V = fine ceramic/mineral weave)
+function makeGradientPalettePng(stops, width = 256, height = 256) {
+  const liftedStops = stops.map(([pos, col]) => [pos, liftBrightColor(col, 0.18, 0.70)]);
+  const baseCols = new Array(width);
+  for (let x = 0; x < width; x++) {
+    const t = x / (width - 1);
+    let s0 = liftedStops[0];
+    let s1 = liftedStops[liftedStops.length - 1];
+    for (let i = 0; i < liftedStops.length - 1; i++) {
+      if (t >= liftedStops[i][0] && t <= liftedStops[i + 1][0]) {
+        s0 = liftedStops[i];
+        s1 = liftedStops[i + 1];
+        break;
+      }
+    }
+    const f = s1[0] > s0[0] ? (t - s0[0]) / (s1[0] - s0[0]) : 0;
+    baseCols[x] = [
+      s0[1][0] + (s1[1][0] - s0[1][0]) * f,
+      s0[1][1] + (s1[1][1] - s0[1][1]) * f,
+      s0[1][2] + (s1[1][2] - s0[1][2]) * f,
+    ];
+  }
+  const raw = Buffer.alloc(height * (1 + width * 3));
+  for (let y = 0; y < height; y++) {
+    const v = y / height;
+    const rowOff = y * (1 + width * 3);
+    raw[rowOff] = 0;
+    for (let x = 0; x < width; x++) {
+      const u = x / width;
+      const g = evalCeramicGrain(u, v);
+      const warmShift = (g - 0.965) * 0.18;
+      const [br, bg, bb] = baseCols[x];
+      raw[rowOff + 1 + x * 3] = Math.round(Math.max(0, Math.min(1, br * g + warmShift)) * 255);
+      raw[rowOff + 1 + x * 3 + 1] = Math.round(Math.max(0, Math.min(1, bg * g)) * 255);
+      raw[rowOff + 1 + x * 3 + 2] = Math.round(Math.max(0, Math.min(1, bb * g - warmShift * 0.6)) * 255);
+    }
+  }
+  return encodeRgbPng(width, height, raw);
+}
+
+// 128x128 seamless tileable ceramic/mineral micro-grain PNG for direct-color meshes
+function makeTintedGrainPng(rgb, size = 128) {
+  const [br, bg, bb] = rgb;
+  const raw = Buffer.alloc(size * (1 + size * 3));
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    const rowOff = y * (1 + size * 3);
+    raw[rowOff] = 0;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const g = evalCeramicGrain(u, v);
+      const warmShift = (g - 0.965) * 0.16;
+      raw[rowOff + 1 + x * 3] = Math.round(Math.max(0, Math.min(1, br * g + warmShift)) * 255);
+      raw[rowOff + 1 + x * 3 + 1] = Math.round(Math.max(0, Math.min(1, bg * g)) * 255);
+      raw[rowOff + 1 + x * 3 + 2] = Math.round(Math.max(0, Math.min(1, bb * g - warmShift * 0.5)) * 255);
+    }
+  }
+  return encodeRgbPng(size, size, raw);
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -370,11 +434,128 @@ function formatVec3Array(arr) {
   return "[" + arr.map((v) => `(${v[0].toFixed(4)}, ${v[1].toFixed(4)}, ${v[2].toFixed(4)})`).join(", ") + "]";
 }
 
+// Seamless 24.0s @ 90fps loop matching Apple Vision Pro's native 90Hz Micro-OLED refresh!
+// (period = 2160 frames, endTimeCode = 2159 -> calm 15 deg/s turntable speed & zero loop-wrap duplicate frame!)
+export const FPS_TIMECODES = 90;
+export const LOOP_PERIOD = 2160;
+export const LOOP_END = LOOP_PERIOD - 1;
+
+export function buildSampleTimes(numKeys = 360, end = LOOP_END) {
+  const times = [];
+  for (let k = 0; k < numKeys; k++) {
+    const t = Math.round((k / numKeys) * LOOP_PERIOD);
+    if (t < end && (times.length === 0 || times[times.length - 1] !== t)) {
+      times.push(t);
+    }
+  }
+  if (times[times.length - 1] !== end) times.push(end);
+  return times;
+}
+
+// Dense 1-degree-step rotation samples: prevents RealityKit / Quick Look Euler->Quaternion slerp
+// hemisphere flips (|deltaTheta| >= 180 deg) and calms fast inner spins to majestic museum speeds!
+export function spinSamples(totalDeg = 360, numKeys = 360) {
+  const sign = totalDeg < 0 ? -1 : 1;
+  const absDeg = Math.abs(totalDeg);
+  // Calm frantic 720/1080 spins: <=720 becomes 1 revolution (15 deg/s); >720 becomes 2 revolutions (30 deg/s)
+  const calmDeg = absDeg === 0 ? 0 : sign * (absDeg > 720 ? 720 : 360);
+  return buildSampleTimes(numKeys).map((t) => [t, (calmDeg * t) / LOOP_PERIOD]);
+}
+
+// High-density 90Hz C^infinity cosine-eased scalar wave (360 keys = 15 keys/sec, zero chord jumps!)
+export function waveScalarSamples(minVal, maxVal, cycles = 1, phaseOffset = 0, numKeys = 360) {
+  return buildSampleTimes(numKeys).map((t) => {
+    const u = t / LOOP_PERIOD;
+    const w = 0.5 - 0.5 * Math.cos(u * Math.PI * 2 * cycles + phaseOffset);
+    return [t, minVal + (maxVal - minVal) * w];
+  });
+}
+
+export function waveScaleSamples(minScale, maxScale, cycles = 1, phaseOffset = 0, numKeys = 360) {
+  return buildSampleTimes(numKeys).map((t) => {
+    const u = t / LOOP_PERIOD;
+    const w = 0.5 - 0.5 * Math.cos(u * Math.PI * 2 * cycles + phaseOffset);
+    const s = minValLerp(minScale, maxScale, w);
+    return [t, [s, s, s]];
+  });
+}
+
+function minValLerp(a, b, w) {
+  return a + (b - a) * w;
+}
+
+export function waveVec3Samples(vecA, vecB, cycles = 1, phaseOffset = 0, numKeys = 360) {
+  return buildSampleTimes(numKeys).map((t) => {
+    const u = t / LOOP_PERIOD;
+    const w = 0.5 - 0.5 * Math.cos(u * Math.PI * 2 * cycles + phaseOffset);
+    return [
+      t,
+      [
+        minValLerp(vecA[0], vecB[0], w),
+        minValLerp(vecA[1], vecB[1], w),
+        minValLerp(vecA[2], vecB[2], w),
+      ],
+    ];
+  });
+}
+
+// C^1 Catmull-Rom cubic spline interpolation along 3D polylines (zero vertex corners or chord jumps!)
+export function samplePolylineSmooth(pts, floatIdx) {
+  const maxIdx = pts.length - 1;
+  const clamped = Math.max(0, Math.min(maxIdx, floatIdx));
+  const i1 = Math.floor(clamped);
+  const f = clamped - i1;
+  const i0 = Math.max(0, i1 - 1);
+  const i2 = Math.min(maxIdx, i1 + 1);
+  const i3 = Math.min(maxIdx, i1 + 2);
+  const p0 = pts[i0], p1 = pts[i1], p2 = pts[i2], p3 = pts[i3];
+  const f2 = f * f;
+  const f3 = f2 * f;
+  const out = [0, 0, 0];
+  for (let c = 0; c < 3; c++) {
+    out[c] =
+      0.5 *
+      (2 * p1[c] +
+        (-p0[c] + p2[c]) * f +
+        (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * f2 +
+        (-p0[c] + 3 * p1[c] - 3 * p2[c] + p3[c]) * f3);
+  }
+  return out;
+}
+
+// Extract a uniform Euclidean arc-length resampled C^1 sub-curve so RK4 velocity spikes never cause sudden comet jumps!
+export function extractUniformArcSegment(pts, startIdx, targetArcMeters = 0.36, outCount = 240) {
+  const safeStart = Math.max(1, Math.min(pts.length - 4, Math.floor(startIdx)));
+  const cumArc = [0];
+  const rawIndices = [safeStart];
+  let prev = samplePolylineSmooth(pts, safeStart);
+  let total = 0;
+  for (let cursor = safeStart + 0.25; cursor <= pts.length - 2 && total < targetArcMeters; cursor += 0.25) {
+    const cur = samplePolylineSmooth(pts, cursor);
+    total += Math.hypot(cur[0] - prev[0], cur[1] - prev[1], cur[2] - prev[2]);
+    cumArc.push(total);
+    rawIndices.push(cursor);
+    prev = cur;
+  }
+  if (total < 1e-6) return Array.from({ length: outCount }, () => [...prev]);
+  const uniformPts = new Array(outCount);
+  let seg = 0;
+  for (let k = 0; k < outCount; k++) {
+    const target = (k / (outCount - 1)) * total;
+    while (seg + 1 < cumArc.length - 1 && cumArc[seg + 1] < target) seg++;
+    const ds = Math.max(1e-9, cumArc[seg + 1] - cumArc[seg]);
+    const frac = Math.max(0, Math.min(1, (target - cumArc[seg]) / ds));
+    const exactIdx = rawIndices[seg] + (rawIndices[seg + 1] - rawIndices[seg]) * frac;
+    uniformPts[k] = samplePolylineSmooth(pts, exactIdx);
+  }
+  return uniformPts;
+}
+
 function formatTimeSamples(samples, isVec3 = false) {
   const lines = samples.map(([t, val]) => {
     const vStr = isVec3
-      ? `(${val[0].toFixed(4)}, ${val[1].toFixed(4)}, ${val[2].toFixed(4)})`
-      : Number(val).toFixed(3);
+      ? `(${val[0].toFixed(6)}, ${val[1].toFixed(6)}, ${val[2].toFixed(6)})`
+      : Number(val).toFixed(4);
     return `${t}: ${vStr},`;
   });
   return `{\n${lines.map((l) => `            ${l}`).join("\n")}\n        }`;
@@ -441,6 +622,12 @@ function emitMesh(m, indent = "    ") {
       ? `\n${ind2}texCoord2f[] primvars:st = ${formatVec2Array(m.uvs)} (\n${ind2}    interpolation = "vertex"\n${ind2})`
       : "";
   const doubleSidedLine = m.doubleSided ? `\n${ind2}uniform bool doubleSided = 1` : "";
+  // Direct-RGB and PaletteSculptureMat shaders drive 100% of surface color; omit redundant per-vertex
+  // displayColor arrays on ultra-dense (>45K vertex) meshes to cut binary .usdz size & VRAM footprint ~45%.
+  const displayColorBlock =
+    m.points.length <= 45000
+      ? `\n${ind2}color3f[] primvars:displayColor = ${formatVec3Array(m.colors)} (\n${ind2}    interpolation = "vertex"\n${ind2})`
+      : "";
   return `
 ${indent}def Mesh "${m.name}" (
 ${indent}    prepend apiSchemas = ["MaterialBindingAPI"]
@@ -449,10 +636,7 @@ ${indent}{${doubleSidedLine}
 ${ind2}rel material:binding = </Root/Materials/${m._resolvedMaterial || m.material || "SculptureMat"}>
 ${ind2}int[] faceVertexCounts = [${m.faceCounts.join(", ")}]
 ${ind2}int[] faceVertexIndices = [${m.faceIndices.join(", ")}]
-${ind2}point3f[] points = ${formatVec3Array(m.points)}${normalsBlock}${uvsBlock}
-${ind2}color3f[] primvars:displayColor = ${formatVec3Array(m.colors)} (
-${ind2}    interpolation = "vertex"
-${ind2})
+${ind2}point3f[] points = ${formatVec3Array(m.points)}${normalsBlock}${uvsBlock}${displayColorBlock}
 ${ind2}uniform token subdivisionScheme = "none"${xformStr}
 ${indent}}`;
 }
@@ -470,69 +654,128 @@ ${indent}}`;
   return emitMesh(node, indent);
 }
 
-function buildUsdaDocument(
+export function buildUsdaDocument(
   nodes,
   {
-    endTimeCode = 360,
+    endTimeCode = LOOP_END,
     rootSpin = true,
-    metallic = 0.72,
-    roughness = 0.18,
-    clearcoat = 0.85,
+    metallic = 0.08,
+    roughness = 0.58,
+    clearcoat = 0.0,
     paletteStops = null,
   } = {}
 ) {
+  // Clamp any legacy caller material hints strictly into the comfortable low-glare satin-matte range
+  const safeMetallic = Math.min(
+    0.14,
+    Math.max(0.04, Number.isFinite(metallic) ? (metallic <= 0.16 ? metallic : metallic * 0.12) : 0.08)
+  );
+  const safeRoughness = Math.max(0.52, Math.min(0.72, Number.isFinite(roughness) && roughness >= 0.45 ? roughness : 0.58));
+  const safeClearcoat = Math.min(0.06, Math.max(0.0, clearcoat < 0.2 ? clearcoat : 0.0));
   const rootSpinBlock = rootSpin
-    ? `    float xformOp:rotateY.timeSamples = {
-        0: 0,
-        ${endTimeCode}: 360,
-    }
+    ? `    float xformOp:rotateY.timeSamples = ${formatTimeSamples(spinSamples(360), false)}
     uniform token[] xformOpOrder = ["xformOp:rotateY"]\n`
     : "";
 
-  // Auto-resolve direct-RGB PBR materials (100% native across Apple SceneKit, macOS Quick Look & Vision Pro RealityKit)
-  // and bind UV-mapped gradient meshes to PaletteSculptureMat backed by UsdUVTexture @palette.png@.
+  // Comfortable, bright, low-glare satin-matte & textured ceramic/mineral PBR material library:
+  // Eliminates harsh dark-chrome mirror reflections and binds tactile 2D micro-grain textures to every surface!
   const materialDefs = new Map();
+  const extraTextures = new Map(); // filename -> PNG Buffer
   let usesPalette = false;
 
   const presets = {
-    SculptureMat: { metallic, roughness, clearcoat, clearcoatRoughness: 0.10, emissive: false },
-    BrassGoldMat: { metallic: 0.92, roughness: 0.20, clearcoat: 0.72, clearcoatRoughness: 0.14, emissive: false },
-    EmissiveCoreMat: { metallic: 0.08, roughness: 0.15, clearcoat: 0.20, clearcoatRoughness: 0.10, emissive: true },
-    CrystalGlassMat: { metallic: 0.16, roughness: 0.08, clearcoat: 1.0, clearcoatRoughness: 0.04, ior: 1.52, emissive: false },
-    ObsidianBaseMat: { metallic: 0.18, roughness: 0.30, clearcoat: 0.65, clearcoatRoughness: 0.16, emissive: false },
+    SculptureMat: { metallic: safeMetallic, roughness: safeRoughness, clearcoat: safeClearcoat, lift: 0.18, gamma: 0.72, ambientFill: 0.16, emissive: false },
+    BrassGoldMat: { metallic: 0.24, roughness: 0.48, clearcoat: 0.0, lift: 0.16, gamma: 0.76, ambientFill: 0.14, emissive: false },
+    EmissiveCoreMat: { metallic: 0.02, roughness: 0.46, clearcoat: 0.0, lift: 0.12, gamma: 0.85, ambientFill: 0.92, emissive: true },
+    CrystalGlassMat: { metallic: 0.06, roughness: 0.45, clearcoat: 0.08, lift: 0.20, gamma: 0.70, ambientFill: 0.18, emissive: false },
+    ObsidianBaseMat: { metallic: 0.06, roughness: 0.66, clearcoat: 0.0, lift: 0.22, gamma: 0.68, ambientFill: 0.10, emissive: false },
   };
 
   function registerDirectMaterial(baseName, rgb) {
-    const r = Math.max(0, Math.min(1, rgb[0]));
-    const g = Math.max(0, Math.min(1, rgb[1]));
-    const b = Math.max(0, Math.min(1, rgb[2]));
+    const p = presets[baseName] || presets.SculptureMat;
+    const lifted = liftBrightColor(
+      [Math.max(0, Math.min(1, rgb[0])), Math.max(0, Math.min(1, rgb[1])), Math.max(0, Math.min(1, rgb[2]))],
+      p.lift,
+      p.gamma
+    );
+    const [r, g, b] = lifted;
     const hex = [r, g, b].map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
     const matName = `${baseName}_${hex}`;
     if (!materialDefs.has(matName)) {
-      const p = presets[baseName] || presets.SculptureMat;
-      const emissiveLine = p.emissive
-        ? `\n                color3f inputs:emissiveColor = (${(r * 1.15).toFixed(4)}, ${(g * 1.15).toFixed(4)}, ${(b * 1.15).toFixed(4)})`
-        : "";
-      const iorLine = p.ior ? `\n                float inputs:ior = ${p.ior}` : "";
-      materialDefs.set(
-        matName,
-        `        def Material "${matName}"
+      const er = (r * p.ambientFill).toFixed(4);
+      const eg = (g * p.ambientFill).toFixed(4);
+      const eb = (b * p.ambientFill).toFixed(4);
+      if (p.emissive) {
+        materialDefs.set(
+          matName,
+          `        def Material "${matName}"
         {
             token outputs:surface.connect = </Root/Materials/${matName}/PreviewSurface.outputs:surface>
             def Shader "PreviewSurface"
             {
                 uniform token info:id = "UsdPreviewSurface"
-                float inputs:clearcoat = ${p.clearcoat}
-                float inputs:clearcoatRoughness = ${p.clearcoatRoughness}
-                color3f inputs:diffuseColor = (${r.toFixed(4)}, ${g.toFixed(4)}, ${b.toFixed(4)})${emissiveLine}${iorLine}
+                color3f inputs:diffuseColor = (${r.toFixed(4)}, ${g.toFixed(4)}, ${b.toFixed(4)})
+                color3f inputs:emissiveColor = (${er}, ${eg}, ${eb})
                 float inputs:metallic = ${p.metallic}
                 float inputs:roughness = ${p.roughness}
                 token outputs:surface
             }
         }`
-      );
+        );
+      } else {
+        const texFile = `grain_${matName}.png`;
+        extraTextures.set(texFile, makeTintedGrainPng(lifted, 128));
+        const ccBlock =
+          p.clearcoat > 0
+            ? `\n                float inputs:clearcoat = ${p.clearcoat}\n                float inputs:clearcoatRoughness = 0.45`
+            : "";
+        materialDefs.set(
+          matName,
+          `        def Material "${matName}"
+        {
+            token outputs:surface.connect = </Root/Materials/${matName}/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"${ccBlock}
+                color3f inputs:diffuseColor.connect = </Root/Materials/${matName}/GrainTex.outputs:rgb>
+                color3f inputs:emissiveColor = (${er}, ${eg}, ${eb})
+                float inputs:metallic = ${p.metallic}
+                float inputs:roughness = ${p.roughness}
+                token outputs:surface
+            }
+            def Shader "STReader"
+            {
+                uniform token info:id = "UsdPrimvarReader_float2"
+                string inputs:varname = "st"
+                float2 outputs:result
+            }
+            def Shader "GrainTex"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @${texFile}@
+                float2 inputs:st.connect = </Root/Materials/${matName}/STReader.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float3 outputs:rgb
+            }
+        }`
+        );
+      }
     }
     return matName;
+  }
+
+  // Isometric (1,1,1)-normal projection gives identical equal-area 2D grain scale across all X/Y/Z faces & tubes with zero seams!
+  function ensureIsometricUvs(mesh, scaleFreq = 9.0) {
+    const pts = mesh.points;
+    const uvs = new Array(pts.length);
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      const u = 0.707107 * (p[0] - p[2]) * scaleFreq;
+      const v = (-0.408248 * p[0] + 0.816497 * p[1] - 0.408248 * p[2]) * scaleFreq;
+      uvs[i] = [u, v];
+    }
+    mesh.uvs = uvs;
   }
 
   function walkAssign(node) {
@@ -543,8 +786,18 @@ function buildUsdaDocument(
     const base = node.material || "SculptureMat";
     if (node.uvs && node.uvs.length === node.points.length && paletteStops) {
       usesPalette = true;
+      // Enrich the V coordinate with continuous 3D spatial micro-grain coordinates so 2D @palette.png@ renders tactile surface weave!
+      const pts = node.points;
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        const vSpatial = (-0.408248 * p[0] + 0.816497 * p[1] - 0.408248 * p[2] + 0.35 * (p[0] - p[2])) * 9.5;
+        node.uvs[i] = [node.uvs[i][0], vSpatial];
+      }
       node._resolvedMaterial = "PaletteSculptureMat";
     } else {
+      if (base !== "EmissiveCoreMat" && (!node.uvs || node.uvs.length !== node.points.length)) {
+        ensureIsometricUvs(node, 9.0);
+      }
       const col = node.colors && node.colors.length > 0 ? node.colors[0] : [0.85, 0.72, 0.32];
       node._resolvedMaterial = registerDirectMaterial(base, col);
     }
@@ -552,6 +805,12 @@ function buildUsdaDocument(
   for (const n of nodes) walkAssign(n);
 
   if (usesPalette) {
+    // Compute soft ambient fill from midpoint of lifted palette so deep fractal crevices stay bright and airy
+    let midR = 0.5, midG = 0.5, midB = 0.55;
+    if (paletteStops && paletteStops.length > 0) {
+      const midCol = liftBrightColor(paletteStops[Math.floor(paletteStops.length / 2)][1], 0.18, 0.70);
+      [midR, midG, midB] = midCol;
+    }
     materialDefs.set(
       "PaletteSculptureMat",
       `        def Material "PaletteSculptureMat"
@@ -560,11 +819,10 @@ function buildUsdaDocument(
             def Shader "PreviewSurface"
             {
                 uniform token info:id = "UsdPreviewSurface"
-                float inputs:clearcoat = ${clearcoat}
-                float inputs:clearcoatRoughness = 0.09
                 color3f inputs:diffuseColor.connect = </Root/Materials/PaletteSculptureMat/PaletteTex.outputs:rgb>
-                float inputs:metallic = ${metallic}
-                float inputs:roughness = ${roughness}
+                color3f inputs:emissiveColor = (${(midR * 0.15).toFixed(4)}, ${(midG * 0.15).toFixed(4)}, ${(midB * 0.15).toFixed(4)})
+                float inputs:metallic = 0.08
+                float inputs:roughness = 0.58
                 token outputs:surface
             }
             def Shader "STReader"
@@ -579,7 +837,7 @@ function buildUsdaDocument(
                 asset inputs:file = @palette.png@
                 float2 inputs:st.connect = </Root/Materials/PaletteSculptureMat/STReader.outputs:result>
                 token inputs:wrapS = "clamp"
-                token inputs:wrapT = "clamp"
+                token inputs:wrapT = "repeat"
                 float3 outputs:rgb
             }
         }`
@@ -595,7 +853,7 @@ function buildUsdaDocument(
     endTimeCode = ${endTimeCode}
     metersPerUnit = 1.0
     startTimeCode = 0
-    timeCodesPerSecond = 60
+    timeCodesPerSecond = ${FPS_TIMECODES}
     upAxis = "Y"
 )
 
@@ -609,13 +867,13 @@ ${materialsBlock}
 ${body}
 }
 `;
-  return { usda, paletteStops: usesPalette ? paletteStops : null };
+  return { usda, paletteStops: usesPalette ? paletteStops : null, extraTextures };
 }
 
 // ============================================================================
 // 1. UPGRADED: Museum-Grade Lorenz Attractor (7 Jewel RK4 Ribbons + Orbiting Comets + Plinth)
 // ============================================================================
-function generateLorenzUsdz() {
+export function generateLorenzUsdz() {
   const sigma = 10, rho = 28, beta = 8 / 3;
 
   function rk4Step(x, y, z, h) {
@@ -671,17 +929,18 @@ function generateLorenzUsdz() {
     ribbonMeshes.push(m);
   }
 
-  // Animated luminous comet orbs flying smoothly along the actual Lorenz attractor wings!
+  // Animated luminous comet orbs gliding slowly & continuously along a single Lorenz wing arc (720 Catmull-Rom keys @ 90Hz -> zero chord jumping!)
   const cometNodes = cometPaths.map((cp, idx) => {
     const orb = createMesh(`LorenzComet_${idx}`, "EmissiveCoreMat");
-    addSphere(orb, [0, 0, 0], 0.022, 12, 18, hslToRgb(cp.hue + 0.04, 0.96, 0.68));
-    const samples = [];
-    const steps = 60;
-    for (let k = 0; k <= steps; k++) {
-      const tCode = Math.round((k / steps) * 360);
-      const pIdx = Math.floor(((k / steps) * 0.85 + idx * 0.03) * (cp.pts.length - 1));
-      samples.push([tCode, cp.pts[pIdx]]);
-    }
+    addSphere(orb, [0, 0, 0], 0.020, 12, 18, hslToRgb(cp.hue + 0.04, 0.90, 0.72));
+    const baseStart = 120 + idx * 280;
+    const arcPts = extractUniformArcSegment(cp.pts, baseStart, 0.38, 240);
+    const arcSpan = arcPts.length - 1;
+    const samples = buildSampleTimes(720).map((t) => {
+      const u = t / LOOP_PERIOD;
+      const w = 0.5 - 0.5 * Math.cos(u * Math.PI * 2 + idx * 1.570796);
+      return [t, samplePolylineSmooth(arcPts, w * arcSpan)];
+    });
     return {
       kind: "xform",
       name: `CometOrbit_${idx}`,
@@ -695,11 +954,11 @@ function generateLorenzUsdz() {
     {
       kind: "xform",
       name: "AttractorStage",
-      xform: { rotateYSamples: [[0, 0], [360, 360]] },
+      xform: { rotateYSamples: spinSamples(360) },
       children: [...ribbonMeshes, ...cometNodes],
     },
   ];
-  return buildUsdaDocument(nodes, { endTimeCode: 360, rootSpin: false, metallic: 0.72, roughness: 0.18, clearcoat: 0.9 });
+  return buildUsdaDocument(nodes, { endTimeCode: LOOP_END, rootSpin: false, metallic: 0.72, roughness: 0.18, clearcoat: 0.9 });
 }
 
 // ============================================================================
@@ -745,7 +1004,7 @@ function generateHopfUsdz() {
     shellNodes.push({
       kind: "xform",
       name: `CliffordTorus_${l}`,
-      xform: { rotateYSamples: [[0, 0], [360, cfg.spin]] },
+      xform: { rotateYSamples: spinSamples(cfg.spin) },
       children: [shellMesh, beadMesh],
     });
   }
@@ -755,7 +1014,7 @@ function generateHopfUsdz() {
   addTube(axisFiber, [[0, 0.06, 0], [0, 0.84, 0]], 0.0085, 12, false, () => [1.0, 0.82, 0.34]);
 
   const nodes = [...buildMuseumPlinth(0.32, 0.0), axisFiber, ...shellNodes];
-  return buildUsdaDocument(nodes, { endTimeCode: 360, rootSpin: false, metallic: 0.76, roughness: 0.16, clearcoat: 0.92 });
+  return buildUsdaDocument(nodes, { endTimeCode: LOOP_END, rootSpin: false, metallic: 0.76, roughness: 0.16, clearcoat: 0.92 });
 }
 
 // ============================================================================
@@ -785,8 +1044,8 @@ function generateOrreryUsdz() {
     name: "SolarCageSpin",
     xform: {
       translate: [0, yCenter, 0],
-      rotateXSamples: [[0, 0], [360, 360]],
-      rotateYSamples: [[0, 0], [360, -720]],
+      rotateXSamples: spinSamples(360),
+      rotateYSamples: spinSamples(-720),
     },
     children: [{
       ...solarCage,
@@ -807,13 +1066,13 @@ function generateOrreryUsdz() {
     {
       kind: "xform",
       name: "ClockGear1",
-      xform: { translate: [0, 0.072, 0], rotateYSamples: [[0, 0], [360, 360]] },
+      xform: { translate: [0, 0.072, 0], rotateYSamples: spinSamples(360) },
       children: [gear1],
     },
     {
       kind: "xform",
       name: "ClockGear2",
-      xform: { translate: [0, 0.105, 0], rotateYSamples: [[0, 0], [360, -540]] },
+      xform: { translate: [0, 0.105, 0], rotateYSamples: spinSamples(-720) },
       children: [gear2],
     },
   ];
@@ -874,7 +1133,7 @@ function generateOrreryUsdz() {
       planetChildren.push({
         kind: "xform",
         name: `${spec.name}_MoonOrbit`,
-        xform: { rotateX: 18, rotateYSamples: [[0, 0], [360, spec.moon.spin]] },
+        xform: { rotateX: 18, rotateYSamples: spinSamples(spec.moon.spin) },
         children: [moonMesh],
       });
     }
@@ -887,7 +1146,7 @@ function generateOrreryUsdz() {
         {
           kind: "xform",
           name: `${spec.name}_Spin`,
-          xform: { rotateYSamples: [[0, 0], [360, spec.spin]] },
+          xform: { rotateYSamples: spinSamples(spec.spin) },
           children: [
             ringMesh,
             {
@@ -903,13 +1162,13 @@ function generateOrreryUsdz() {
   });
 
   const nodes = [...buildMuseumPlinth(0.28, 0.0), column, solarCore, solarCageNode, ...gearNodes, ...ringNodes];
-  return buildUsdaDocument(nodes, { endTimeCode: 360, rootSpin: false, metallic: 0.90, roughness: 0.16, clearcoat: 0.90 });
+  return buildUsdaDocument(nodes, { endTimeCode: LOOP_END, rootSpin: false, metallic: 0.90, roughness: 0.16, clearcoat: 0.90 });
 }
 
 // ============================================================================
 // 4. NEW FRACTAL ANIMATION: Level-3 Recursive Breathing Menger Sponge Kinetic Fractal
 // ============================================================================
-function generateMengerFractalUsdz() {
+export function generateMengerFractalUsdz() {
   const yCenter = 0.44;
   // Build a recursive Level-2 Menger Sponge cluster (20^2 = 400 sub-cubes!) for the outer architectural frame
   function emitMengerCubes(mesh, cx, cy, cz, size, depth, hueShift) {
@@ -945,17 +1204,12 @@ function generateMengerFractalUsdz() {
         const subMesh = createMesh(`MengerSub_${slotIdx}`, isCorner ? "BrassGoldMat" : "SculptureMat");
         emitMengerCubes(subMesh, 0, 0, 0, baseUnit, 1, isCorner ? 0.11 : 0.56);
 
-        const tSamples = [];
-        const rSamples = [];
-        const steps = 36;
-        for (let k = 0; k <= steps; k++) {
-          const u = k / steps;
-          const tCode = Math.round(u * 360);
-          const breathe = 1.0 + 0.34 * Math.pow(Math.sin(u * Math.PI), 1.6);
-          tSamples.push([tCode, [dx * baseUnit * breathe, dy * baseUnit * breathe, dz * baseUnit * breathe]]);
-          const spinSign = (dx + dy + dz) % 2 === 0 ? 1 : -1;
-          rSamples.push([tCode, spinSign * 180 * (0.5 - 0.5 * Math.cos(u * Math.PI * 2))]);
-        }
+        const baseVec = [dx * baseUnit, dy * baseUnit, dz * baseUnit];
+        const expandedVec = vecScale(baseVec, 1.24);
+        const phaseShift = isCorner ? 0.0 : 0.65;
+        const spinSign = (dx + dy + dz) % 2 === 0 ? 1 : -1;
+        const tSamples = waveVec3Samples(baseVec, expandedVec, 1, phaseShift, 360);
+        const rSamples = spinSamples(spinSign * 360);
 
         subSpongeNodes.push({
           kind: "xform",
@@ -963,7 +1217,7 @@ function generateMengerFractalUsdz() {
           xform: {
             translateSamples: tSamples,
             rotateYSamples: rSamples,
-            rotateXSamples: isCorner ? rSamples : undefined,
+            rotateXSamples: isCorner ? spinSamples(-spinSign * 360) : undefined,
           },
           children: [subMesh],
         });
@@ -979,13 +1233,9 @@ function generateMengerFractalUsdz() {
     kind: "xform",
     name: "MengerCoreSpin",
     xform: {
-      rotateYSamples: [[0, 0], [360, -720]],
-      rotateXSamples: [[0, 0], [360, 360]],
-      scaleSamples: [
-        [0, [0.85, 0.85, 0.85]],
-        [180, [1.28, 1.28, 1.28]],
-        [360, [0.85, 0.85, 0.85]],
-      ],
+      rotateYSamples: spinSamples(-720),
+      rotateXSamples: spinSamples(360),
+      scaleSamples: waveScaleSamples(0.86, 1.24),
     },
     children: [coreMesh],
   };
@@ -998,18 +1248,18 @@ function generateMengerFractalUsdz() {
       xform: {
         translate: [0, yCenter, 0],
         rotateX: 18,
-        rotateYSamples: [[0, 0], [360, 360]],
+        rotateYSamples: spinSamples(360),
       },
       children: [coreNode, ...subSpongeNodes],
     },
   ];
-  return buildUsdaDocument(nodes, { endTimeCode: 360, rootSpin: false, metallic: 0.86, roughness: 0.16, clearcoat: 0.9 });
+  return buildUsdaDocument(nodes, { endTimeCode: LOOP_END, rootSpin: false, metallic: 0.86, roughness: 0.16, clearcoat: 0.9 });
 }
 
 // ============================================================================
 // 5. NEW FRACTAL ANIMATION: 4-Level Hierarchical Blooming Sierpinski-Octahedral Fractal
 // ============================================================================
-function generateSierpinskiBloomUsdz() {
+export function generateSierpinskiBloomUsdz() {
   const yCenter = 0.44;
   let uid = 0;
 
@@ -1044,18 +1294,12 @@ function generateSierpinskiBloomUsdz() {
       // At deeper levels, keep 4-5 cardinal branches for an open, airy crystalline lotus silhouette
       if (depth === 1 && i === 3) continue;
 
-      const tSamples = [];
-      const rSamples = [];
-      const steps = 24;
-      const phase = depth * 0.8 + i * 0.45;
-      for (let k = 0; k <= steps; k++) {
-        const u = k / steps;
-        const tCode = Math.round(u * 360);
-        const bloom = 1.0 + 0.32 * (0.5 - 0.5 * Math.cos(u * Math.PI * 2 + phase * 0.0));
-        tSamples.push([tCode, [d[0] * baseDist * bloom, d[1] * baseDist * bloom, d[2] * baseDist * bloom]]);
-        const deg = (i % 2 === 0 ? 1 : -1) * (depth === 3 ? 180 : 360) * u;
-        rSamples.push([tCode, deg]);
-      }
+      const phase = depth * 0.55 + i * 0.35;
+      const baseVec = [d[0] * baseDist, d[1] * baseDist, d[2] * baseDist];
+      const bloomVec = vecScale(baseVec, 1.24);
+      const tSamples = waveVec3Samples(baseVec, bloomVec, 1, phase, 360);
+      const rSamples = spinSamples((i % 2 === 0 ? 1 : -1) * 360);
+      const tiltAmp = 14 * (i % 2 === 0 ? 1 : -1);
 
       children.push({
         kind: "xform",
@@ -1063,7 +1307,7 @@ function generateSierpinskiBloomUsdz() {
         xform: {
           translateSamples: tSamples,
           rotateYSamples: rSamples,
-          rotateZSamples: depth >= 2 ? [[0, 0], [180, 22 * (i % 2 === 0 ? 1 : -1)], [360, 0]] : undefined,
+          rotateZSamples: depth >= 2 ? waveScalarSamples(-tiltAmp, tiltAmp, 1, phase, 360) : undefined,
         },
         children: [buildRecursiveTier(depth - 1, childRadius, d)],
       });
@@ -1086,12 +1330,12 @@ function generateSierpinskiBloomUsdz() {
       xform: {
         translate: [0, yCenter, 0],
         rotateX: 15,
-        rotateYSamples: [[0, 0], [360, 360]],
+        rotateYSamples: spinSamples(360),
       },
       children: [rootFractal],
     },
   ];
-  return buildUsdaDocument(nodes, { endTimeCode: 360, rootSpin: false, metallic: 0.78, roughness: 0.14, clearcoat: 0.95 });
+  return buildUsdaDocument(nodes, { endTimeCode: LOOP_END, rootSpin: false, metallic: 0.78, roughness: 0.14, clearcoat: 0.95 });
 }
 
 // ============================================================================
@@ -1116,13 +1360,9 @@ function generateMandelbulbFractalUsdz() {
     name: "MandelbulbCore",
     xform: {
       translate: [0, yCenter, 0],
-      rotateYSamples: [[0, 0], [360, 360]],
-      rotateXSamples: [[0, -12], [180, 12], [360, -12]],
-      scaleSamples: [
-        [0, [0.97, 0.97, 0.97]],
-        [180, [1.05, 1.05, 1.05]],
-        [360, [0.97, 0.97, 0.97]],
-      ],
+      rotateYSamples: spinSamples(360),
+      rotateXSamples: waveScalarSamples(-12, 12),
+      scaleSamples: waveScaleSamples(0.97, 1.05),
     },
     children: [bulbMesh],
   };
@@ -1153,7 +1393,7 @@ function generateMandelbulbFractalUsdz() {
         {
           kind: "xform",
           name: `${h.name}_Spin`,
-          xform: { rotateYSamples: [[0, 0], [360, h.spin]] },
+          xform: { rotateYSamples: spinSamples(h.spin) },
           children: [ring, sats],
         },
       ],
@@ -1169,7 +1409,7 @@ function generateMandelbulbFractalUsdz() {
     [1.00, [0.95, 0.28, 0.56]], // Rose-magenta fractal tips
   ];
   return buildUsdaDocument(nodes, {
-    endTimeCode: 360,
+    endTimeCode: LOOP_END,
     rootSpin: false,
     metallic: 0.62,
     roughness: 0.20,
@@ -1297,7 +1537,7 @@ function generateApollonianFractalUsdz() {
       children: [{
         kind: "xform",
         name: `${cg.name}_Spin`,
-        xform: { rotateYSamples: [[0, 0], [360, cg.spin]] },
+        xform: { rotateYSamples: spinSamples(cg.spin) },
         children: [m],
       }],
     };
@@ -1308,7 +1548,7 @@ function generateApollonianFractalUsdz() {
     {
       kind: "xform",
       name: "ApollonianGen_0",
-      xform: { translate: [0, yCenter, 0], rotateYSamples: [[0, 0], [360, 360]] },
+      xform: { translate: [0, yCenter, 0], rotateYSamples: spinSamples(360) },
       children: gen0Meshes,
     },
     ...genMeshes.map((gm, idx) => ({
@@ -1316,18 +1556,15 @@ function generateApollonianFractalUsdz() {
       name: `ApollonianGen_${idx + 1}`,
       xform: {
         translate: [0, yCenter, 0],
-        rotateYSamples: [[0, 0], [360, (idx + 1) % 2 === 0 ? 360 : -360]],
-        scaleSamples:
-          idx >= 1
-            ? [[0, [0.96, 0.96, 0.96]], [180, [1.06, 1.06, 1.06]], [360, [0.96, 0.96, 0.96]]]
-            : undefined,
+        rotateYSamples: spinSamples((idx + 1) % 2 === 0 ? 360 : -360),
+        scaleSamples: idx >= 1 ? waveScaleSamples(0.96, 1.06, 1, idx * 0.8) : undefined,
       },
       children: [gm],
     })),
   ];
 
   const nodes = [...buildMuseumPlinth(0.32, 0.0), ...genNodes, ...cageNodes];
-  return buildUsdaDocument(nodes, { endTimeCode: 360, rootSpin: false, metallic: 0.76, roughness: 0.14, clearcoat: 0.95 });
+  return buildUsdaDocument(nodes, { endTimeCode: LOOP_END, rootSpin: false, metallic: 0.76, roughness: 0.14, clearcoat: 0.95 });
 }
 
 // ============================================================================
@@ -1511,9 +1748,9 @@ function generateCalabiYauUsdz() {
     name: "CalabiYauCore",
     xform: {
       translate: [0, yCenter, 0],
-      rotateXSamples: [[0, 14], [180, -14], [360, 14]],
-      rotateYSamples: [[0, 0], [360, 360]],
-      scaleSamples: [[0, [0.97, 0.97, 0.97]], [180, [1.05, 1.05, 1.05]], [360, [0.97, 0.97, 0.97]]],
+      rotateXSamples: waveScalarSamples(14, -14),
+      rotateYSamples: spinSamples(360),
+      scaleSamples: waveScaleSamples(0.97, 1.05),
     },
     children: [manifold],
   };
@@ -1542,7 +1779,7 @@ function generateCalabiYauUsdz() {
       children: [{
         kind: "xform",
         name: `${h.name}_Spin`,
-        xform: { rotateYSamples: [[0, 0], [360, h.spin]] },
+        xform: { rotateYSamples: spinSamples(h.spin) },
         children: [ring, pearls],
       }],
     };
@@ -1556,7 +1793,7 @@ function generateCalabiYauUsdz() {
     [1.00, [0.94, 0.26, 0.64]], // String-theory magenta
   ];
   return buildUsdaDocument([...buildMuseumPlinth(0.32, 0.0), manifoldNode, ...haloNodes], {
-    endTimeCode: 360,
+    endTimeCode: LOOP_END,
     rootSpin: false,
     metallic: 0.64,
     roughness: 0.18,
@@ -1687,14 +1924,14 @@ function generatePolytope120CellUsdz() {
     name: `Polytope120_Layer_${s}`,
     xform: {
       translate: [0, yCenter, 0],
-      rotateYSamples: [[0, 0], [360, cfg.spin]],
-      rotateXSamples: s % 2 === 0 ? [[0, 8], [180, -8], [360, 8]] : undefined,
+      rotateYSamples: spinSamples(cfg.spin),
+      rotateXSamples: s % 2 === 0 ? waveScalarSamples(8, -8, 1, s * 0.9) : undefined,
     },
     children: [shellMeshes[s], vertMeshes[s]],
   }));
 
   return buildUsdaDocument([...buildMuseumPlinth(0.32, 0.0), coreStar, ...shellNodes], {
-    endTimeCode: 360,
+    endTimeCode: LOOP_END,
     rootSpin: false,
     metallic: 0.78,
     roughness: 0.15,
@@ -1799,7 +2036,7 @@ function generateE8GossetUsdz() {
     name: `E8CoxeterLayer_${idx}`,
     xform: {
       translate: [0, yCenter, 0],
-      rotateYSamples: [[0, 0], [360, spec.spin]],
+      rotateYSamples: spinSamples(spec.spin),
     },
     children: [strutMeshes[idx], nodeMeshes[idx]],
   }));
@@ -1808,7 +2045,7 @@ function generateE8GossetUsdz() {
   addOctahedron(coreGem, [0, yCenter, 0], 0.055, [1.0, 0.84, 0.34]);
 
   return buildUsdaDocument([...buildMuseumPlinth(0.32, 0.0), coreGem, ...shellNodes], {
-    endTimeCode: 360,
+    endTimeCode: LOOP_END,
     rootSpin: false,
     metallic: 0.80,
     roughness: 0.14,
@@ -1836,9 +2073,9 @@ function generateQuaternionJuliaUsdz() {
     name: "QuaternionJuliaSculpture",
     xform: {
       translate: [0, yCenter, 0],
-      rotateYSamples: [[0, 0], [360, 360]],
-      rotateZSamples: [[0, -10], [180, 10], [360, -10]],
-      scaleSamples: [[0, [0.97, 0.97, 0.97]], [180, [1.05, 1.05, 1.05]], [360, [0.97, 0.97, 0.97]]],
+      rotateYSamples: spinSamples(360),
+      rotateZSamples: waveScalarSamples(-10, 10),
+      scaleSamples: waveScaleSamples(0.97, 1.05),
     },
     children: [juliaMesh],
   };
@@ -1866,7 +2103,7 @@ function generateQuaternionJuliaUsdz() {
       children: [{
         kind: "xform",
         name: `${h.name}_Spin`,
-        xform: { rotateYSamples: [[0, 0], [360, h.spin]] },
+        xform: { rotateYSamples: spinSamples(h.spin) },
         children: [ring, orbs],
       }],
     };
@@ -1880,7 +2117,7 @@ function generateQuaternionJuliaUsdz() {
     [1.00, [0.22, 0.94, 0.96]], // Electric cyan tips
   ];
   return buildUsdaDocument([...buildMuseumPlinth(0.32, 0.0), juliaNode, ...haloNodes], {
-    endTimeCode: 360,
+    endTimeCode: LOOP_END,
     rootSpin: false,
     metallic: 0.65,
     roughness: 0.19,
@@ -1932,7 +2169,7 @@ function generateGyroidReefUsdz() {
     name: "GyroidReefStage",
     xform: {
       translate: [0, yCenter, 0],
-      rotateYSamples: [[0, 0], [360, 360]],
+      rotateYSamples: spinSamples(360),
     },
     children: [
       gyroidMesh,
@@ -1940,7 +2177,7 @@ function generateGyroidReefUsdz() {
         kind: "xform",
         name: "GyroidPulseCore",
         xform: {
-          scaleSamples: [[0, [0.92, 0.92, 0.92]], [180, [1.14, 1.14, 1.14]], [360, [0.92, 0.92, 0.92]]],
+          scaleSamples: waveScaleSamples(0.92, 1.14),
         },
         children: [innerCore, tunnelPearls],
       },
@@ -1955,7 +2192,7 @@ function generateGyroidReefUsdz() {
     [1.00, [0.98, 0.36, 0.52]], // Coral rose rims
   ];
   return buildUsdaDocument([...buildMuseumPlinth(0.32, 0.0), gyroidStage], {
-    endTimeCode: 360,
+    endTimeCode: LOOP_END,
     rootSpin: false,
     metallic: 0.58,
     roughness: 0.20,
@@ -1967,7 +2204,7 @@ function generateGyroidReefUsdz() {
 // ============================================================================
 // 13. NEW: Riemann Double-Helix Minimal Helicoid Sculpture + Ascending Pearls
 // ============================================================================
-function generateRiemannHelicoidUsdz() {
+export function generateRiemannHelicoidUsdz() {
   const yBase = 0.08;
   const height = 0.74;
   const turns = 2.25;
@@ -2051,22 +2288,22 @@ function generateRiemannHelicoidUsdz() {
   const centralAxis = createMesh("HelicoidCentralAxis", "EmissiveCoreMat");
   addTube(centralAxis, [[0, 0.06, 0], [0, yBase + height + 0.03, 0]], 0.0075, 10, false, () => [1.0, 0.86, 0.40]);
 
-  // 6 Animated Luminous Crystal Pearls gliding smoothly up & back along the helical tracks (periodic seamless loop!)
-  const travelSpan = 28;
+  // 6 Animated Luminous Crystal Pearls evaluated along the exact analytical smooth helix curve at 720 keys (zero vertex chord jumps!)
+  const travelTvSpan = 0.14;
   const pearlNodes = Array.from({ length: 6 }, (_, k) => {
     const orb = createMesh(`HelixPearl_${k}`, "EmissiveCoreMat");
-    const col = k % 2 === 0 ? [0.28, 0.94, 1.0] : [1.0, 0.80, 0.30];
+    const col = k % 2 === 0 ? [0.38, 0.92, 1.0] : [1.0, 0.84, 0.42];
     addSphere(orb, [0, 0, 0], 0.017, 12, 16, col);
-    const track = k % 2 === 0 ? rimLeft : rimRight;
-    const baseIdx = Math.floor((k / 6) * (vSteps - travelSpan));
-    const samples = [];
-    for (let s = 0; s <= 36; s++) {
-      const tCode = s * 10;
-      const phase = (s / 36) * Math.PI * 2;
-      const offset = Math.round(((1 - Math.cos(phase)) * 0.5) * travelSpan);
-      const idx = Math.min(vSteps, baseIdx + offset);
-      samples.push([tCode, track[idx]]);
-    }
+    const uSign = k % 2 === 0 ? -1 : 1;
+    const baseTv = 0.06 + (k / 6) * (0.88 - travelTvSpan);
+    const samples = buildSampleTimes(720).map((t) => {
+      const phase = (t / LOOP_PERIOD) * Math.PI * 2 + k * 0.85;
+      const tv = baseTv + ((1 - Math.cos(phase)) * 0.5) * travelTvSpan;
+      const theta = tv * Math.PI * 2 * turns;
+      const y = yBase + tv * height;
+      const rHere = maxR * (0.78 + 0.22 * Math.sin(tv * Math.PI)) * uSign;
+      return [t, [rHere * Math.cos(theta), y, rHere * Math.sin(theta)]];
+    });
     return {
       kind: "xform",
       name: `HelixPearlGlide_${k}`,
@@ -2078,7 +2315,7 @@ function generateRiemannHelicoidUsdz() {
   const stage = {
     kind: "xform",
     name: "HelicoidRotationStage",
-    xform: { rotateYSamples: [[0, 0], [360, 360]] },
+    xform: { rotateYSamples: spinSamples(360) },
     children: [helicoid, goldTrim, centralAxis, ...pearlNodes],
   };
 
@@ -2089,7 +2326,7 @@ function generateRiemannHelicoidUsdz() {
     [1.00, [0.98, 0.80, 0.30]], // Champagne gold outer rim
   ];
   return buildUsdaDocument([...buildMuseumPlinth(0.32, 0.0), stage], {
-    endTimeCode: 360,
+    endTimeCode: LOOP_END,
     rootSpin: false,
     metallic: 0.66,
     roughness: 0.17,
@@ -2135,7 +2372,7 @@ function generateDysonOrbUsdz() {
     name: "DysonStarPulse",
     xform: {
       translate: [0, yCenter, 0],
-      scaleSamples: [[0, [0.95, 0.95, 0.95]], [180, [1.10, 1.10, 1.10]], [360, [0.95, 0.95, 0.95]]],
+      scaleSamples: waveScaleSamples(0.95, 1.10),
     },
     children: [starCore],
   };
@@ -2196,7 +2433,7 @@ function generateDysonOrbUsdz() {
       children: [{
         kind: "xform",
         name: `${sd.name}_Spin`,
-        xform: { rotateYSamples: [[0, 0], [360, sd.spinY]] },
+        xform: { rotateYSamples: spinSamples(sd.spinY) },
         children: [frameMesh, sailMesh],
       }],
     };
@@ -2221,14 +2458,14 @@ function generateDysonOrbUsdz() {
       children: [{
         kind: "xform",
         name: `${pr.name}_Spin`,
-        xform: { rotateYSamples: [[0, 0], [360, pr.spin]] },
+        xform: { rotateYSamples: spinSamples(pr.spin) },
         children: [m],
       }],
     };
   });
 
   return buildUsdaDocument([...buildMuseumPlinth(0.34, 0.0), starNode, ...shellNodes, ...plasmaRings], {
-    endTimeCode: 360,
+    endTimeCode: LOOP_END,
     rootSpin: false,
     metallic: 0.80,
     roughness: 0.14,
@@ -2354,8 +2591,8 @@ function generateChristmasGrandTreeUsdz() {
     name: "TopperStarSpin",
     xform: {
       translate: [0, topY, 0],
-      rotateYSamples: [[0, 0], [360, -720]],
-      scaleSamples: [[0, [0.95, 0.95, 0.95]], [180, [1.10, 1.10, 1.10]], [360, [0.95, 0.95, 0.95]]],
+      rotateYSamples: spinSamples(-720),
+      scaleSamples: waveScaleSamples(0.95, 1.10),
     },
     children: [topperStar],
   };
@@ -2373,8 +2610,8 @@ function generateChristmasGrandTreeUsdz() {
     kind: "xform",
     name: "SnowCrystalHalo",
     xform: {
-      rotateYSamples: [[0, 0], [360, -360]],
-      translateSamples: [[0, [0, 0, 0]], [180, [0, -0.025, 0]], [360, [0, 0, 0]]],
+      rotateYSamples: spinSamples(-360),
+      translateSamples: waveVec3Samples([0, 0, 0], [0, -0.025, 0]),
     },
     children: [snowCrystals],
   };
@@ -2382,7 +2619,7 @@ function generateChristmasGrandTreeUsdz() {
   const treeStage = {
     kind: "xform",
     name: "ChristmasTreeStage",
-    xform: { rotateYSamples: [[0, 0], [360, 360]] },
+    xform: { rotateYSamples: spinSamples(360) },
     children: [
       trunk,
       foliageDeep,
@@ -2397,7 +2634,7 @@ function generateChristmasGrandTreeUsdz() {
   };
 
   return buildUsdaDocument([...buildMuseumPlinth(0.34, 0.0), treeStage, snowHaloNode], {
-    endTimeCode: 360,
+    endTimeCode: LOOP_END,
     rootSpin: false,
     metallic: 0.38,
     roughness: 0.28,
@@ -2408,6 +2645,7 @@ function generateChristmasGrandTreeUsdz() {
 function packageUsdz(doc, outUsdzPath) {
   const usdaText = typeof doc === "string" ? doc : doc.usda;
   const paletteStops = typeof doc === "string" ? null : doc.paletteStops;
+  const extraTextures = typeof doc === "string" ? null : doc.extraTextures;
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "lagopus-usdz-"));
   try {
     const usdaPath = path.join(tmpDir, "scene.usda");
@@ -2419,6 +2657,12 @@ function packageUsdz(doc, outUsdzPath) {
       const palettePath = path.join(tmpDir, "palette.png");
       fs.writeFileSync(palettePath, makeGradientPalettePng(paletteStops));
       packFiles.push("palette.png");
+    }
+    if (extraTextures && extraTextures.size > 0) {
+      for (const [texName, pngBuf] of extraTextures.entries()) {
+        fs.writeFileSync(path.join(tmpDir, texName), pngBuf);
+        packFiles.push(texName);
+      }
     }
 
     // Compile ASCII .usda -> binary Crate .usdc via Apple /usr/bin/usdcat (validates schema + 4-6x smaller & faster!)
@@ -2475,9 +2719,22 @@ function main() {
     helicoid: { file: "riemann-minimal-helicoid-6dof.usdz", fn: generateRiemannHelicoidUsdz },
     dyson: { file: "dyson-megastructure-orb-6dof.usdz", fn: generateDysonOrbUsdz },
     christmastree: { file: "christmas-grand-tree-6dof.usdz", fn: generateChristmasGrandTreeUsdz },
+    extrememenger: { file: "extreme-menger-level4-cathedral-6dof.usdz", fn: generateExtremeMengerLevel4Usdz },
+    extremekleinian: { file: "extreme-kleinian-cathedral-ultra-6dof.usdz", fn: generateExtremeKleinianCathedralUsdz },
+    extrememandelbulb: { file: "extreme-mandelbulb-ultra-240-6dof.usdz", fn: generateExtremeMandelbulb240Usdz },
+    extremehalvorsen: { file: "extreme-halvorsen-vortex-symphony-6dof.usdz", fn: generateExtremeHalvorsenSymphonyUsdz },
+    extremetorusbraid: { file: "extreme-fibonacci-torus-braid-6dof.usdz", fn: generateExtremeFibonacciTorusBraidUsdz },
+    extremedyson: { file: "extreme-matrioshka-dyson-swarm-6dof.usdz", fn: generateExtremeMatrioshkaDysonSwarmUsdz },
+    extremegyroid: { file: "extreme-dual-gyroid-labyrinth-6dof.usdz", fn: generateExtremeDualGyroidLabyrinthUsdz },
+    extremechristmas: { file: "extreme-christmas-cathedral-plaza-6dof.usdz", fn: generateExtremeChristmasCathedralPlazaUsdz },
   };
 
-  const keys = demo === "all" ? Object.keys(catalog) : [demo];
+  const keys =
+    demo === "all"
+      ? Object.keys(catalog)
+      : demo === "extreme"
+        ? Object.keys(catalog).filter((k) => k.startsWith("extreme"))
+        : [demo];
   for (const k of keys) {
     const entry = catalog[k];
     if (!entry) {
@@ -2492,4 +2749,1034 @@ function main() {
   }
 }
 
-main();
+// ============================================================================
+// EXTREME PERFORMANCE-LIMIT SERIES (8 Ultra-Dense 300K–780K+ Triangle Works)
+// ============================================================================
+
+// Helper: Build a 27x27x27 Level-3 Menger Sponge mesh (8,000 solid micro-cubes) with EXACT interior-face culling!
+function buildCulledMengerL3Mesh(name, material, totalSize, color) {
+  const N = 27;
+  const solid = new Uint8Array(N * N * N);
+  const idx3 = (x, y, z) => (z * N + y) * N + x;
+
+  function isMengerSolid(ix, iy, iz) {
+    let x = ix, y = iy, z = iz;
+    for (let lvl = 0; lvl < 3; lvl++) {
+      const mx = x % 3, my = y % 3, mz = z % 3;
+      if ((mx === 1 && my === 1) || (my === 1 && mz === 1) || (mx === 1 && mz === 1)) {
+        return false;
+      }
+      x = Math.floor(x / 3);
+      y = Math.floor(y / 3);
+      z = Math.floor(z / 3);
+    }
+    return true;
+  }
+
+  for (let z = 0; z < N; z++) {
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        if (isMengerSolid(x, y, z)) solid[idx3(x, y, z)] = 1;
+      }
+    }
+  }
+
+  const mesh = createMesh(name, material);
+  const cell = totalSize / N;
+  const half = totalSize * 0.5;
+  const h = cell * 0.5;
+
+  const dirs = [
+    { d: [1, 0, 0], n: [1, 0, 0], q: [[h, -h, -h], [h, h, -h], [h, h, h], [h, -h, h]] },
+    { d: [-1, 0, 0], n: [-1, 0, 0], q: [[-h, -h, h], [-h, h, h], [-h, h, -h], [-h, -h, -h]] },
+    { d: [0, 1, 0], n: [0, 1, 0], q: [[-h, h, -h], [-h, h, h], [h, h, h], [h, h, -h]] },
+    { d: [0, -1, 0], n: [0, -1, 0], q: [[-h, -h, h], [-h, -h, -h], [h, -h, -h], [h, -h, h]] },
+    { d: [0, 0, 1], n: [0, 0, 1], q: [[-h, -h, h], [h, -h, h], [h, h, h], [-h, h, h]] },
+    { d: [0, 0, -1], n: [0, 0, -1], q: [[h, -h, -h], [-h, -h, -h], [-h, h, -h], [h, h, -h]] },
+  ];
+
+  for (let z = 0; z < N; z++) {
+    const cz = -half + (z + 0.5) * cell;
+    for (let y = 0; y < N; y++) {
+      const cy = -half + (y + 0.5) * cell;
+      for (let x = 0; x < N; x++) {
+        if (!solid[idx3(x, y, z)]) continue;
+        const cx = -half + (x + 0.5) * cell;
+        for (const f of dirs) {
+          const nx = x + f.d[0], ny = y + f.d[1], nz = z + f.d[2];
+          if (nx >= 0 && nx < N && ny >= 0 && ny < N && nz >= 0 && nz < N && solid[idx3(nx, ny, nz)]) {
+            continue; // Cull hidden shared interior face!
+          }
+          const base = mesh.points.length;
+          for (const q of f.q) {
+            mesh.points.push([cx + q[0], cy + q[1], cz + q[2]]);
+            mesh.normals.push(f.n);
+          }
+          if (mesh.colors.length === 0) mesh.colors.push(color);
+          mesh.faceCounts.push(4);
+          mesh.faceIndices.push(base, base + 1, base + 2, base + 3);
+        }
+      }
+    }
+  }
+  // Ensure colors has at least 1 sample for direct-RGB material resolver (or full array if <= 45K)
+  if (mesh.points.length <= 45000) {
+    mesh.colors = Array.from({ length: mesh.points.length }, () => color);
+  }
+  return mesh;
+}
+
+// 16. EXTREME 1: Level-4 (81x81x81 = 160,000 Micro-Cubes, ~460K Exposed Quads / ~920K Triangles!) Animated Menger Cathedral
+function generateExtremeMengerLevel4Usdz() {
+  const yCenter = 0.50;
+  const macroStep = 0.145;
+  const blockSize = 0.142;
+
+  console.log("  → Building 20 face-culled Level-3 Menger Towers (81x81x81 = 160,000 micro-cubes)...");
+  const towerNodes = [];
+  let idx = 0;
+  let totalQuads = 0;
+  for (let ix = -1; ix <= 1; ix++) {
+    for (let iy = -1; iy <= 1; iy++) {
+      for (let iz = -1; iz <= 1; iz++) {
+        const zeros = (ix === 0 ? 1 : 0) + (iy === 0 ? 1 : 0) + (iz === 0 ? 1 : 0);
+        if (zeros >= 2) continue; // 20 Menger macro positions
+        const isCorner = zeros === 0;
+        const palette = isCorner
+          ? { mat: "BrassGoldMat", col: [0.96, 0.78, 0.28] }
+          : (Math.abs(ix) + Math.abs(iy) * 2 + Math.abs(iz) * 3) % 2 === 0
+            ? { mat: "CrystalGlassMat", col: [0.14, 0.52, 0.98] }
+            : { mat: "SculptureMat", col: [0.10, 0.80, 0.58] };
+        const m = buildCulledMengerL3Mesh(`MengerL4_Tower_${idx}`, palette.mat, blockSize, palette.col);
+        totalQuads += m.faceCounts.length;
+
+        const basePos = [ix * macroStep, iy * macroStep, iz * macroStep];
+        const expandedPos = vecScale(basePos, 1.22);
+        const spinDir = idx % 2 === 0 ? 360 : -360;
+        const phaseShift = isCorner ? 0.0 : 0.7;
+        towerNodes.push({
+          kind: "xform",
+          name: `MengerL4_KineticTower_${idx}`,
+          xform: {
+            translateSamples: waveVec3Samples(basePos, expandedPos, 1, phaseShift, 360),
+            rotateYSamples: spinSamples(spinDir),
+          },
+          children: [m],
+        });
+        idx++;
+      }
+    }
+  }
+  console.log(`  ✓ Built Level-4 Menger Cathedral: 160,000 micro-cubes -> ${totalQuads.toLocaleString()} exposed quads (${(totalQuads * 2).toLocaleString()} triangles)`);
+
+  const coreStar = createMesh("MengerL4_CoreDiamond", "EmissiveCoreMat");
+  addStar3D(coreStar, [0, 0, 0], 0.088, 0.036, 0.036, 8, [1.0, 0.86, 0.34]);
+
+  const stage = {
+    kind: "xform",
+    name: "MengerL4_Stage",
+    xform: {
+      translate: [0, yCenter, 0],
+      rotateX: 20,
+      rotateZ: 16,
+      rotateYSamples: spinSamples(360),
+    },
+    children: [coreStar, ...towerNodes],
+  };
+
+  return buildUsdaDocument([...buildMuseumPlinth(0.36, 0.0), stage], {
+    endTimeCode: LOOP_END,
+    rootSpin: false,
+    metallic: 0.78,
+    roughness: 0.16,
+    clearcoat: 0.92,
+  });
+}
+
+// 17. EXTREME 2: 248^3 (15.25M Voxels!) Pseudo-Kleinian / Apollonian Fractal Cathedral Sanctuary
+function generateExtremeKleinianCathedralUsdz() {
+  const yCenter = 0.48;
+  console.log("  → Extracting extreme 248³ (15.25M voxels) Pseudo-Kleinian Fractal Cathedral Surface Net...");
+  const cathedralMesh = extractKleinianCathedralMesh({
+    gridN: 248,
+    bound: 1.04,
+    scale: 0.38,
+    yOffset: 0.0,
+  });
+  console.log(
+    `  ✓ Extracted Kleinian Cathedral: ${cathedralMesh.points.length.toLocaleString()} vertices, ${cathedralMesh.faceCounts.length.toLocaleString()} smooth quads`
+  );
+
+  const sanctumSun = createMesh("KleinianSanctumSun", "EmissiveCoreMat");
+  addStar3D(sanctumSun, [0, 0, 0], 0.082, 0.034, 0.032, 8, [1.0, 0.88, 0.38]);
+
+  // 20 glowing sanctuary lanterns nestled along the vaulted cathedral arches
+  const lanterns = createMesh("KleinianVaultLanterns", "EmissiveCoreMat");
+  for (let i = 0; i < 20; i++) {
+    const ph = i * 2.399963;
+    const cz = 1 - (2 * (i + 0.5)) / 20;
+    const sr = Math.sqrt(Math.max(0, 1 - cz * cz));
+    const r = 0.24;
+    addSphere(lanterns, [Math.cos(ph) * sr * r, cz * r, Math.sin(ph) * sr * r], 0.011, 10, 14, [0.30, 0.96, 1.0]);
+  }
+
+  const ringNodes = [
+    { name: "KleinianAstrolabeA", r: 0.43, tiltX: 28, tiltZ: -18, spin: -360 },
+    { name: "KleinianAstrolabeB", r: 0.455, tiltX: -34, tiltZ: 24, spin: 360 },
+    { name: "KleinianAstrolabeC", r: 0.48, tiltX: 62, tiltZ: 12, spin: -720 },
+  ].map((rg, idx) => {
+    const m = createMesh(`${rg.name}_Ring`, "BrassGoldMat");
+    const pts = [];
+    for (let i = 0; i < 96; i++) {
+      const a = (i / 96) * Math.PI * 2;
+      pts.push([Math.cos(a) * rg.r, 0, Math.sin(a) * rg.r]);
+    }
+    addTube(m, pts, 0.0046, 8, true, () => [0.96, 0.78, 0.28]);
+    const gems = createMesh(`${rg.name}_Gems`, "EmissiveCoreMat");
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2;
+      addOctahedron(gems, [Math.cos(a) * rg.r, 0, Math.sin(a) * rg.r], 0.014, idx % 2 === 0 ? [1.0, 0.84, 0.32] : [0.26, 0.94, 1.0]);
+    }
+    return {
+      kind: "xform",
+      name: `${rg.name}_Tilt`,
+      xform: { translate: [0, yCenter, 0], rotateX: rg.tiltX, rotateZ: rg.tiltZ },
+      children: [{
+        kind: "xform",
+        name: `${rg.name}_Spin`,
+        xform: { rotateYSamples: spinSamples(rg.spin) },
+        children: [m, gems],
+      }],
+    };
+  });
+
+  const stage = {
+    kind: "xform",
+    name: "KleinianCathedralStage",
+    xform: {
+      translate: [0, yCenter, 0],
+      rotateYSamples: spinSamples(360),
+    },
+    children: [
+      cathedralMesh,
+      {
+        kind: "xform",
+        name: "SanctumPulse",
+        xform: {
+          rotateYSamples: spinSamples(-720),
+          scaleSamples: waveScaleSamples(0.92, 1.12),
+        },
+        children: [sanctumSun, lanterns],
+      },
+    ],
+  };
+
+  const kleinianPalette = [
+    [0.00, [0.06, 0.14, 0.42]], // Midnight sapphire nave
+    [0.26, [0.08, 0.56, 0.86]], // Cobalt rose-window blue
+    [0.52, [0.10, 0.84, 0.64]], // Cathedral emerald verdigris
+    [0.78, [0.98, 0.78, 0.26]], // Gilded 24K vault ribs
+    [1.00, [0.95, 0.26, 0.52]], // Crimson stained-glass crown
+  ];
+  return buildUsdaDocument([...buildMuseumPlinth(0.36, 0.0), stage, ...ringNodes], {
+    endTimeCode: LOOP_END,
+    rootSpin: false,
+    metallic: 0.66,
+    roughness: 0.18,
+    clearcoat: 0.94,
+    paletteStops: kleinianPalette,
+  });
+}
+
+// 18. EXTREME 3: 240^3 (13.82M Voxels!) Sub-Millimeter Power-8 3D Mandelbulb Masterpiece (~500K Triangles)
+function generateExtremeMandelbulb240Usdz() {
+  const yCenter = 0.48;
+  console.log("  → Extracting extreme 240³ (13.82M voxels) Sub-Millimeter Power-8 3D Mandelbulb...");
+  const bulbMesh = extractMandelbulbMesh({
+    gridN: 240,
+    bound: 1.28,
+    isoLevel: 0.0042,
+    scale: 0.31,
+    yOffset: 0.0,
+    power: 8,
+  });
+  console.log(
+    `  ✓ Extracted Ultra Mandelbulb: ${bulbMesh.points.length.toLocaleString()} vertices, ${bulbMesh.faceCounts.length.toLocaleString()} smooth quads`
+  );
+
+  const bulbNode = {
+    kind: "xform",
+    name: "UltraMandelbulbCore",
+    xform: {
+      translate: [0, yCenter, 0],
+      rotateYSamples: spinSamples(360),
+      rotateXSamples: waveScalarSamples(10, -10),
+      scaleSamples: waveScaleSamples(0.98, 1.04),
+    },
+    children: [bulbMesh],
+  };
+
+  const haloNodes = [
+    { name: "UltraBulbHaloA", r: 0.42, tiltX: 26, tiltZ: 14, spin: -360, col: [0.24, 0.94, 1.0] },
+    { name: "UltraBulbHaloB", r: 0.45, tiltX: -32, tiltZ: -20, spin: 720, col: [1.0, 0.82, 0.28] },
+    { name: "UltraBulbHaloC", r: 0.48, tiltX: 58, tiltZ: -8, spin: -720, col: [0.96, 0.34, 0.72] },
+  ].map((h) => {
+    const ring = createMesh(`${h.name}_Brass`, "BrassGoldMat");
+    const pts = [];
+    for (let i = 0; i < 96; i++) {
+      const a = (i / 96) * Math.PI * 2;
+      pts.push([Math.cos(a) * h.r, 0, Math.sin(a) * h.r]);
+    }
+    addTube(ring, pts, 0.0048, 8, true, () => [0.96, 0.78, 0.30]);
+    for (let tk = 0; tk < 36; tk++) {
+      const a = (tk / 36) * Math.PI * 2;
+      addSphere(ring, [Math.cos(a) * (h.r + 0.006), 0, Math.sin(a) * (h.r + 0.006)], 0.0026, 5, 6, [1.0, 0.84, 0.36]);
+    }
+    const sats = createMesh(`${h.name}_Sats`, "EmissiveCoreMat");
+    for (let s = 0; s < 5; s++) {
+      const a = (s / 5) * Math.PI * 2;
+      addOctahedron(sats, [Math.cos(a) * h.r, 0, Math.sin(a) * h.r], 0.017, h.col);
+    }
+    return {
+      kind: "xform",
+      name: `${h.name}_Tilt`,
+      xform: { translate: [0, yCenter, 0], rotateX: h.tiltX, rotateZ: h.tiltZ },
+      children: [{
+        kind: "xform",
+        name: `${h.name}_Spin`,
+        xform: { rotateYSamples: spinSamples(h.spin) },
+        children: [ring, sats],
+      }],
+    };
+  });
+
+  const ultraBulbPalette = [
+    [0.00, [0.08, 0.06, 0.30]], // Abyssal violet-indigo canyons
+    [0.24, [0.12, 0.38, 0.90]], // Royal sapphire folds
+    [0.48, [0.06, 0.84, 0.74]], // Iridescent emerald-aqua florets
+    [0.74, [0.98, 0.78, 0.24]], // Burnished 24K gold ridges
+    [1.00, [0.98, 0.26, 0.54]], // Ruby-magenta fractal buds
+  ];
+  return buildUsdaDocument([...buildMuseumPlinth(0.36, 0.0), bulbNode, ...haloNodes], {
+    endTimeCode: LOOP_END,
+    rootSpin: false,
+    metallic: 0.64,
+    roughness: 0.18,
+    clearcoat: 0.94,
+    paletteStops: ultraBulbPalette,
+  });
+}
+
+// 19. EXTREME 4: 36-Ribbon Halvorsen 3-Wing Chaotic Strange Attractor Symphony (~388K Vertices / ~776K Triangles!)
+export function generateExtremeHalvorsenSymphonyUsdz() {
+  const yCenter = 0.48;
+  const aParam = 1.4;
+
+  function rk4Halvorsen(x, y, z, h) {
+    const f = (px, py, pz) => [
+      -aParam * px - 4 * py - 4 * pz - py * py,
+      -aParam * py - 4 * pz - 4 * px - pz * pz,
+      -aParam * pz - 4 * px - 4 * py - px * px,
+    ];
+    const k1 = f(x, y, z);
+    const k2 = f(x + k1[0] * h * 0.5, y + k1[1] * h * 0.5, z + k1[2] * h * 0.5);
+    const k3 = f(x + k2[0] * h * 0.5, y + k2[1] * h * 0.5, z + k2[2] * h * 0.5);
+    const k4 = f(x + k3[0] * h, y + k3[1] * h, z + k3[2] * h);
+    return [
+      x + (h / 6) * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]),
+      y + (h / 6) * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]),
+      z + (h / 6) * (k1[2] + 2 * k2[2] + 2 * k3[2] + k4[2]),
+    ];
+  }
+
+  // Orient (1,1,1) symmetry axis along +Y so the 3 trefoil vortex funnels radiate symmetrically at 120 deg!
+  const axisY = vecNorm([1, 1, 1]);
+  const axisX = vecNorm([1, -1, 0]);
+  const axisZ = vecNorm(vecCross(axisX, axisY));
+  const sc = 0.032;
+
+  function mapHalvorsenPt(x, y, z) {
+    // Center around attractor centroid (-2.8, -2.8, -2.8)
+    const p = [x + 2.8, y + 2.8, z + 2.8];
+    return [
+      vecDot(p, axisX) * sc,
+      vecDot(p, axisY) * sc + yCenter,
+      vecDot(p, axisZ) * sc,
+    ];
+  }
+
+  console.log("  → Integrating 36 high-precision RK4 Halvorsen 3-wing vortex ribbons (~388,800 vertices)...");
+  const numStrands = 36;
+  const stepsPerStrand = 1200;
+  const colorBuckets = 12;
+  const bucketMeshes = Array.from({ length: colorBuckets }, (_, b) =>
+    createMesh(`HalvorsenJewelGroup_${b}`, b % 4 === 0 ? "BrassGoldMat" : "SculptureMat")
+  );
+  const cometPaths = [];
+
+  for (let s = 0; s < numStrands; s++) {
+    const ang = (s / numStrands) * Math.PI * 2;
+    let x = -1.48 + Math.cos(ang) * 0.42;
+    let y = -1.51 + Math.sin(ang) * 0.42;
+    let z = 2.04 + Math.cos(ang * 3) * 0.25;
+    for (let w = 0; w < 700; w++) [x, y, z] = rk4Halvorsen(x, y, z, 0.0045);
+
+    const pts = [];
+    for (let i = 0; i < stepsPerStrand; i++) {
+      [x, y, z] = rk4Halvorsen(x, y, z, 0.0042);
+      pts.push(mapHalvorsenPt(x, y, z));
+    }
+    const bIdx = s % colorBuckets;
+    const hue = (bIdx / colorBuckets) * 0.92;
+    const col = bIdx % 4 === 0 ? [0.96, 0.78, 0.28] : hslToRgb(hue, 0.88, 0.54);
+    addTube(
+      bucketMeshes[bIdx],
+      pts,
+      0.0044,
+      9,
+      false,
+      () => col,
+      (u) => 0.0044 * (0.65 + 0.45 * Math.sin(u * Math.PI))
+    );
+    if (s % 3 === 0) cometPaths.push({ pts, hue });
+  }
+
+  // 12 Emissive Comet Orbs gliding slowly & continuously along the 3 vortex funnels (720 Catmull-Rom spline keys @ 90Hz!)
+  const cometNodes = cometPaths.map((cp, idx) => {
+    const orb = createMesh(`HalvorsenComet_${idx}`, "EmissiveCoreMat");
+    addSphere(orb, [0, 0, 0], 0.015, 10, 14, hslToRgb((cp.hue + 0.08) % 1, 0.90, 0.74));
+    const startIdx = (idx * 75) % (cp.pts.length - 120);
+    const arcPts = extractUniformArcSegment(cp.pts, startIdx, 0.34, 240);
+    const arcSpan = arcPts.length - 1;
+    const samples = buildSampleTimes(720).map((t) => {
+      const ph = (t / LOOP_PERIOD) * Math.PI * 2 + idx * 0.523598;
+      const w = (1 - Math.cos(ph)) * 0.5;
+      return [t, samplePolylineSmooth(arcPts, w * arcSpan)];
+    });
+    return {
+      kind: "xform",
+      name: `HalvorsenCometTrack_${idx}`,
+      xform: { translateSamples: samples },
+      children: [orb],
+    };
+  });
+
+  const stage = {
+    kind: "xform",
+    name: "HalvorsenSymphonyStage",
+    xform: { rotateYSamples: spinSamples(360) },
+    children: [...bucketMeshes, ...cometNodes],
+  };
+
+  return buildUsdaDocument([...buildMuseumPlinth(0.36, 0.0), stage], {
+    endTimeCode: LOOP_END,
+    rootSpin: false,
+    metallic: 0.76,
+    roughness: 0.16,
+    clearcoat: 0.92,
+  });
+}
+
+// 20. EXTREME 5: Multi-Layered Braided Cable-Stay (8,13) + (13,21) Fibonacci Torus-Knot Filigree (~440K Triangles!)
+function generateExtremeFibonacciTorusBraidUsdz() {
+  const yCenter = 0.48;
+
+  function evalTorusKnot(p, q, R, rTube, t) {
+    const qt = q * t;
+    const pt = p * t;
+    const rad = R + rTube * Math.cos(qt);
+    return [rad * Math.cos(pt), rTube * Math.sin(qt), rad * Math.sin(pt)];
+  }
+
+  console.log("  → Weaving 6-strand helical micro-cable braid around (8,13) & (13,21) Fibonacci Torus Knots...");
+
+  // 1. Inner Blazing (5, 8) Golden Plasma Core Knot
+  const innerPlasma = createMesh("FibonacciCoreKnot_5_8", "EmissiveCoreMat");
+  const corePts = [];
+  for (let i = 0; i < 900; i++) {
+    corePts.push(evalTorusKnot(5, 8, 0.125, 0.048, (i / 900) * Math.PI * 2));
+  }
+  addTube(innerPlasma, corePts, 0.0055, 8, true, () => [1.0, 0.86, 0.36]);
+
+  // 2. Mid-Shell 6-Strand Twisted Cable Braid around an (8, 13) Fibonacci Torus Knot (6 * 2,400 * 9 = 129,600 verts!)
+  const spineN = 2400;
+  const spinePts = [];
+  for (let i = 0; i < spineN; i++) {
+    spinePts.push(evalTorusKnot(8, 13, 0.225, 0.082, (i / spineN) * Math.PI * 2));
+  }
+  // Compute smooth moving frame along spinePts to wrap 6 micro-cables helically!
+  const braidColors = [
+    { name: "BraidGoldA", mat: "BrassGoldMat", col: [0.97, 0.79, 0.28] },
+    { name: "BraidSapphireA", mat: "SculptureMat", col: [0.14, 0.54, 0.98] },
+    { name: "BraidEmeraldA", mat: "SculptureMat", col: [0.08, 0.84, 0.62] },
+    { name: "BraidGoldB", mat: "BrassGoldMat", col: [0.95, 0.74, 0.24] },
+    { name: "BraidAmethystB", mat: "SculptureMat", col: [0.68, 0.26, 0.96] },
+    { name: "BraidRubyB", mat: "SculptureMat", col: [0.94, 0.20, 0.42] },
+  ];
+  const braidPaths = Array.from({ length: 6 }, () => []);
+  let prevT = null, frameN = null;
+  const braidR = 0.0115;
+  const braidTwists = 112; // integer twist count so closed loop joins seamlessly!
+  for (let i = 0; i < spineN; i++) {
+    const pPrev = spinePts[(i - 1 + spineN) % spineN];
+    const pNext = spinePts[(i + 1) % spineN];
+    const tang = vecNorm(vecSub(pNext, pPrev));
+    if (!frameN) {
+      frameN = vecNorm(vecCross(tang, [0, 1, 0]));
+    } else {
+      const axis = vecCross(prevT, tang);
+      const axLen = Math.hypot(axis[0], axis[1], axis[2]);
+      if (axLen > 1e-6) {
+        const k = vecScale(axis, 1 / axLen);
+        const c = Math.max(-1, Math.min(1, vecDot(prevT, tang)));
+        const s = Math.sqrt(Math.max(0, 1 - c * c));
+        frameN = vecNorm(
+          vecAdd(
+            vecAdd(vecScale(frameN, c), vecScale(vecCross(k, frameN), s)),
+            vecScale(k, vecDot(k, frameN) * (1 - c))
+          )
+        );
+      }
+      frameN = vecNorm(vecSub(frameN, vecScale(tang, vecDot(frameN, tang))));
+    }
+    prevT = tang;
+    const binorm = vecNorm(vecCross(frameN, tang));
+    const twistBase = (i / spineN) * Math.PI * 2 * braidTwists;
+    for (let s = 0; s < 6; s++) {
+      const a = twistBase + (s / 6) * Math.PI * 2;
+      const off = vecAdd(vecScale(frameN, Math.cos(a) * braidR), vecScale(binorm, Math.sin(a) * braidR));
+      braidPaths[s].push(vecAdd(spinePts[i], off));
+    }
+  }
+  const braidMeshes = braidColors.map((bc, s) => {
+    const m = createMesh(bc.name, bc.mat);
+    addTube(m, braidPaths[s], 0.0038, 9, true, () => bc.col);
+    return m;
+  });
+
+  // 3. Outer Counter-Rotating (13, 21) Fibonacci Lace Cage (3 * 2,600 * 8 = 62,400 verts!) + 39 Glowing Pearls
+  const outerMeshes = [0, 1, 2].map((k) => {
+    const m = createMesh(`OuterFibonacciCage_${k}`, k === 0 ? "BrassGoldMat" : "CrystalGlassMat");
+    const col = k === 0 ? [0.96, 0.78, 0.28] : k === 1 ? [0.20, 0.86, 0.96] : [0.88, 0.36, 0.82];
+    const pts = [];
+    const N = 2600;
+    const phase = (k / 3) * ((Math.PI * 2) / 13);
+    for (let i = 0; i < N; i++) {
+      pts.push(evalTorusKnot(13, 21, 0.33, 0.095, (i / N) * Math.PI * 2 + phase));
+    }
+    addTube(m, pts, 0.0032, 8, true, () => col);
+    return m;
+  });
+
+  const outerPearls = createMesh("OuterFibonacciPearls", "EmissiveCoreMat");
+  for (let i = 0; i < 39; i++) {
+    const p = evalTorusKnot(13, 21, 0.33, 0.095, (i / 39) * Math.PI * 2);
+    addSphere(outerPearls, p, 0.0095, 8, 12, i % 2 === 0 ? [1.0, 0.86, 0.36] : [0.28, 0.96, 1.0]);
+  }
+
+  const nodes = [
+    ...buildMuseumPlinth(0.36, 0.0),
+    {
+      kind: "xform",
+      name: "FibonacciCrownTilt",
+      xform: { translate: [0, yCenter + 0.04, 0], rotateX: 28, rotateZ: -10 },
+      children: [
+        {
+          kind: "xform",
+          name: "InnerPlasmaSpin",
+          xform: { rotateYSamples: spinSamples(-720) },
+          children: [innerPlasma],
+        },
+        {
+          kind: "xform",
+          name: "MidBraidedKnotSpin",
+          xform: {
+            rotateYSamples: spinSamples(360),
+            rotateXSamples: waveScalarSamples(10, -10),
+          },
+          children: braidMeshes,
+        },
+        {
+          kind: "xform",
+          name: "OuterFibonacciCageSpin",
+          xform: { rotateYSamples: spinSamples(-360) },
+          children: [...outerMeshes, outerPearls],
+        },
+      ],
+    },
+  ];
+
+  return buildUsdaDocument(nodes, {
+    endTimeCode: LOOP_END,
+    rootSpin: false,
+    metallic: 0.80,
+    roughness: 0.14,
+    clearcoat: 0.94,
+  });
+}
+
+// 21. EXTREME 6: Kardashev Type-II Matrioshka Dyson Swarm (3x 320-Panel Geodesic Shells + 324 Keplerian Swarm Mirrors!)
+function generateExtremeMatrioshkaDysonSwarmUsdz() {
+  const yCenter = 0.50;
+  const phi = (1 + Math.sqrt(5)) / 2;
+
+  // Subdivide icosahedron 2x -> 20 * 16 = 320 geodesic triangles per shell!
+  const icoVerts = [
+    [-1, phi, 0], [1, phi, 0], [-1, -phi, 0], [1, -phi, 0],
+    [0, -1, phi], [0, 1, phi], [0, -1, -phi], [0, 1, -phi],
+    [phi, 0, -1], [phi, 0, 1], [-phi, 0, -1], [-phi, 0, 1],
+  ].map(vecNorm);
+  let faces = [
+    [0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11],
+    [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
+    [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9],
+    [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
+  ].map(([a, b, c]) => [icoVerts[a], icoVerts[b], icoVerts[c]]);
+
+  for (let sub = 0; sub < 2; sub++) {
+    const next = [];
+    for (const [a, b, c] of faces) {
+      const ab = vecNorm(vecAdd(a, b));
+      const bc = vecNorm(vecAdd(b, c));
+      const ca = vecNorm(vecAdd(c, a));
+      next.push([a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]);
+    }
+    faces = next; // 320 faces!
+  }
+
+  console.log("  → Assembling 3x 320-panel Matrioshka Dyson Shells + 9 Keplerian Swarm Rings (324 collector mirrors)...");
+
+  // Blazing Neutron Star + 4 Twisted Solar Prominence Loops
+  const starCore = createMesh("MatrioshkaStarCore", "EmissiveCoreMat");
+  addSphere(starCore, [0, 0, 0], 0.085, 28, 40, [1.0, 0.90, 0.48]);
+  for (let l = 0; l < 4; l++) {
+    const a0 = (l / 4) * Math.PI * 2;
+    const loopPts = [];
+    for (let i = 0; i <= 40; i++) {
+      const u = (i / 40) * Math.PI;
+      const r = 0.08 + Math.sin(u) * 0.055;
+      const y = Math.cos(u) * 0.065;
+      loopPts.push([Math.cos(a0 + u * 0.3) * r, y, Math.sin(a0 + u * 0.3) * r]);
+    }
+    addTube(starCore, loopPts, 0.0036, 7, false, () => [1.0, 0.64, 0.22]);
+  }
+  const starNode = {
+    kind: "xform",
+    name: "MatrioshkaStarPulse",
+    xform: {
+      translate: [0, yCenter, 0],
+      rotateYSamples: spinSamples(720),
+      scaleSamples: waveScaleSamples(0.94, 1.10),
+    },
+    children: [starCore],
+  };
+
+  // 9 Independently Tilted & Counter-Rotating Inner Keplerian Swarm Rings (324 Faceted Solar Mirrors!)
+  const swarmNodes = Array.from({ length: 9 }, (_, rIdx) => {
+    const r = 0.145 + (rIdx % 3) * 0.032;
+    const count = 32 + (rIdx % 3) * 4; // 32..40 -> 324 mirrors total
+    const frame = createMesh(`SwarmMirrorsGold_${rIdx}`, "BrassGoldMat");
+    const sails = createMesh(`SwarmMirrorsSail_${rIdx}`, "EmissiveCoreMat");
+    const sCol = rIdx % 2 === 0 ? [0.22, 0.92, 1.0] : [1.0, 0.80, 0.28];
+    for (let k = 0; k < count; k++) {
+      const a = (k / count) * Math.PI * 2;
+      const pos = [Math.cos(a) * r, 0, Math.sin(a) * r];
+      addOctahedron(frame, pos, 0.0075, [0.96, 0.78, 0.28]);
+      addOctahedron(sails, [Math.cos(a) * (r * 0.97), 0, Math.sin(a) * (r * 0.97)], 0.0052, sCol);
+    }
+    return {
+      kind: "xform",
+      name: `SwarmRingTilt_${rIdx}`,
+      xform: {
+        translate: [0, yCenter, 0],
+        rotateX: -65 + rIdx * 16.5,
+        rotateZ: (rIdx * 37) % 90 - 45,
+      },
+      children: [{
+        kind: "xform",
+        name: `SwarmRingSpin_${rIdx}`,
+        xform: { rotateYSamples: spinSamples(rIdx % 2 === 0 ? 720 : -720) },
+        children: [frame, sails],
+      }],
+    };
+  });
+
+  // 3 High-Frequency 320-Face Geodesic Megastructure Shells
+  const shellDefs = [
+    { name: "MatrioshkaShellA", r: 0.255, mod: 3, spin: 360, tiltX: 16, col: [0.10, 0.78, 0.96] },
+    { name: "MatrioshkaShellB", r: 0.340, mod: 2, spin: -360, tiltX: -22, col: [0.14, 0.46, 0.94] },
+    { name: "MatrioshkaShellC", r: 0.425, mod: 3, spin: 360, tiltX: 10, col: [0.46, 0.22, 0.88] },
+  ];
+
+  const shellNodes = shellDefs.map((sd, sIdx) => {
+    const frameMesh = createMesh(`${sd.name}_GoldTruss`, "BrassGoldMat");
+    const sailMesh = createMesh(`${sd.name}_CrystalPanels`, "CrystalGlassMat");
+    sailMesh.doubleSided = true;
+
+    for (let fIdx = 0; fIdx < faces.length; fIdx++) {
+      const [va, vb, vc] = faces[fIdx];
+      const centUnit = vecNorm(vecAdd(vecAdd(va, vb), vc));
+      // Carve wide equatorial & polar observation bands so inner swarm & star shine through!
+      if (Math.abs(centUnit[1]) < 0.20 + sIdx * 0.04 || (fIdx + sIdx) % sd.mod === 0) continue;
+
+      const pa = vecScale(va, sd.r);
+      const pb = vecScale(vb, sd.r);
+      const pc = vecScale(vc, sd.r);
+      const center = vecScale(vecAdd(vecAdd(pa, pb), pc), 1 / 3);
+      const nrm = vecNorm(center);
+
+      const strutR = 0.0018 + sIdx * 0.0005;
+      addTube(frameMesh, [pa, pb], strutR, 5, false, () => [0.96, 0.78, 0.28]);
+      addTube(frameMesh, [pb, pc], strutR, 5, false, () => [0.96, 0.78, 0.28]);
+      addTube(frameMesh, [pc, pa], strutR, 5, false, () => [0.96, 0.78, 0.28]);
+
+      const ia = vecAdd(center, vecScale(vecSub(pa, center), 0.46));
+      const ib = vecAdd(center, vecScale(vecSub(pb, center), 0.46));
+      const ic = vecAdd(center, vecScale(vecSub(pc, center), 0.46));
+      for (const q of [[pa, pb, ib, ia], [pb, pc, ic, ib], [pc, pa, ia, ic]]) {
+        const base = sailMesh.points.length;
+        for (const p of q) {
+          sailMesh.points.push(p);
+          sailMesh.normals.push(nrm);
+          sailMesh.colors.push(sd.col);
+        }
+        sailMesh.faceCounts.push(4);
+        sailMesh.faceIndices.push(base, base + 1, base + 2, base + 3);
+      }
+    }
+    return {
+      kind: "xform",
+      name: `${sd.name}_Tilt`,
+      xform: { translate: [0, yCenter, 0], rotateX: sd.tiltX },
+      children: [{
+        kind: "xform",
+        name: `${sd.name}_Spin`,
+        xform: { rotateYSamples: spinSamples(sd.spin) },
+        children: [frameMesh, sailMesh],
+      }],
+    };
+  });
+
+  return buildUsdaDocument([...buildMuseumPlinth(0.38, 0.0), starNode, ...swarmNodes, ...shellNodes], {
+    endTimeCode: LOOP_END,
+    rootSpin: false,
+    metallic: 0.80,
+    roughness: 0.14,
+    clearcoat: 0.94,
+  });
+}
+
+// 22. EXTREME 7: 208^3 Dual-Network Interpenetrating Schoen Gyroid Hyper-Coral Labyrinth (~680K Triangles!)
+function generateExtremeDualGyroidLabyrinthUsdz() {
+  const yCenter = 0.48;
+  console.log("  → Extracting extreme 208³ Dual-Network Schoen Gyroid Hyper-Coral Labyrinth...");
+  const labyrinthMesh = extractDualGyroidLabyrinthMesh({
+    gridN: 208,
+    bound: 1.02,
+    scale: 0.38,
+    yOffset: 0.0,
+  });
+  console.log(
+    `  ✓ Extracted Dual-Gyroid Labyrinth: ${labyrinthMesh.points.length.toLocaleString()} vertices, ${labyrinthMesh.faceCounts.length.toLocaleString()} smooth quads`
+  );
+
+  const coreSun = createMesh("DualGyroidSun", "EmissiveCoreMat");
+  addSphere(coreSun, [0, 0, 0], 0.075, 22, 32, [1.0, 0.88, 0.38]);
+
+  const pearls = createMesh("DualGyroidPearls", "EmissiveCoreMat");
+  for (let i = 0; i < 28; i++) {
+    const ph = i * 2.399963;
+    const cz = 1 - (2 * (i + 0.5)) / 28;
+    const sr = Math.sqrt(Math.max(0, 1 - cz * cz));
+    const r = 0.16 + (i % 3) * 0.055;
+    addSphere(pearls, [Math.cos(ph) * sr * r, cz * r, Math.sin(ph) * sr * r], 0.011, 8, 12, [0.28, 0.98, 0.90]);
+  }
+
+  const stage = {
+    kind: "xform",
+    name: "DualGyroidStage",
+    xform: {
+      translate: [0, yCenter, 0],
+      rotateYSamples: spinSamples(360),
+    },
+    children: [
+      labyrinthMesh,
+      {
+        kind: "xform",
+        name: "DualGyroidCorePulse",
+        xform: {
+          scaleSamples: waveScaleSamples(0.92, 1.14),
+        },
+        children: [coreSun, pearls],
+      },
+    ],
+  };
+
+  const dualPalette = [
+    [0.00, [0.05, 0.24, 0.54]], // Network A deep sapphire
+    [0.24, [0.08, 0.86, 0.74]], // Network A bioluminescent turquoise-emerald
+    [0.48, [0.22, 0.96, 0.58]], // Network A sunlit jade
+    [0.54, [0.64, 0.14, 0.68]], // Network B royal amethyst
+    [0.78, [0.98, 0.54, 0.22]], // Network B fiery coral
+    [1.00, [1.00, 0.84, 0.28]], // Network B 24K gold outer rims
+  ];
+  return buildUsdaDocument([...buildMuseumPlinth(0.36, 0.0), stage], {
+    endTimeCode: LOOP_END,
+    rootSpin: false,
+    metallic: 0.60,
+    roughness: 0.19,
+    clearcoat: 0.94,
+    paletteStops: dualPalette,
+  });
+}
+
+// 23. EXTREME 8: Monumental Winter Cathedral Plaza Diorama (18-Tier 340-Bough Tree + 12 Gothic Arches + 260 Lights + 64 Gifts!)
+function generateExtremeChristmasCathedralPlazaUsdz() {
+  const plazaR = 0.54;
+  const plazaY = 0.065;
+  const treeHeight = 0.96;
+
+  console.log("  → Constructing Monumental Winter Cathedral Plaza Diorama (18-tier tree + 12 Gothic arches + 260 lights + 64 gifts)...");
+
+  // 1. Grand Stepped Plaza Base + Snow-Dusted Promenade Ring
+  const plinthNodes = buildMuseumPlinth(plazaR, 0.0);
+  const snowRing = createMesh("PlazaSnowPromenade", "SculptureMat");
+  addCylinder(snowRing, [0, plazaY + 0.004, 0], plazaR * 0.88, plazaR * 0.90, 0.008, 64, [0.86, 0.92, 0.98]);
+
+  // 2. 12 Illuminated Gothic / Art-Deco Colonnade Arches encircling the Plaza Perimeter!
+  const archStone = createMesh("GothicPlazaColonnade", "ObsidianBaseMat");
+  const archGold = createMesh("GothicPlazaGoldTracery", "BrassGoldMat");
+  const archLanterns = createMesh("GothicPlazaRoseLanterns", "EmissiveCoreMat");
+  const numArches = 12;
+  const archRad = 0.455;
+  for (let i = 0; i < numArches; i++) {
+    const a0 = (i / numArches) * Math.PI * 2;
+    const a1 = ((i + 0.72) / numArches) * Math.PI * 2;
+    const aMid = (a0 + a1) * 0.5;
+    const p0 = [Math.cos(a0) * archRad, plazaY + 0.11, Math.sin(a0) * archRad];
+    const p1 = [Math.cos(a1) * archRad, plazaY + 0.11, Math.sin(a1) * archRad];
+
+    // Fluted stone columns + gold capitals & bases
+    addCylinder(archStone, p0, 0.011, 0.014, 0.22, 14, [0.18, 0.20, 0.28]);
+    addCylinder(archStone, p1, 0.011, 0.014, 0.22, 14, [0.18, 0.20, 0.28]);
+    addCylinder(archGold, [p0[0], plazaY + 0.225, p0[2]], 0.016, 0.013, 0.014, 14, [0.95, 0.77, 0.28]);
+    addCylinder(archGold, [p1[0], plazaY + 0.225, p1[2]], 0.016, 0.013, 0.014, 14, [0.95, 0.77, 0.28]);
+
+    // Pointed Gothic arch rib connecting p0 -> apex -> p1
+    const archPts = [];
+    for (let s = 0; s <= 18; s++) {
+      const u = s / 18;
+      const ang = a0 + (a1 - a0) * u;
+      const archLift = Math.sin(u * Math.PI) * 0.105 + (1 - Math.abs(u * 2 - 1)) * 0.025;
+      archPts.push([Math.cos(ang) * archRad, plazaY + 0.225 + archLift, Math.sin(ang) * archRad]);
+    }
+    addTube(archGold, archPts, 0.0065, 8, false, () => [0.96, 0.78, 0.28]);
+
+    // Hanging glowing stained-glass rose lantern under each Gothic arch apex + warm golden streetlamp!
+    addOctahedron(
+      archLanterns,
+      [Math.cos(aMid) * archRad, plazaY + 0.275, Math.sin(aMid) * archRad],
+      0.015,
+      i % 2 === 0 ? [1.0, 0.80, 0.30] : [0.28, 0.92, 1.0]
+    );
+
+    const lampR = 0.36;
+    const lampA = a0 + 0.12;
+    const lx = Math.cos(lampA) * lampR, lz = Math.sin(lampA) * lampR;
+    addCylinder(archGold, [lx, plazaY + 0.055, lz], 0.003, 0.005, 0.11, 8, [0.92, 0.74, 0.26]);
+    addSphere(archLanterns, [lx, plazaY + 0.118, lz], 0.009, 8, 12, [1.0, 0.86, 0.42]);
+  }
+
+  // 3. 36 Stylized Strolling Miniature Plaza Visitors admiring the Tree!
+  const visitorCoats = [
+    createMesh("VisitorsRubyCoat", "SculptureMat"),
+    createMesh("VisitorsSapphireCoat", "SculptureMat"),
+    createMesh("VisitorsEmeraldCoat", "SculptureMat"),
+  ];
+  const visitorCols = [[0.86, 0.18, 0.26], [0.18, 0.52, 0.92], [0.12, 0.72, 0.50]];
+  const visitorHeads = createMesh("VisitorsHeads", "SculptureMat");
+  for (let v = 0; v < 36; v++) {
+    const a = v * 2.399963;
+    const r = 0.27 + (v % 5) * 0.036;
+    const vx = Math.cos(a) * r, vz = Math.sin(a) * r;
+    addDirectedCone(visitorCoats[v % 3], [vx, plazaY + 0.006, vz], [vx, plazaY + 0.038, vz], 0.0085, 8, visitorCols[v % 3]);
+    addSphere(visitorHeads, [vx, plazaY + 0.043, vz], 0.0048, 6, 8, [0.96, 0.84, 0.72]);
+  }
+
+  // 4. Centerpiece 18-Tier (340 Conical Boughs!) Towering Spiral Christmas Tree!
+  const trunk = createMesh("GrandPlazaTrunk", "ObsidianBaseMat");
+  addCylinder(trunk, [0, plazaY + 0.42, 0], 0.018, 0.052, 0.84, 20, [0.26, 0.15, 0.08]);
+
+  const boughsDeep = createMesh("GrandPineBoughsDeep", "SculptureMat");
+  const boughsMid = createMesh("GrandPineBoughsMid", "SculptureMat");
+  const boughsSnow = createMesh("GrandPineBoughsSnowTips", "SculptureMat");
+  const tiers = 18;
+  for (let t = 0; t < tiers; t++) {
+    const frac = t / (tiers - 1);
+    const y = plazaY + 0.08 + frac * (treeHeight - 0.12);
+    const tierR = 0.29 * (1 - frac * 0.86);
+    const count = Math.max(8, Math.round(28 - frac * 18)); // ~340 sculpted conical boughs!
+    for (let k = 0; k < count; k++) {
+      const a = (k / count) * Math.PI * 2 + t * 0.38;
+      const basePt = [Math.cos(a) * 0.022, y + 0.026, Math.sin(a) * 0.022];
+      const tipPt = [Math.cos(a) * tierR, y - 0.034 * (1 - frac * 0.5), Math.sin(a) * tierR];
+      const target = (t + k) % 2 === 0 ? boughsDeep : boughsMid;
+      const col = (t + k) % 2 === 0 ? [0.04, 0.38, 0.18] : [0.08, 0.54, 0.26];
+      addDirectedCone(target, basePt, tipPt, 0.036 * (1 - frac * 0.52), 9, col);
+      if ((t + k) % 3 === 0) {
+        const snowBase = vecAdd(basePt, vecScale(vecSub(tipPt, basePt), 0.76));
+        addDirectedCone(boughsSnow, snowBase, tipPt, 0.012 * (1 - frac * 0.45), 7, [0.90, 0.96, 1.0]);
+      }
+    }
+  }
+  addDirectedCone(boughsMid, [0, plazaY + treeHeight - 0.10, 0], [0, plazaY + treeHeight + 0.03, 0], 0.062, 16, [0.08, 0.54, 0.26]);
+
+  // Double-Helix Gold & Crimson Garlands + 260 Glowing 4-Color Fairy Lights!
+  const goldGarland = createMesh("DoubleHelixGoldGarland", "BrassGoldMat");
+  const crimsonGarland = createMesh("DoubleHelixCrimsonGarland", "SculptureMat");
+  const gPtsA = [], gPtsB = [];
+  const gSteps = 260;
+  for (let i = 0; i <= gSteps; i++) {
+    const u = i / gSteps;
+    const y = plazaY + 0.075 + u * (treeHeight - 0.09);
+    const r = 0.295 * (1 - u * 0.87);
+    const a = u * Math.PI * 2 * 8.5;
+    gPtsA.push([Math.cos(a) * r, y, Math.sin(a) * r]);
+    gPtsB.push([Math.cos(a + Math.PI) * (r * 0.98), y, Math.sin(a + Math.PI) * (r * 0.98)]);
+  }
+  addTube(goldGarland, gPtsA, 0.0040, 7, false, () => [0.96, 0.78, 0.28]);
+  addTube(crimsonGarland, gPtsB, 0.0036, 7, false, () => [0.88, 0.12, 0.22]);
+
+  const lightThemes = [
+    { name: "PlazaGoldBulbs", col: [1.0, 0.85, 0.34] },
+    { name: "PlazaRubyBulbs", col: [1.0, 0.18, 0.26] },
+    { name: "PlazaCyanBulbs", col: [0.24, 0.94, 1.0] },
+    { name: "PlazaEmeraldBulbs", col: [0.22, 0.98, 0.54] },
+  ];
+  const lightMeshes = lightThemes.map((lt) => createMesh(lt.name, "EmissiveCoreMat"));
+  for (let i = 1; i < gSteps; i++) {
+    const p = i % 2 === 0 ? gPtsA[i] : gPtsB[i];
+    const lm = lightMeshes[i % 4];
+    addSphere(lm, [p[0] * 1.02, p[1] + 0.004, p[2] * 1.02], 0.0068, 6, 8, lightThemes[i % 4].col);
+  }
+
+  // 56 Hanging & Plaza Bow-Tied 3D Gift Boxes + 36 Hanging 3D 5-Point Golden Stars!
+  const giftThemes = [
+    { name: "PlazaRubyGifts", col: [0.92, 0.12, 0.22] },
+    { name: "PlazaSapphireGifts", col: [0.14, 0.50, 0.96] },
+    { name: "PlazaAmethystGifts", col: [0.70, 0.22, 0.94] },
+    { name: "PlazaTurquoiseGifts", col: [0.08, 0.80, 0.76] },
+  ];
+  const giftMeshes = giftThemes.map((g) => createMesh(g.name, "CrystalGlassMat"));
+  const giftRibbons = createMesh("PlazaGiftGoldRibbons", "BrassGoldMat");
+  function addGift(c, hs, idx) {
+    addBox(giftMeshes[idx % 4], c, [hs, hs, hs], giftThemes[idx % 4].col);
+    const rCol = [0.98, 0.80, 0.28];
+    addBox(giftRibbons, c, [hs * 1.06, hs * 1.06, hs * 0.22], rCol);
+    addBox(giftRibbons, c, [hs * 0.22, hs * 1.06, hs * 1.06], rCol);
+    addOctahedron(giftRibbons, [c[0], c[1] + hs * 1.22, c[2]], hs * 0.36, rCol);
+  }
+
+  for (let i = 0; i < 40; i++) {
+    const u = 0.05 + (i / 40) * 0.80;
+    const y = plazaY + 0.08 + u * (treeHeight - 0.12);
+    const r = 0.28 * (1 - u * 0.84);
+    const a = i * 2.39996 + 0.4;
+    const hs = 0.0135 * (1 - u * 0.35);
+    addGift([Math.cos(a) * r, y - hs, Math.sin(a) * r], hs, i);
+  }
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const r = 0.16 + (i % 3) * 0.038;
+    const hs = 0.018 + (i % 3) * 0.004;
+    addGift([Math.cos(a) * r, plazaY + 0.008 + hs, Math.sin(a) * r], hs, i);
+  }
+
+  const hangingStars = createMesh("PlazaHanging3DStars", "EmissiveCoreMat");
+  for (let i = 0; i < 36; i++) {
+    const u = 0.08 + (i / 36) * 0.80;
+    const y = plazaY + 0.09 + u * (treeHeight - 0.12);
+    const r = 0.29 * (1 - u * 0.84);
+    const a = i * 2.39996 + 1.75;
+    addStar3D(hangingStars, [Math.cos(a) * r, y, Math.sin(a) * r], 0.015 * (1 - u * 0.28), 0.006 * (1 - u * 0.28), 0.004, 5, [1.0, 0.86, 0.34]);
+  }
+
+  // Spinning 12-Ray Bethlehem Topper Star + Gimbal Gold Halo!
+  const topperStar = createMesh("PlazaGrandTopperStar", "EmissiveCoreMat");
+  addStar3D(topperStar, [0, 0, 0], 0.072, 0.026, 0.020, 12, [1.0, 0.90, 0.38]);
+  const topperHalo = createMesh("PlazaTopperGoldHalo", "BrassGoldMat");
+  const thPts = [];
+  for (let i = 0; i < 64; i++) {
+    const a = (i / 64) * Math.PI * 2;
+    thPts.push([Math.cos(a) * 0.088, Math.sin(a) * 0.088, 0]);
+  }
+  addTube(topperHalo, thPts, 0.0032, 7, true, () => [0.96, 0.78, 0.28]);
+  const topperNode = {
+    kind: "xform",
+    name: "PlazaTopperSpin",
+    xform: {
+      translate: [0, plazaY + treeHeight + 0.065, 0],
+      rotateYSamples: spinSamples(-720),
+      scaleSamples: waveScaleSamples(0.95, 1.10),
+    },
+    children: [topperStar, topperHalo],
+  };
+
+  // 3 Counter-Rotating Tiers of 144 Falling/Swirling 3D Snow Crystals across the Entire Cathedral Plaza!
+  const snowTiers = [0, 1, 2].map((st) => {
+    const sm = createMesh(`PlazaSnowSwirl_${st}`, "EmissiveCoreMat");
+    for (let i = 0; i < 48; i++) {
+      const u = i / 48;
+      const a = i * 2.399963 + st * 1.1;
+      const r = 0.14 + ((i * 7 + st * 3) % 11) * 0.032;
+      const y = plazaY + 0.10 + u * (treeHeight - 0.02);
+      addOctahedron(sm, [Math.cos(a) * r, y, Math.sin(a) * r], 0.0062, [0.88, 0.96, 1.0]);
+    }
+    return {
+      kind: "xform",
+      name: `PlazaSnowLayer_${st}`,
+      xform: {
+        rotateYSamples: spinSamples(st % 2 === 0 ? -360 : 360),
+        translateSamples: waveVec3Samples([0, 0, 0], [0, -0.03, 0], 1, st * 2.094),
+      },
+      children: [sm],
+    };
+  });
+
+  const plazaStage = {
+    kind: "xform",
+    name: "CathedralPlazaRotationStage",
+    xform: { rotateYSamples: spinSamples(360) },
+    children: [
+      snowRing,
+      archStone,
+      archGold,
+      archLanterns,
+      ...visitorCoats,
+      visitorHeads,
+      trunk,
+      boughsDeep,
+      boughsMid,
+      boughsSnow,
+      goldGarland,
+      crimsonGarland,
+      ...lightMeshes,
+      ...giftMeshes,
+      giftRibbons,
+      hangingStars,
+      topperNode,
+    ],
+  };
+
+  return buildUsdaDocument([...plinthNodes, plazaStage, ...snowTiers], {
+    endTimeCode: LOOP_END,
+    rootSpin: false,
+    metallic: 0.42,
+    roughness: 0.25,
+    clearcoat: 0.78,
+  });
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main();
+}

@@ -236,6 +236,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
           bitrateMbps,
           bitDepth,
           hdr,
+          exactFramePts: parsed.ext.toLowerCase() === ".webm",
         }),
         "-movflags",
         "+faststart"
@@ -272,22 +273,26 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 
       if (needsIntermediate) {
         swiftInput = path.join(tempDir, "intermediate-sbs.mov");
+        const fpsInt = Math.max(1, Math.round(preset.fps));
         const ffArgs = ["-y", "-i", input];
         if (tempWavPath) {
           ffArgs.push("-stream_loop", "-1", "-i", tempWavPath);
         }
         ffArgs.push(
+          "-vf", `settb=1/${fpsInt},setpts=N`,
           "-fps_mode", "cfr",
-          "-r", String(preset.fps),
+          "-r", String(fpsInt),
           "-c:v", "hevc_videotoolbox",
-          "-b:v", `${Math.round(bitrateMbps * 1.35)}M`,
+          "-bf", "0",
+          "-g", "15",
+          "-b:v", `${Math.max(240, Math.round(bitrateMbps * 3.0))}M`,
           "-tag:v", "hvc1",
           "-pix_fmt", "yuv420p"
         );
         if (tempWavPath) {
           ffArgs.push("-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "192k", "-shortest");
         } else {
-          ffArgs.push("-c:a", "aac", "-b:a", "192k");
+          ffArgs.push(...buildSourceAudioPtsArgs(input), "-c:a", "aac", "-b:a", "192k");
         }
         ffArgs.push(swiftInput);
 
