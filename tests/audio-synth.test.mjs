@@ -109,6 +109,47 @@ test("Jaffe-Smith Karplus-Strong waveguide & Chowning FM instruments produce cle
     energy += L[i] * L[i] + R[i] * R[i];
   }
   assert.ok(energy > 1.0, "physical-modeling & FM instruments generate audible acoustic energy");
+
+  // Verify exact phase-closed Karplus-Strong tuning on high D6 (1174.66 Hz @ 48 kHz, brightness=0.54)
+  const sr48 = 48000;
+  const harpL = new Float32Array(sr48);
+  const harpR = new Float32Array(sr48);
+  let ksSeed = 42;
+  const ksRng = () => ((ksSeed = (ksSeed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  stampKarplusStrongPluck(harpL, harpR, sr48, 0, 1174.66, 0.5, 0.0, 1.2, {
+    rng: ksRng,
+    pluckPos: 0.28,
+    brightness: 0.54,
+    kotoBend: false,
+  });
+  // Measure steady-state lag period around sr48 / 1174.66 = 40.863 samples
+  const corr = (lag) => {
+    let sum = 0;
+    for (let i = 400; i < 6000; i++) sum += harpL[i] * harpL[i + lag];
+    return sum;
+  };
+  let bestLag = 41;
+  for (let lag = 38; lag <= 44; lag++) {
+    if (corr(lag) > corr(bestLag)) bestLag = lag;
+  }
+  const cPrev = corr(bestLag - 1), c0 = corr(bestLag), cNext = corr(bestLag + 1);
+  const denom = cPrev - 2 * c0 + cNext;
+  const refinedLag = bestLag + (Math.abs(denom) > 1e-12 ? (0.5 * (cPrev - cNext)) / denom : 0);
+  const measuredHz = sr48 / refinedLag;
+  const centsErr = Math.abs(1200 * Math.log2(measuredHz / 1174.66));
+  assert.ok(centsErr < 2.5, `1174.66 Hz harp pluck detuned by ${centsErr.toFixed(2)} cents (${measuredHz.toFixed(2)} Hz)`);
+
+  // Verify every FM branch fades smoothly to zero at its note duration boundary (zero cutoff clicks)
+  for (const fmType of ["rhodes", "marimba", "singing-bowl"]) {
+    const fmL = new Float32Array(sr48 * 2);
+    const fmR = new Float32Array(sr48 * 2);
+    const decaySec = 0.7;
+    const maxDur = Math.floor(decaySec * 1.45 * sr48);
+    stampChowningFmNote(fmL, fmR, sr48, 0, 440.0, 0.5, 0.0, decaySec, fmType);
+    assert.ok(Math.abs(fmL[maxDur - 1]) < 1e-5, `${fmType} final sample must reach zero smoothly`);
+    assert.ok(Math.abs(fmR[maxDur - 1]) < 1e-5, `${fmType} right final sample must reach zero smoothly`);
+    assert.ok(Math.abs(fmL[maxDur - 2]) < 1e-3, `${fmType} penultimate sample must taper smoothly`);
+  }
 });
 
 test("synthesizeAmbientTrack generates diverse, non-clipping stereo soundtracks across all 12 musical styles", () => {

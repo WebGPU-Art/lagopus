@@ -960,12 +960,19 @@ export function stampKarplusStrongPluck(
   const gainL = Math.cos(pAng) * vel * 1.25;
   const gainR = Math.sin(pAng) * vel * 1.25;
 
-  // Exact waveguide length L = sampleRate / freq = N + lpDelay + allpassDelay
+  // Exact waveguide phase closure: 2-tap damping filter H_lp(z) = (1 - a) + a z^-1 + 1st-order Thiran allpass
   const lpBlend = Math.max(0.08, Math.min(0.85, 1.0 - brightness)); // 0.08 bright koto -> 0.55 mellow harp
   const exactL = sampleRate / freq;
-  const N = Math.max(2, Math.floor(exactL - lpBlend * 0.5 - 0.1));
-  const frac = Math.max(0.01, exactL - N - lpBlend * 0.5);
-  const apCoeff = (1.0 - frac) / (1.0 + frac);
+  const wLoop = (2.0 * Math.PI * freq) / sampleRate;
+  const lpPhase = Math.atan2(lpBlend * Math.sin(wLoop), 1.0 - lpBlend + lpBlend * Math.cos(wLoop));
+  const lpDelay = wLoop > 1e-6 ? lpPhase / wLoop : lpBlend;
+  const N = Math.max(2, Math.floor(exactL - lpDelay - 0.05));
+  const targetApPhase = Math.max(0.01 * wLoop, Math.min(Math.PI * 0.96, (exactL - N) * wLoop - lpPhase));
+  const apDenom = Math.sin(0.5 * (wLoop + targetApPhase));
+  const apCoeff =
+    Math.abs(apDenom) > 1e-7
+      ? Math.max(-0.92, Math.min(0.92, Math.sin(0.5 * (wLoop - targetApPhase)) / apDenom))
+      : 0.0;
 
   const ring = new Float32Array(N);
   const rawNoise = new Float32Array(N);
@@ -1042,6 +1049,8 @@ export function stampChowningFmNote(
   if (startSample >= total) return;
   const maxDur = Math.min(total - startSample, Math.floor(decaySec * 1.45 * sampleRate));
   if (maxDur <= 0) return;
+  const relSamples = Math.max(1, Math.min(Math.floor(maxDur * 0.25), Math.floor(0.065 * sampleRate)));
+  const relStart = maxDur - relSamples;
 
   const invSr = 1.0 / sampleRate;
   const twoPiInvSr = Math.PI * 2.0 * invSr;
@@ -1061,7 +1070,8 @@ export function stampChowningFmNote(
 
     for (let k = 0; k < maxDur; k++) {
       const atk = k < atkSamples ? 0.5 - 0.5 * Math.cos((k / atkSamples) * Math.PI) : 1.0;
-      const sig = (Math.sin(pc + modIdx * Math.sin(pm)) * 0.85 + Math.sin(pc * 2.0) * 0.15) * amp * atk;
+      const rel = k >= relStart ? 0.5 + 0.5 * Math.cos(((k - relStart + 1) / relSamples) * Math.PI) : 1.0;
+      const sig = (Math.sin(pc + modIdx * Math.sin(pm)) * 0.85 + Math.sin(pc * 2.0) * 0.15) * amp * atk * rel;
       const idx = startSample + k;
       left[idx] += sig * baseGainL;
       right[idx] += sig * baseGainR;
@@ -1086,8 +1096,9 @@ export function stampChowningFmNote(
 
     for (let k = 0; k < maxDur; k++) {
       const atk = k < atkSamples ? 0.5 - 0.5 * Math.cos((k / atkSamples) * Math.PI) : 1.0;
+      const rel = k >= relStart ? 0.5 + 0.5 * Math.cos(((k - relStart + 1) / relSamples) * Math.PI) : 1.0;
       const mod = m1 * Math.sin(pm1) + m2 * Math.sin(pm2);
-      const sig = (Math.sin(pc1 + mod) * 0.58 + Math.sin(pc2 + mod * 0.6) * 0.42) * amp * atk;
+      const sig = (Math.sin(pc1 + mod) * 0.58 + Math.sin(pc2 + mod * 0.6) * 0.42) * amp * atk * rel;
       const idx = startSample + k;
       left[idx] += sig * baseGainL;
       right[idx] += sig * baseGainR;
@@ -1113,9 +1124,10 @@ export function stampChowningFmNote(
   for (let k = 0; k < maxDur; k++) {
     const t = k * invSr;
     const atk = k < atkSamples ? 0.5 - 0.5 * Math.cos((k / atkSamples) * Math.PI) : 1.0;
+    const rel = k >= relStart ? 0.5 + 0.5 * Math.cos(((k - relStart + 1) / relSamples) * Math.PI) : 1.0;
     const body = Math.sin(pc + bodyIdx * Math.sin(pmB));
     const tine = Math.sin(pc * 2.0 + 1.4 * Math.sin(pmT)) * tineAmp;
-    const sig = (body * 0.84 + tine) * amp * atk;
+    const sig = (body * 0.84 + tine) * amp * atk * rel;
     // Gentle vintage Rhodes stereo suitcase tremolo (3.6 Hz)
     const trem = 0.14 * Math.sin(t * 22.6);
     const idx = startSample + k;
@@ -1569,6 +1581,7 @@ export function synthesizeAmbientTrack({
   let leadCurHz = leadFreqs[0];
   let leadPhase = rng() * Math.PI * 2;
   let breathNoiseLp = 0.0;
+  let breathRngState = ((Math.floor(rng() * 0xffffffff) ^ 0x9e3779b9) >>> 0) || 0x6d2b79f5;
   const isFluteSolo = preset.soloInstrument === "flute";
   const portamentoCoeff = Math.min(1.0, invSr / (isFluteSolo ? 0.19 : 0.28));
 
@@ -1659,8 +1672,11 @@ export function synthesizeAmbientTrack({
 
     let leadTone;
     if (isFluteSolo) {
-      // Shakuhachi / Wooden Flute: odd-harmonic cylindrical bore + gentle breath edge-chiff
-      const white = ((i * 1103515245 + 12345) & 0x7fffffff) / 1073741824.0 - 1.0;
+      // Shakuhachi / Wooden Flute: odd-harmonic cylindrical bore + gentle broadband breath edge-chiff
+      breathRngState ^= breathRngState << 13;
+      breathRngState ^= breathRngState >>> 17;
+      breathRngState ^= breathRngState << 5;
+      const white = (breathRngState >>> 0) / 2147483648.0 - 1.0;
       breathNoiseLp = breathNoiseLp * 0.88 + white * 0.12;
       const chiffEnv = frac < 0.08 ? Math.sin((frac / 0.08) * Math.PI) * 0.14 : 0.03;
       leadTone =

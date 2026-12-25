@@ -484,11 +484,13 @@ async function main() {
     let target2dH = 2160;
     let target2dFps = 60;
     let target2dBitrate = 48;
+    let effectiveCaptureFps = 60;
 
     if (mode === "vr180") {
       const preset = VR180_PRESETS[presetName];
       if (!preset) throw new Error(`Unknown VR180 preset "${presetName}"`);
       const fps = fpsOverride || preset.fps;
+      effectiveCaptureFps = fps;
       const eyeSize = eyeOverride || preset.eyeW;
       const capBitrate = Math.max(hdr ? 100 : 48, bitrateOverride || preset.bitrateMbps);
       console.log(
@@ -514,6 +516,7 @@ async function main() {
       const preset = VR360_PRESETS[presetName];
       if (!preset) throw new Error(`Unknown VR360 preset "${presetName}"`);
       const fps = fpsOverride || preset.fps;
+      effectiveCaptureFps = fps;
       const eyeWidth = eyeOverride || preset.eyeW;
       const capBitrate = Math.max(hdr ? 110 : 55, bitrateOverride || preset.bitrateMbps);
       console.log(
@@ -539,6 +542,7 @@ async function main() {
       const preset = SPATIAL_PRESETS[presetName];
       if (!preset) throw new Error(`Unknown Spatial Video preset "${presetName}"`);
       const fps = fpsOverride || preset.fps;
+      effectiveCaptureFps = fps;
       const eyeW = eyeOverride || preset.eyeW;
       const eyeH = eyeOverride ? Math.round((eyeOverride * 9) / 16) & ~1 : preset.eyeH;
       console.log(
@@ -621,6 +625,8 @@ async function main() {
         outStem,
         "--preset",
         presetName,
+        "--capture-fps",
+        String(meta.fps || effectiveCaptureFps),
         "--format",
         formatMode,
         hdr ? "--hdr" : bitDepth === 8 ? "--8bit" : "--10bit",
@@ -640,6 +646,8 @@ async function main() {
         outStem,
         "--preset",
         presetName,
+        "--capture-fps",
+        String(meta.fps || effectiveCaptureFps),
         "--format",
         formatMode,
         hdr ? "--hdr" : bitDepth === 8 ? "--8bit" : "--10bit",
@@ -658,6 +666,8 @@ async function main() {
         outStem,
         "--preset",
         presetName,
+        "--capture-fps",
+        String(meta.fps || effectiveCaptureFps),
         "--format",
         formatMode,
       ];

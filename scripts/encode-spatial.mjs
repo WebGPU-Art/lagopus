@@ -14,7 +14,7 @@ import {
   resolveMoodForDemo,
   synthesizeAmbientTrack,
 } from "../runtime/audio-synth.mjs";
-import { buildHevcEncodeArgs, buildSourceAudioPtsArgs } from "./platform-presets.mjs";
+import { buildHevcEncodeArgs, buildSourceAudioPtsArgs, probeWebmCaptureFps } from "./platform-presets.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const swiftEncoderPath = path.join(__dirname, "encode-vr180-mvhevc.swift");
@@ -55,6 +55,7 @@ Usage: node scripts/encode-spatial.mjs <input_sbs.webm|mp4|mov> [output_stem] [-
   let presetName = "4k-60";
   let formatMode = "mvhevc";
   let bitrateOverride = null;
+  let captureFpsOverride = null;
   let bgmMood = null;
   let bgmVol = 0.72;
 
@@ -65,6 +66,9 @@ Usage: node scripts/encode-spatial.mjs <input_sbs.webm|mp4|mov> [output_stem] [-
     else if (a === "--bitrate" && args[i + 1]) {
       const b = Number(args[++i]);
       if (Number.isFinite(b) && b > 5) bitrateOverride = b;
+    } else if ((a === "--capture-fps" || a === "--source-fps") && args[i + 1]) {
+      const f = Number(args[++i]);
+      if (Number.isFinite(f) && f > 0) captureFpsOverride = f;
     } else if (a === "--bgm") {
       const next = args[i + 1];
       bgmMood = next && !next.startsWith("-") ? args[++i] : "auto";
@@ -103,6 +107,14 @@ Usage: node scripts/encode-spatial.mjs <input_sbs.webm|mp4|mov> [output_stem] [-
       ? outArg
       : path.join(baseOutDir, `${baseStem}_3D_LR.mp4`);
   const bitrateMbps = bitrateOverride || preset.bitrateMbps;
+  const isWebmInput = parsed.ext.toLowerCase() === ".webm";
+  const resolvedCaptureFps = isWebmInput
+    ? captureFpsOverride || probeWebmCaptureFps(input)
+    : null;
+  const hasExactCaptureClock =
+    isWebmInput &&
+    resolvedCaptureFps !== null &&
+    Math.abs(resolvedCaptureFps - Math.round(resolvedCaptureFps)) < 1e-3;
 
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "lagopus-spatial-"));
   try {
@@ -134,10 +146,11 @@ Usage: node scripts/encode-spatial.mjs <input_sbs.webm|mp4|mov> [output_stem] [-
           targetW: preset.eyeW * 2,
           targetH: preset.eyeH,
           fps: preset.fps,
+          captureFps: resolvedCaptureFps,
           bitrateMbps,
           bitDepth: 10,
           hdr: false,
-          exactFramePts: parsed.ext.toLowerCase() === ".webm",
+          exactFramePts: hasExactCaptureClock,
         }),
         "-movflags", "+faststart"
       );
@@ -152,25 +165,33 @@ Usage: node scripts/encode-spatial.mjs <input_sbs.webm|mp4|mov> [output_stem] [-
     if (formatMode === "mvhevc" || formatMode === "both") {
       let swiftInput = input;
       const ext = parsed.ext.toLowerCase();
+      let swiftExactFramePts = false;
       if ((ext !== ".mov" && ext !== ".mp4") || Boolean(tempWavPath)) {
         swiftInput = path.join(tempDir, "intermediate-spatial.mov");
         const fpsInt = Math.max(1, Math.round(preset.fps));
         const ffArgs = ["-y", "-i", input];
         if (tempWavPath) ffArgs.push("-stream_loop", "-1", "-i", tempWavPath);
-        // Preserve 1:1 exact frame count (zero CFR drop/dup!) and ultra-high All-Intra / short-GOP mezzanine quality
-        ffArgs.push(
-          "-vf", `settb=1/${fpsInt},setpts=N`,
-          "-fps_mode", "cfr",
-          "-r", String(fpsInt),
-          "-c:v", "hevc_videotoolbox",
-          "-bf", "0",
-          "-g", "15",
-          "-b:v", `${Math.max(220, Math.round(bitrateMbps * 3.2))}M`,
-          "-tag:v", "hvc1",
-          "-pix_fmt", "yuv420p"
-        );
-        if (tempWavPath) ffArgs.push("-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "192k", "-shortest");
-        else ffArgs.push(...buildSourceAudioPtsArgs(input), "-c:a", "aac", "-b:a", "192k");
+        if ((ext === ".mov" || ext === ".mp4") && tempWavPath) {
+          ffArgs.push("-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest");
+        } else {
+          if (hasExactCaptureClock) {
+            const capInt = Math.max(1, Math.round(resolvedCaptureFps));
+            ffArgs.push("-vf", `settb=1/${capInt},setpts=N`);
+            swiftExactFramePts = Math.abs(preset.fps - fpsInt) < 1e-3;
+          }
+          ffArgs.push(
+            "-fps_mode", "cfr",
+            "-r", String(preset.fps),
+            "-c:v", "hevc_videotoolbox",
+            "-bf", "0",
+            "-g", "15",
+            "-b:v", `${Math.max(220, Math.round(bitrateMbps * 3.2))}M`,
+            "-tag:v", "hvc1",
+            "-pix_fmt", "yuv420p"
+          );
+          if (tempWavPath) ffArgs.push("-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "192k", "-shortest");
+          else ffArgs.push(...buildSourceAudioPtsArgs(input), "-c:a", "aac", "-b:a", "192k");
+        }
         ffArgs.push(swiftInput);
         const ffRes = spawnSync("ffmpeg", ffArgs, { stdio: "inherit" });
         if (ffRes.status !== 0) process.exit(ffRes.status || 1);
@@ -178,6 +199,7 @@ Usage: node scripts/encode-spatial.mjs <input_sbs.webm|mp4|mov> [output_stem] [-
 
       const swiftArgs = [
         swiftEncoderPath,
+        ...(swiftExactFramePts ? ["--exact-frame-pts"] : []),
         swiftInput,
         mvhevcOutput,
         String(bitrateMbps),

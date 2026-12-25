@@ -3214,37 +3214,52 @@ function generateExtremeFibonacciTorusBraidUsdz() {
     { name: "BraidRubyB", mat: "SculptureMat", col: [0.94, 0.20, 0.42] },
   ];
   const braidPaths = Array.from({ length: 6 }, () => []);
-  let prevT = null, frameN = null;
   const braidR = 0.0115;
-  const braidTwists = 112; // integer twist count so closed loop joins seamlessly!
+  const braidTwists = 112; // integer twist count + holonomy-closed Bishop frame so seam closes seamlessly!
+  function transportFrameStep(nVec, fromT, toT) {
+    let nextN = nVec;
+    const axis = vecCross(fromT, toT);
+    const axLen = Math.hypot(axis[0], axis[1], axis[2]);
+    if (axLen > 1e-6) {
+      const k = vecScale(axis, 1 / axLen);
+      const c = Math.max(-1, Math.min(1, vecDot(fromT, toT)));
+      const s = Math.sqrt(Math.max(0, 1 - c * c));
+      nextN = vecNorm(
+        vecAdd(
+          vecAdd(vecScale(nextN, c), vecScale(vecCross(k, nextN), s)),
+          vecScale(k, vecDot(k, nextN) * (1 - c))
+        )
+      );
+    }
+    return vecNorm(vecSub(nextN, vecScale(toT, vecDot(nextN, toT))));
+  }
+  const spineFrames = new Array(spineN);
+  let prevT = null, frameN = null;
   for (let i = 0; i < spineN; i++) {
     const pPrev = spinePts[(i - 1 + spineN) % spineN];
     const pNext = spinePts[(i + 1) % spineN];
     const tang = vecNorm(vecSub(pNext, pPrev));
-    if (!frameN) {
-      frameN = vecNorm(vecCross(tang, [0, 1, 0]));
-    } else {
-      const axis = vecCross(prevT, tang);
-      const axLen = Math.hypot(axis[0], axis[1], axis[2]);
-      if (axLen > 1e-6) {
-        const k = vecScale(axis, 1 / axLen);
-        const c = Math.max(-1, Math.min(1, vecDot(prevT, tang)));
-        const s = Math.sqrt(Math.max(0, 1 - c * c));
-        frameN = vecNorm(
-          vecAdd(
-            vecAdd(vecScale(frameN, c), vecScale(vecCross(k, frameN), s)),
-            vecScale(k, vecDot(k, frameN) * (1 - c))
-          )
-        );
-      }
-      frameN = vecNorm(vecSub(frameN, vecScale(tang, vecDot(frameN, tang))));
-    }
+    frameN = !frameN ? vecNorm(vecCross(tang, [0, 1, 0])) : transportFrameStep(frameN, prevT, tang);
     prevT = tang;
     const binorm = vecNorm(vecCross(frameN, tang));
-    const twistBase = (i / spineN) * Math.PI * 2 * braidTwists;
+    spineFrames[i] = { tang, n: frameN, b: binorm };
+  }
+  // Close the parallel-transported Bishop frame across the seam by distributing residual holonomy
+  const closedN = transportFrameStep(
+    spineFrames[spineN - 1].n,
+    spineFrames[spineN - 1].tang,
+    spineFrames[0].tang
+  );
+  const residualHolonomy = Math.atan2(
+    vecDot(closedN, spineFrames[0].b),
+    vecDot(closedN, spineFrames[0].n)
+  );
+  for (let i = 0; i < spineN; i++) {
+    const { n: fn, b: fb } = spineFrames[i];
+    const twistBase = (i / spineN) * (Math.PI * 2 * braidTwists - residualHolonomy);
     for (let s = 0; s < 6; s++) {
       const a = twistBase + (s / 6) * Math.PI * 2;
-      const off = vecAdd(vecScale(frameN, Math.cos(a) * braidR), vecScale(binorm, Math.sin(a) * braidR));
+      const off = vecAdd(vecScale(fn, Math.cos(a) * braidR), vecScale(fb, Math.sin(a) * braidR));
       braidPaths[s].push(vecAdd(spinePts[i], off));
     }
   }
@@ -3254,24 +3269,33 @@ function generateExtremeFibonacciTorusBraidUsdz() {
     return m;
   });
 
-  // 3. Outer Counter-Rotating (13, 21) Fibonacci Lace Cage (3 * 2,600 * 8 = 62,400 verts!) + 39 Glowing Pearls
+  // 3. Outer Counter-Rotating (13, 21) Fibonacci Lace Cage (3 distinct poloidal-phase woven cages!) + 39 Glowing Pearls
   const outerMeshes = [0, 1, 2].map((k) => {
     const m = createMesh(`OuterFibonacciCage_${k}`, k === 0 ? "BrassGoldMat" : "CrystalGlassMat");
     const col = k === 0 ? [0.96, 0.78, 0.28] : k === 1 ? [0.20, 0.86, 0.96] : [0.88, 0.36, 0.82];
     const pts = [];
     const N = 2600;
-    const phase = (k / 3) * ((Math.PI * 2) / 13);
+    const poloidalPhase = (k / 3) * Math.PI * 2;
+    const rMaj = 0.326 + (k - 1) * 0.006;
+    const rMin = 0.092 + (k - 1) * 0.005;
     for (let i = 0; i < N; i++) {
-      pts.push(evalTorusKnot(13, 21, 0.33, 0.095, (i / N) * Math.PI * 2 + phase));
+      const t = (i / N) * Math.PI * 2;
+      const r = rMaj + rMin * Math.cos(21 * t + poloidalPhase);
+      pts.push([r * Math.cos(13 * t), rMin * Math.sin(21 * t + poloidalPhase), r * Math.sin(13 * t)]);
     }
     addTube(m, pts, 0.0032, 8, true, () => col);
     return m;
   });
 
-  const outerPearls = createMesh("OuterFibonacciPearls", "EmissiveCoreMat");
+  const outerPearlsGold = createMesh("OuterFibonacciPearlsGold", "EmissiveCoreMat");
+  const outerPearlsCyan = createMesh("OuterFibonacciPearlsCyan", "EmissiveCoreMat");
   for (let i = 0; i < 39; i++) {
     const p = evalTorusKnot(13, 21, 0.33, 0.095, (i / 39) * Math.PI * 2);
-    addSphere(outerPearls, p, 0.0095, 8, 12, i % 2 === 0 ? [1.0, 0.86, 0.36] : [0.28, 0.96, 1.0]);
+    if (i % 2 === 0) {
+      addSphere(outerPearlsGold, p, 0.0095, 8, 12, [1.0, 0.86, 0.36]);
+    } else {
+      addSphere(outerPearlsCyan, p, 0.0095, 8, 12, [0.28, 0.96, 1.0]);
+    }
   }
 
   const nodes = [
@@ -3300,7 +3324,7 @@ function generateExtremeFibonacciTorusBraidUsdz() {
           kind: "xform",
           name: "OuterFibonacciCageSpin",
           xform: { rotateYSamples: spinSamples(-360) },
-          children: [...outerMeshes, outerPearls],
+          children: [...outerMeshes, outerPearlsGold, outerPearlsCyan],
         },
       ],
     },
@@ -3346,9 +3370,10 @@ function generateExtremeMatrioshkaDysonSwarmUsdz() {
 
   console.log("  → Assembling 3x 320-panel Matrioshka Dyson Shells + 9 Keplerian Swarm Rings (324 collector mirrors)...");
 
-  // Blazing Neutron Star + 4 Twisted Solar Prominence Loops
+  // Blazing Neutron Star + 4 Twisted Solar Prominence Loops (separate per-color meshes for direct PBR material parity)
   const starCore = createMesh("MatrioshkaStarCore", "EmissiveCoreMat");
   addSphere(starCore, [0, 0, 0], 0.085, 28, 40, [1.0, 0.90, 0.48]);
+  const starProminences = createMesh("MatrioshkaStarProminences", "EmissiveCoreMat");
   for (let l = 0; l < 4; l++) {
     const a0 = (l / 4) * Math.PI * 2;
     const loopPts = [];
@@ -3358,7 +3383,7 @@ function generateExtremeMatrioshkaDysonSwarmUsdz() {
       const y = Math.cos(u) * 0.065;
       loopPts.push([Math.cos(a0 + u * 0.3) * r, y, Math.sin(a0 + u * 0.3) * r]);
     }
-    addTube(starCore, loopPts, 0.0036, 7, false, () => [1.0, 0.64, 0.22]);
+    addTube(starProminences, loopPts, 0.0036, 7, false, () => [1.0, 0.64, 0.22]);
   }
   const starNode = {
     kind: "xform",
@@ -3368,7 +3393,7 @@ function generateExtremeMatrioshkaDysonSwarmUsdz() {
       rotateYSamples: spinSamples(720),
       scaleSamples: waveScaleSamples(0.94, 1.10),
     },
-    children: [starCore],
+    children: [starCore, starProminences],
   };
 
   // 9 Independently Tilted & Counter-Rotating Inner Keplerian Swarm Rings (324 Faceted Solar Mirrors!)
@@ -3546,7 +3571,10 @@ function generateExtremeChristmasCathedralPlazaUsdz() {
   // 2. 12 Illuminated Gothic / Art-Deco Colonnade Arches encircling the Plaza Perimeter!
   const archStone = createMesh("GothicPlazaColonnade", "ObsidianBaseMat");
   const archGold = createMesh("GothicPlazaGoldTracery", "BrassGoldMat");
-  const archLanterns = createMesh("GothicPlazaRoseLanterns", "EmissiveCoreMat");
+  const archLampPosts = createMesh("GothicPlazaLampPosts", "BrassGoldMat");
+  const archLanternsGold = createMesh("GothicPlazaRoseLanternsGold", "EmissiveCoreMat");
+  const archLanternsCyan = createMesh("GothicPlazaRoseLanternsCyan", "EmissiveCoreMat");
+  const archLampGlobes = createMesh("GothicPlazaLampGlobes", "EmissiveCoreMat");
   const numArches = 12;
   const archRad = 0.455;
   for (let i = 0; i < numArches; i++) {
@@ -3559,8 +3587,8 @@ function generateExtremeChristmasCathedralPlazaUsdz() {
     // Fluted stone columns + gold capitals & bases
     addCylinder(archStone, p0, 0.011, 0.014, 0.22, 14, [0.18, 0.20, 0.28]);
     addCylinder(archStone, p1, 0.011, 0.014, 0.22, 14, [0.18, 0.20, 0.28]);
-    addCylinder(archGold, [p0[0], plazaY + 0.225, p0[2]], 0.016, 0.013, 0.014, 14, [0.95, 0.77, 0.28]);
-    addCylinder(archGold, [p1[0], plazaY + 0.225, p1[2]], 0.016, 0.013, 0.014, 14, [0.95, 0.77, 0.28]);
+    addCylinder(archGold, [p0[0], plazaY + 0.225, p0[2]], 0.016, 0.013, 0.014, 14, [0.96, 0.78, 0.28]);
+    addCylinder(archGold, [p1[0], plazaY + 0.225, p1[2]], 0.016, 0.013, 0.014, 14, [0.96, 0.78, 0.28]);
 
     // Pointed Gothic arch rib connecting p0 -> apex -> p1
     const archPts = [];
@@ -3573,18 +3601,18 @@ function generateExtremeChristmasCathedralPlazaUsdz() {
     addTube(archGold, archPts, 0.0065, 8, false, () => [0.96, 0.78, 0.28]);
 
     // Hanging glowing stained-glass rose lantern under each Gothic arch apex + warm golden streetlamp!
-    addOctahedron(
-      archLanterns,
-      [Math.cos(aMid) * archRad, plazaY + 0.275, Math.sin(aMid) * archRad],
-      0.015,
-      i % 2 === 0 ? [1.0, 0.80, 0.30] : [0.28, 0.92, 1.0]
-    );
+    const lanternPos = [Math.cos(aMid) * archRad, plazaY + 0.275, Math.sin(aMid) * archRad];
+    if (i % 2 === 0) {
+      addOctahedron(archLanternsGold, lanternPos, 0.015, [1.0, 0.80, 0.30]);
+    } else {
+      addOctahedron(archLanternsCyan, lanternPos, 0.015, [0.28, 0.92, 1.0]);
+    }
 
     const lampR = 0.36;
     const lampA = a0 + 0.12;
     const lx = Math.cos(lampA) * lampR, lz = Math.sin(lampA) * lampR;
-    addCylinder(archGold, [lx, plazaY + 0.055, lz], 0.003, 0.005, 0.11, 8, [0.92, 0.74, 0.26]);
-    addSphere(archLanterns, [lx, plazaY + 0.118, lz], 0.009, 8, 12, [1.0, 0.86, 0.42]);
+    addCylinder(archLampPosts, [lx, plazaY + 0.055, lz], 0.003, 0.005, 0.11, 8, [0.88, 0.68, 0.24]);
+    addSphere(archLampGlobes, [lx, plazaY + 0.118, lz], 0.009, 8, 12, [1.0, 0.86, 0.42]);
   }
 
   // 3. 36 Stylized Strolling Miniature Plaza Visitors admiring the Tree!
@@ -3751,7 +3779,10 @@ function generateExtremeChristmasCathedralPlazaUsdz() {
       snowRing,
       archStone,
       archGold,
-      archLanterns,
+      archLampPosts,
+      archLanternsGold,
+      archLanternsCyan,
+      archLampGlobes,
       ...visitorCoats,
       visitorHeads,
       trunk,

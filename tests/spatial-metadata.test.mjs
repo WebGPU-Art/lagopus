@@ -39,6 +39,19 @@ test("resolvePlatformPreset & buildHevcEncodeArgs cover streaming platforms and 
   assert.ok(hdrArgs.includes("arib-std-b67"));
   assert.ok(hdrArgs.includes("bt2020nc"));
   assert.ok(Object.keys(PLATFORM_PRESETS).length >= 7);
+
+  // Verify captureFps override stamps frame indices at capture clock (1/30) while encoding CFR at preset fps (60)
+  const overrideArgs = buildHevcEncodeArgs({
+    targetW: 3840,
+    targetH: 1920,
+    fps: 60,
+    captureFps: 30,
+    exactFramePts: true,
+  });
+  const vfIdx = overrideArgs.indexOf("-vf");
+  assert.ok(vfIdx >= 0 && overrideArgs[vfIdx + 1].startsWith("settb=1/30,setpts=N"));
+  const rIdx = overrideArgs.indexOf("-r");
+  assert.equal(overrideArgs[rIdx + 1], "60");
 });
 
 function buildSyntheticFaststartMp4({ codecTag = "hvc1", chunkOffsets = [512, 640] } = {}) {

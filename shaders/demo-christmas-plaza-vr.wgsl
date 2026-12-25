@@ -376,10 +376,11 @@ fn map_christmas_tree(p: vec3f, t: f32) -> HitInfo {
   }
 
   // 2. Grand Octagonal Marble & Gold Plinth + Stacked Bow-Tied Luxury Gift Boxes + Mini Lantern Posts (y = 0 .. 8.5 m)
-  let plinth_bound = max(r_xz - 26.2, p.y - 6.8);
-  if (plinth_bound > 1.8) {
-    if (plinth_bound + 0.5 < best.d) {
-      best = HitInfo(plinth_bound + 0.5, 5.0, 0.0);
+  // Lowest LED trim octagon circumradius is 25.17 / cos(PI/8) = 27.244m; bound from 27.35m so outer corners are strictly conservative!
+  let plinth_bound = max(r_xz - 27.35, p.y - 6.8);
+  if (plinth_bound > 1.5) {
+    if (plinth_bound < best.d) {
+      best = HitInfo(plinth_bound, 5.0, 0.0);
     }
   } else {
     let ang_p = atan2(p.z, p.x);
@@ -558,11 +559,12 @@ fn map_christmas_tree(p: vec3f, t: f32) -> HitInfo {
         }
       } else {
         let row_f = (p.y - 5.8) / tier_h;
+        let max_orn_row = floor((92.4 - 5.8) / tier_h);
         let b_row0 = floor(row_f);
         let row_step = select(-1.0, 1.0, fract(row_f) > 0.42);
         for (var r_idx: i32 = 0; r_idx <= 1; r_idx = r_idx + 1) {
           let b_row = b_row0 + f32(r_idx) * row_step;
-          if (b_row >= 0.0 && b_row <= 22.0) {
+          if (b_row >= 0.0 && b_row <= max_orn_row) {
             let b_y_center = 5.8 + (b_row + 0.34) * tier_h;
             let row_r = tree_cone_radius(b_y_center) + 1.56;
             let n_orns = max(7.0, floor(row_r * 1.25));
@@ -582,6 +584,7 @@ fn map_christmas_tree(p: vec3f, t: f32) -> HitInfo {
                 b_y_center + (hash11(b_seed * 23.1) - 0.5) * 0.78,
                 sin(b_ang) * (row_r + (b_seed - 0.5) * 0.44)
               );
+              if (orn_pos.y > 92.4) { continue; }
               let bp = p - orn_pos;
               let rad_dir = vec3f(cos(b_ang), 0.0, sin(b_ang));
               let tan_dir = vec3f(-rad_dir.z, 0.0, rad_dir.x);
@@ -717,7 +720,7 @@ fn map_christmas_tree(p: vec3f, t: f32) -> HitInfo {
 }
 
 // Low-precision stylized pedestrians strolling around the open plaza (r = 26.5m .. 138m, height ~1.72m)
-// Uses conservative Lipschitz shell & cell-boundary clamping so horizontal eye-level rays never overstep!
+// Evaluates the 2x2 nearest grid quadrant so cell-seam crossings are 100% watertight while empty-space steps stay >= 3.45m (reaching the VR360 skyline well within march budget!)
 fn map_pedestrians(p: vec3f, t: f32) -> HitInfo {
   let r_xz = length(p.xz);
   let ped_shell = max(max(p.y - 1.95, -0.1 - p.y), max(26.5 - r_xz, r_xz - 138.0));
@@ -726,37 +729,50 @@ fn map_pedestrians(p: vec3f, t: f32) -> HitInfo {
   }
 
   let cell = 5.4;
-  let cid = floor(p.xz / cell);
-  let cell_uv = fract(p.xz / cell);
-  let dist_to_wall = min(min(cell_uv.x, 1.0 - cell_uv.x), min(cell_uv.y, 1.0 - cell_uv.y)) * cell;
-  var best = HitInfo(dist_to_wall + 0.55, 7.0, 0.0);
+  let u = p.xz / cell;
+  let cid0 = floor(u);
+  let cell_uv = u - cid0;
+  let sx = select(-1.0, 1.0, cell_uv.x >= 0.5);
+  let sz = select(-1.0, 1.0, cell_uv.y >= 0.5);
+  let quad_wall_dist = min(0.5 + abs(cell_uv.x - 0.5), 0.5 + abs(cell_uv.y - 0.5)) * cell;
+  var best = HitInfo(quad_wall_dist + 0.75, 7.0, 0.0);
 
-  let h0 = hash11(cid.x * 127.1 + cid.y * 311.7);
-  let near_promenade = (p.z > 25.0) && (p.z < 82.0) && (abs(p.x) < 22.0);
-  if (h0 < select(0.46, 0.18, near_promenade)) { return best; }
+  for (var dz: i32 = 0; dz <= 1; dz = dz + 1) {
+    for (var dx: i32 = 0; dx <= 1; dx = dx + 1) {
+      let cid = cid0 + vec2f(f32(dx) * sx, f32(dz) * sz);
+      let cell_center = (cid + 0.5) * cell;
+      let cell_r = length(cell_center);
+      if (cell_r < 24.0 || cell_r > 141.0) { continue; }
 
-  let h1 = hash11(cid.x * 269.5 + cid.y * 183.3);
-  let h2 = hash11(cid.x * 419.2 + cid.y * 97.1);
-  let walk_phase = t * (0.55 + h1 * 0.45) + h2 * TAU;
-  let local_center = vec2f(
-    (h1 - 0.5) * 1.9 + sin(walk_phase * 0.42) * 0.72,
-    (h2 - 0.5) * 1.9 + cos(walk_phase * 0.36) * 0.72
-  );
-  let person_world_x = (cid.x + 0.5) * cell + local_center.x;
-  let person_world_z = (cid.y + 0.5) * cell + local_center.y;
-  if (abs(person_world_x) < 2.25 && person_world_z > 24.0 && person_world_z < 82.0) {
-    return best;
-  }
+      let h0 = hash11(cid.x * 127.1 + cid.y * 311.7);
+      let near_promenade = (cell_center.y > 25.0) && (cell_center.y < 82.0) && (abs(cell_center.x) < 22.0);
+      if (h0 < select(0.46, 0.18, near_promenade)) { continue; }
 
-  let local_xz = (cell_uv - 0.5) * cell - local_center;
-  let bob = abs(sin(walk_phase * 2.1)) * 0.045;
-  let scale_h = 0.90 + h1 * 0.18;
+      let h1 = hash11(cid.x * 269.5 + cid.y * 183.3);
+      let h2 = hash11(cid.x * 419.2 + cid.y * 97.1);
+      let walk_phase = t * (0.55 + h1 * 0.45) + h2 * TAU;
+      let local_center = vec2f(
+        (h1 - 0.5) * 1.9 + sin(walk_phase * 0.42) * 0.72,
+        (h2 - 0.5) * 1.9 + cos(walk_phase * 0.36) * 0.72
+      );
+      let person_world = cell_center + local_center;
+      if (abs(person_world.x) < 2.25 && person_world.y > 24.0 && person_world.y < 82.0) {
+        continue;
+      }
 
-  let torso = max(length(local_xz * vec2f(1.0, 1.35)) - (0.24 * scale_h), abs(p.y - (0.72 * scale_h + bob)) - (0.66 * scale_h));
-  let head = length(vec3f(local_xz.x, p.y - (1.56 * scale_h + bob), local_xz.y)) - (0.16 * scale_h);
-  let d_person = min(torso, head);
-  if (d_person < best.d) {
-    best = HitInfo(d_person, 7.0, h2);
+      let local_xz = p.xz - person_world;
+      let d_horiz = length(local_xz) - 0.30;
+      if (d_horiz >= best.d) { continue; }
+
+      let bob = abs(sin(walk_phase * 2.1)) * 0.045;
+      let scale_h = 0.90 + h1 * 0.18;
+      let torso = max(length(local_xz * vec2f(1.0, 1.35)) - (0.24 * scale_h), abs(p.y - (0.72 * scale_h + bob)) - (0.66 * scale_h));
+      let head = length(vec3f(local_xz.x, p.y - (1.56 * scale_h + bob), local_xz.y)) - (0.16 * scale_h);
+      let d_person = min(torso, head);
+      if (d_person < best.d) {
+        best = HitInfo(d_person, 7.0, h2);
+      }
+    }
   }
   return best;
 }

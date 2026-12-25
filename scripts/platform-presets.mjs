@@ -32,6 +32,42 @@ export function buildSourceAudioPtsArgs(inputPath) {
   return [];
 }
 
+// Probe the effective integer capture frame rate of a WebCodecs `.webm` capture via container packet count / duration
+// when `--capture-fps` was not explicitly supplied on the CLI. Returns null if indeterminate or non-integer.
+export function probeWebmCaptureFps(inputPath) {
+  try {
+    const pr = spawnSync(
+      "ffprobe",
+      [
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-count_packets",
+        "-show_entries",
+        "stream=nb_read_packets:format=duration",
+        "-of",
+        "json",
+        inputPath,
+      ],
+      { encoding: "utf8" }
+    );
+    if (pr.status === 0 && pr.stdout) {
+      const parsed = JSON.parse(pr.stdout);
+      const pkts = Number(parsed?.streams?.[0]?.nb_read_packets);
+      const dur = Number(parsed?.format?.duration);
+      if (Number.isFinite(pkts) && pkts > 1 && Number.isFinite(dur) && dur > 0.05) {
+        const rawFps = pkts / dur;
+        const rounded = Math.round(rawFps);
+        if (rounded >= 1 && Math.abs(rawFps - rounded) <= 0.6) {
+          return rounded;
+        }
+      }
+    }
+  } catch (_e) {}
+  return null;
+}
+
 export const PLATFORM_PRESETS = {
   "youtube-vr": {
     id: "youtube-vr",
@@ -180,6 +216,7 @@ export function buildHevcEncodeArgs({
   targetW = null,
   targetH = null,
   fps = 60,
+  captureFps = null,
   bitrateMbps = 50,
   bitDepth = 10,
   hdr = false,
@@ -194,10 +231,15 @@ export function buildHevcEncodeArgs({
   const maxRateMbps = Math.max(bitrateMbps + 8, Math.round(bitrateMbps * 1.22));
   const bufSizeMbps = Math.max(bitrateMbps + 16, Math.round(bitrateMbps * 1.65));
   const fpsInt = Math.max(1, Math.round(fps));
+  const srcFpsNum = Number(captureFps);
+  const hasValidCaptureFps =
+    Number.isFinite(srcFpsNum) && srcFpsNum > 0 && Math.abs(srcFpsNum - Math.round(srcFpsNum)) < 1e-3;
+  const captureFpsInt = hasValidCaptureFps ? Math.max(1, Math.round(srcFpsNum)) : fpsInt;
   const gopFrames = Math.max(60, fpsInt * 5);
-  const vf = exactFramePts
-    ? [`settb=1/${fpsInt}`, "setpts=N", ...extraVfPrefix]
-    : [...extraVfPrefix];
+  const vf =
+    exactFramePts && (captureFps === null || hasValidCaptureFps)
+      ? [`settb=1/${captureFpsInt}`, "setpts=N", ...extraVfPrefix]
+      : [...extraVfPrefix];
 
   if (hdr) {
     vf.push(
