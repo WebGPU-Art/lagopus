@@ -23,7 +23,7 @@ import {
   synthesizeAmbientTrack,
 } from "../runtime/audio-synth.mjs";
 import { injectSpatialMetadataFile } from "./spatial-metadata.mjs";
-import { buildHevcEncodeArgs, buildSourceAudioPtsArgs } from "./platform-presets.mjs";
+import { buildHevcEncodeArgs, buildSourceAudioPtsArgs, probeWebmCaptureFps } from "./platform-presets.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const swiftEncoderPath = path.join(__dirname, "encode-vr180-mvhevc.swift");
@@ -127,6 +127,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   let presetName = "60fps-8k";
   let formatMode = "mvhevc";
   let bitrateOverride = null;
+  let captureFpsOverride = null;
   let bgmMood = null;
   let bgmVol = 0.72;
   let hdr = false;
@@ -141,6 +142,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     } else if (a === "--bitrate" && args[i + 1]) {
       const b = Number(args[++i]);
       if (Number.isFinite(b) && b > 5) bitrateOverride = b;
+    } else if ((a === "--capture-fps" || a === "--source-fps") && args[i + 1]) {
+      const f = Number(args[++i]);
+      if (Number.isFinite(f) && f > 0) captureFpsOverride = f;
     } else if (a === "--hdr") {
       hdr = true;
       bitDepth = 10;
@@ -197,6 +201,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
           baseStem.endsWith("_180_LR") ? `${baseStem}.mp4` : `${baseStem}_180_LR.mp4`
         );
   const bitrateMbps = bitrateOverride || preset.bitrateMbps;
+  const isWebmInput = parsed.ext.toLowerCase() === ".webm";
+  const resolvedCaptureFps = isWebmInput
+    ? captureFpsOverride || probeWebmCaptureFps(input)
+    : null;
+  const hasExactCaptureClock =
+    isWebmInput &&
+    resolvedCaptureFps !== null &&
+    Math.abs(resolvedCaptureFps - Math.round(resolvedCaptureFps)) < 1e-3;
 
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "lagopus-vr180-"));
   try {
@@ -233,9 +245,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
           targetW,
           targetH,
           fps: preset.fps,
+          captureFps: resolvedCaptureFps,
           bitrateMbps,
           bitDepth,
           hdr,
+          exactFramePts: hasExactCaptureClock,
         }),
         "-movflags",
         "+faststart"
@@ -269,25 +283,39 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       let swiftInput = input;
       const ext = parsed.ext.toLowerCase();
       const needsIntermediate = (ext !== ".mov" && ext !== ".mp4") || Boolean(tempWavPath);
+      let swiftExactFramePts = false;
 
       if (needsIntermediate) {
         swiftInput = path.join(tempDir, "intermediate-sbs.mov");
+        const fpsInt = Math.max(1, Math.round(preset.fps));
         const ffArgs = ["-y", "-i", input];
         if (tempWavPath) {
           ffArgs.push("-stream_loop", "-1", "-i", tempWavPath);
         }
-        ffArgs.push(
-          "-fps_mode", "cfr",
-          "-r", String(preset.fps),
-          "-c:v", "hevc_videotoolbox",
-          "-b:v", `${Math.round(bitrateMbps * 1.35)}M`,
-          "-tag:v", "hvc1",
-          "-pix_fmt", "yuv420p"
-        );
-        if (tempWavPath) {
-          ffArgs.push("-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "192k", "-shortest");
+        if ((ext === ".mov" || ext === ".mp4") && tempWavPath) {
+          // Direct MOV/MP4 with BGM: remux video losslessly without altering source fractional/VFR timestamps!
+          ffArgs.push("-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest");
         } else {
-          ffArgs.push("-c:a", "aac", "-b:a", "192k");
+          if (hasExactCaptureClock) {
+            const capInt = Math.max(1, Math.round(resolvedCaptureFps));
+            ffArgs.push("-vf", `settb=1/${capInt},setpts=N`);
+            swiftExactFramePts = Math.abs(preset.fps - fpsInt) < 1e-3;
+          }
+          ffArgs.push(
+            "-fps_mode", "cfr",
+            "-r", String(preset.fps),
+            "-c:v", "hevc_videotoolbox",
+            "-bf", "0",
+            "-g", "15",
+            "-b:v", `${Math.max(240, Math.round(bitrateMbps * 3.0))}M`,
+            "-tag:v", "hvc1",
+            "-pix_fmt", "yuv420p"
+          );
+          if (tempWavPath) {
+            ffArgs.push("-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "192k", "-shortest");
+          } else {
+            ffArgs.push(...buildSourceAudioPtsArgs(input), "-c:a", "aac", "-b:a", "192k");
+          }
         }
         ffArgs.push(swiftInput);
 
@@ -300,6 +328,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 
       const swiftArgs = [
         swiftEncoderPath,
+        ...(swiftExactFramePts ? ["--exact-frame-pts"] : []),
         swiftInput,
         mvhevcOutput,
         String(bitrateMbps),

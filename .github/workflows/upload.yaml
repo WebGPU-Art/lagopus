@@ -92,6 +92,8 @@ jobs:
         run: node --test tests/spatial-metadata.test.mjs
       - name: Test 3D Surface Nets fractal isosurface extractors
         run: node --test tests/usdz-isosurface.test.mjs
+      - name: Test USDZ 90Hz trajectory continuity and low-glare textured materials
+        run: node --test tests/usdz-trajectory.test.mjs
       - name: Upload and verify frontend
         if: steps.production.outputs.current == 'true'
         timeout-minutes: 10

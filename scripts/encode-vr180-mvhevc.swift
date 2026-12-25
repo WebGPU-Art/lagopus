@@ -13,25 +13,84 @@ import CoreVideo
 import Foundation
 import VideoToolbox
 
+var mvhevcLockFd: Int32 = -1
+
+func releaseMvhevcLock() {
+  if mvhevcLockFd >= 0 {
+    _ = flock(mvhevcLockFd, LOCK_UN)
+    _ = close(mvhevcLockFd)
+    mvhevcLockFd = -1
+  }
+}
+
 func fail(_ msg: String) -> Never {
   fputs("Error: \(msg)\n", stderr)
+  releaseMvhevcLock()
   exit(1)
 }
 
-let args = CommandLine.arguments
-if args.count < 3 {
-  print("Usage: swift scripts/encode-vr180-mvhevc.swift <input.mov> <output.mov> [bitrateMbps] [eyeWidth] [eyeHeight] [vr180|vr360]")
+var positionalArgs: [String] = []
+var forceExactFramePts = false
+var lockTimeoutSec: Double = Double(ProcessInfo.processInfo.environment["LAGOPUS_MVHEVC_LOCK_TIMEOUT"] ?? "") ?? 900.0
+
+var argIdx = 1
+while argIdx < CommandLine.arguments.count {
+  let a = CommandLine.arguments[argIdx]
+  if a == "--exact-frame-pts" {
+    forceExactFramePts = true
+  } else if a == "--lock-timeout", argIdx + 1 < CommandLine.arguments.count {
+    argIdx += 1
+    if let v = Double(CommandLine.arguments[argIdx]), v > 0 {
+      lockTimeoutSec = v
+    }
+  } else {
+    positionalArgs.append(a)
+  }
+  argIdx += 1
+}
+
+if positionalArgs.count < 2 {
+  print("Usage: swift scripts/encode-vr180-mvhevc.swift [--exact-frame-pts] [--lock-timeout <sec>] <input.mov> <output.mov> [bitrateMbps] [eyeWidth] [eyeHeight] [vr180|vr360|spatial]")
   exit(1)
 }
 
-let inputURL = URL(fileURLWithPath: args[1])
-let outputURL = URL(fileURLWithPath: args[2])
-let bitrateMbps = args.count >= 4 ? (Double(args[3]) ?? 90.0) : 90.0
-let overrideEyeW = args.count >= 5 ? (Int(args[4]) ?? 0) : 0
-let overrideEyeH = args.count >= 6 ? (Int(args[5]) ?? 0) : 0
-let vrMode = (args.count >= 7 ? args[6].lowercased() : "vr180")
+let inputURL = URL(fileURLWithPath: positionalArgs[0])
+let outputURL = URL(fileURLWithPath: positionalArgs[1])
+let bitrateMbps = positionalArgs.count >= 3 ? (Double(positionalArgs[2]) ?? 90.0) : 90.0
+let overrideEyeW = positionalArgs.count >= 4 ? (Int(positionalArgs[3]) ?? 0) : 0
+let overrideEyeH = positionalArgs.count >= 5 ? (Int(positionalArgs[4]) ?? 0) : 0
+let vrMode = (positionalArgs.count >= 6 ? positionalArgs[5].lowercased() : "vr180")
 let isVr360 = (vrMode == "vr360")
 let isSpatial = (vrMode == "spatial")
+
+// Serialize Apple VideoToolbox hardware Multiview HEVC (MV-HEVC) sessions across parallel CLI jobs
+// using a per-user trusted temp lock with explicit error checking and bounded timeout!
+let lockPath = URL(fileURLWithPath: NSTemporaryDirectory())
+  .appendingPathComponent("lagopus-mvhevc-vt-\(getuid()).lock")
+  .path
+mvhevcLockFd = open(lockPath, O_CREAT | O_RDWR, 0o600)
+if mvhevcLockFd < 0 {
+  fail("Failed to open MV-HEVC hardware lock file at \(lockPath) (errno=\(errno))")
+}
+let lockDeadline = Date().addingTimeInterval(lockTimeoutSec)
+var loggedWait = false
+while true {
+  if flock(mvhevcLockFd, LOCK_EX | LOCK_NB) == 0 {
+    break
+  }
+  let err = errno
+  if err != EWOULDBLOCK && err != EINTR {
+    fail("Failed to acquire MV-HEVC hardware lock at \(lockPath) (errno=\(err))")
+  }
+  if Date() >= lockDeadline {
+    fail("Timed out waiting \(Int(lockTimeoutSec))s for MV-HEVC hardware lock at \(lockPath)")
+  }
+  if !loggedWait {
+    fputs("Waiting for active MV-HEVC VideoToolbox hardware session lock (\(lockPath))...\n", stderr)
+    loggedWait = true
+  }
+  usleep(100_000)
+}
 
 if FileManager.default.fileExists(atPath: outputURL.path) {
   try? FileManager.default.removeItem(at: outputURL)
@@ -96,10 +155,13 @@ Task {
     let writer = try AVAssetWriter(outputURL: outputURL, fileType: .mov)
 
     // Configure Apple Vision Pro native MV-HEVC + APMP Half-Equirectangular VR180 properties
+    // Use a 5.0-second GOP (300 frames @ 60fps) + exact rational CMTime to eliminate 1s-2s IDR decode spikes!
+    let fpsInt = max(1, Int(fps.rounded()))
     var compressionProps: [String: Any] = [
       AVVideoAverageBitRateKey: Int(bitrateMbps * 1_000_000.0),
       AVVideoExpectedSourceFrameRateKey: fps,
-      AVVideoMaxKeyFrameIntervalKey: Int(fps.rounded()),
+      AVVideoMaxKeyFrameIntervalKey: fpsInt * 5,
+      AVVideoMaxKeyFrameIntervalDurationKey: 5.0,
       AVVideoProfileLevelKey: kVTProfileLevel_HEVC_Main_AutoLevel as String,
       kVTCompressionPropertyKey_MVHEVCVideoLayerIDs as String: [0, 1],
       kVTCompressionPropertyKey_MVHEVCViewIDs as String: [0, 1],
@@ -243,21 +305,40 @@ Task {
       }
     }
 
+    let isExactIntegerCfr = forceExactFramePts && abs(Double(nominalFps) - Double(fpsInt)) < 0.05
+    let frameStepPts = CMTime(value: 1, timescale: Int32(fpsInt))
+    let fallbackDur = CMTime(seconds: 1.0 / max(1.0, Double(nominalFps > 0 ? nominalFps : Float(fpsInt))), preferredTimescale: 60000)
+    var lastOutPts: CMTime? = nil
     while let sampleBuf = videoReaderOutput.copyNextSampleBuffer() {
       guard let srcPix = CMSampleBufferGetImageBuffer(sampleBuf) else { continue }
-      let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuf)
-      let dur = CMSampleBufferGetDuration(sampleBuf)
-      let endPts = dur.isValid && dur.seconds > 0 ? CMTimeAdd(pts, dur) : CMTimeAdd(pts, CMTime(value: 1, timescale: Int32(max(1, fps.rounded()))))
+      let outPts: CMTime
+      let endPts: CMTime
+      if isExactIntegerCfr {
+        // Verified integer-CFR WebCodecs capture: stamp exact rational N / fpsInt
+        outPts = CMTime(value: Int64(frameCount), timescale: Int32(fpsInt))
+        endPts = CMTimeAdd(outPts, frameStepPts)
+      } else {
+        // General MOV/MP4 input (including 29.97fps 30000/1001 or VFR): preserve exact source timeline in sync with audio!
+        let srcPts = CMSampleBufferGetPresentationTimeStamp(sampleBuf)
+        if let prev = lastOutPts, srcPts <= prev {
+          outPts = CMTimeAdd(prev, CMTime(value: 1, timescale: 60000))
+        } else {
+          outPts = srcPts.isNumeric && srcPts >= .zero ? srcPts : (lastOutPts.map { CMTimeAdd($0, fallbackDur) } ?? .zero)
+        }
+        let srcDur = CMSampleBufferGetDuration(sampleBuf)
+        endPts = (srcDur.isNumeric && srcDur > .zero) ? CMTimeAdd(outPts, srcDur) : CMTimeAdd(outPts, fallbackDur)
+      }
+      lastOutPts = outPts
       if endPts > lastVideoEndPts { lastVideoEndPts = endPts }
 
       // Interleave audio up to current video PTS before waiting for videoWriterInput
-      try await pumpAudio(upTo: pts)
+      try await pumpAudio(upTo: outPts)
 
       while !videoWriterInput.isReadyForMoreMediaData {
         if writer.status != .writing {
           fail("AVAssetWriter failed while waiting for video input: \(writer.error?.localizedDescription ?? "status=\(writer.status.rawValue)")")
         }
-        try await pumpAudio(upTo: CMTimeAdd(pts, CMTime(seconds: 0.5, preferredTimescale: 600)))
+        try await pumpAudio(upTo: CMTimeAdd(outPts, CMTime(seconds: 0.5, preferredTimescale: 600)))
         try await Task.sleep(nanoseconds: 2_000_000)
       }
 
@@ -295,7 +376,7 @@ Task {
         tags: [.stereoView(.rightEye), .videoLayerID(1)],
         pixelBuffer: rightBuf
       )
-      if !adaptor.appendTaggedBuffers([leftTagged, rightTagged], withPresentationTime: pts) {
+      if !adaptor.appendTaggedBuffers([leftTagged, rightTagged], withPresentationTime: outPts) {
         fail("Failed to append MV-HEVC frame #\(frameCount): \(writer.error?.localizedDescription ?? "unknown")")
       }
       frameCount += 1
@@ -325,4 +406,5 @@ Task {
 }
 
 sema.wait()
+releaseMvhevcLock()
 exit(exitCode)

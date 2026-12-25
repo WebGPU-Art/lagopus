@@ -129,14 +129,39 @@ fn tree_cone_radius(y: f32) -> f32 {
   return (1.0 - h) * (44.0 - 5.2 * h * (1.0 - h)) + 0.65;
 }
 
+// Exact Lipschitz-1 Euclidean 3D Pyramidal-Faceted 8-Pointed Star SDF (true 3D diamond knife-edges, zero extruded brick walls!)
+fn sd_eight_point_star_3d(xy: vec2f, z: f32, r_card: f32, r_diag: f32, r_valley: f32, max_bevel: f32) -> f32 {
+  let p = abs(xy);
+  let q = vec2f(min(p.x, p.y), max(p.x, p.y));
+  let a = vec2f(0.0, r_card);
+  let b = vec2f(r_valley * 0.38268343, r_valley * 0.92387953);
+  let c = vec2f(r_diag * 0.70710678, r_diag * 0.70710678);
+
+  let e1 = b - a;
+  let w1 = q - a;
+  let h1 = clamp(dot(w1, e1) / dot(e1, e1), 0.0, 1.0);
+  let d1 = length(w1 - e1 * h1);
+  let s1 = e1.x * w1.y - e1.y * w1.x;
+
+  let e2 = c - b;
+  let w2 = q - b;
+  let h2 = clamp(dot(w2, e2) / dot(e2, e2), 0.0, 1.0);
+  let d2 = length(w2 - e2 * h2);
+  let s2 = e2.x * w2.y - e2.y * w2.x;
+
+  let d2d = min(d1, d2) * select(-1.0, 1.0, (s1 > 0.0) && (s2 > 0.0));
+  let d_bevel = (d2d + abs(z) * 0.78) * 0.78;
+  return max(max(d2d, d_bevel), abs(z) - max_bevel);
+}
+
 // Monumental 8-Pointed Bethlehem Star + Orbiting Golden Gimbal Halo Rings + Diamond Crystal Heart (y = 188.0..202.70m!)
 // Star center at y = 195.70m + upper main ray tip length 7.00m => exact apex at y = 202.70 meters!
 fn map_bethlehem_star(p_in: vec3f, t: f32) -> HitInfo {
   let center = vec3f(0.0, 195.70, 0.0);
   let q = p_in - center;
   let r_bound = length(q) - 8.6;
-  if (r_bound > 2.8) {
-    return HitInfo(r_bound, 4.0, 1.0);
+  if (r_bound > 2.4) {
+    return HitInfo(r_bound + 0.45, 4.0, 1.0);
   }
 
   let rxz = rot2_cp(q.xz, t * 0.20);
@@ -144,39 +169,16 @@ fn map_bethlehem_star(p_in: vec3f, t: f32) -> HitInfo {
 
   // Ornate stepped golden finial spire collar (y = 188.0 .. 193.5m)
   let h_sp = clamp((p.y + 7.7) / 5.5, 0.0, 1.0);
-  let spire_r = mix(1.15, 0.34, h_sp) + 0.14 * sin(h_sp * 18.85);
-  let d_spire = max(length(p.xz) - spire_r, abs(p.y + 4.9) - 2.85);
+  let spire_r = mix(1.16, 0.36, h_sp) + 0.12 * sin(h_sp * 18.85);
+  let d_spire = max((length(p.xz) - spire_r) * 0.78, abs(p.y + 4.9) - 2.85);
 
-  // 8-pointed sharp geometric Bethlehem starburst in XY (upper ray reaches exact +7.00m -> y = 202.70m!)
-  let ang_xy = atan2(p.x, p.y);
-  let sec8 = TAU / 8.0;
-  let idx8 = floor(ang_xy / sec8 + 0.5);
-  let is_diag = abs(fract(idx8 * 0.5)) > 0.25;
-  let tip_len = select(7.00, 4.25, is_diag);
-  let local_a = abs(ang_xy - idx8 * sec8);
-  let r_xy = length(p.xy);
-  let sharp_t = pow(clamp(local_a / (sec8 * 0.5), 0.0, 1.0), 0.68);
-  let ray_profile = mix(tip_len, 1.48, sharp_t);
-  let ridge_falloff = max(0.0, 1.0 - local_a / (sec8 * 0.48));
-  let bevel_z = max(0.06, (1.0 - clamp(r_xy / tip_len, 0.0, 1.0)) * 1.28 * ridge_falloff);
-  let star_xy = max((r_xy - ray_profile) * 0.72, abs(p.z) - bevel_z);
-
-  // Orthogonal 8-pointed starburst in ZY
-  let ang_zy = atan2(p.z, p.y);
-  let idx8_b = floor(ang_zy / sec8 + 0.5);
-  let is_diag_b = abs(fract(idx8_b * 0.5)) > 0.25;
-  let tip_len_b = select(6.35, 3.85, is_diag_b);
-  let local_b = abs(ang_zy - idx8_b * sec8);
-  let r_zy = length(p.zy);
-  let sharp_tb = pow(clamp(local_b / (sec8 * 0.5), 0.0, 1.0), 0.68);
-  let ray_prof_b = mix(tip_len_b, 1.42, sharp_tb);
-  let ridge_fb = max(0.0, 1.0 - local_b / (sec8 * 0.48));
-  let bevel_x = max(0.06, (1.0 - clamp(r_zy / tip_len_b, 0.0, 1.0)) * 1.20 * ridge_fb);
-  let star_zy = max((r_zy - ray_prof_b) * 0.72, abs(p.x) - bevel_x);
-
-  // Radiant faceted octahedral diamond crystal heart at center of the star
-  let oct_core = (abs(p.x) + abs(p.y) + abs(p.z)) * 0.57735 - 1.42;
+  // Exact Euclidean 8-pointed sharp geometric Bethlehem starburst in XY + orthogonal ZY (upper tip = exact 202.70m!)
+  let star_xy = sd_eight_point_star_3d(p.xy, p.z, 7.00, 4.30, 1.54, 1.02);
+  let star_zy = sd_eight_point_star_3d(p.zy, p.x, 6.35, 3.88, 1.44, 0.94);
   let d_star = min(star_xy, star_zy);
+
+  // Refined faceted octahedral diamond jewel heart glowing cleanly at the center of the 202.7m star
+  let oct_core = (abs(p.x) + abs(p.y) + abs(p.z)) * 0.57735 - 1.22;
 
   // Slowly precessing golden celestial gimbal halo rings encircling the 202.7m star
   let tilt_p = vec3f(p.x, p.y * 0.866 - p.z * 0.5, p.y * 0.5 + p.z * 0.866);
@@ -185,8 +187,6 @@ fn map_bethlehem_star(p_in: vec3f, t: f32) -> HitInfo {
   let d_halo_ring2 = length(vec2f(length(tilt_p2.zy) - 4.95, tilt_p2.x)) - 0.115;
   let d_rings = min(d_halo_ring, d_halo_ring2);
 
-  // Use faceted 24K luminous gold (mat = 2.0, aux = 0.38) for the star rays so 3D diamond bevels gleam crisply,
-  // and blazing diamond-white emissive (mat = 4.0, aux = 0.88) for the central crystal octagram heart!
   var res = HitInfo(d_star, 2.0, 0.38);
   if (oct_core < res.d) {
     res = HitInfo(oct_core, 4.0, 0.88);
@@ -366,16 +366,20 @@ fn map_christmas_tree(p: vec3f, t: f32) -> HitInfo {
     return HitInfo(tree_env, 0.0, 0.0);
   }
 
-  // 1. Monumental 8-Pointed Bethlehem Star Topper + Gimbal Halo Rings (y = 185.0 .. 202.70 m)
-  if (p.y > 184.5) {
-    let star_hit = map_bethlehem_star(p, t);
-    if (star_hit.d < best.d) {
-      best = star_hit;
-    }
+  // 1. Monumental 8-Pointed Bethlehem Star Topper + Gimbal Halo Rings (continuous spherical bound — zero plane cull!)
+  let star_hit = map_bethlehem_star(p, t);
+  if (star_hit.d < best.d) {
+    best = star_hit;
   }
 
   // 2. Grand 4-Step Octagonal Marble & Gold Plinth + 36 Stacked Bow-Tied Luxury Gift Boxes (y = 0 .. 11.5 m)
-  if (p.y < 12.0) {
+  // Lowest step/trim octagon circumradius is 46.98 / cos(PI/8) = 50.85m; bound from 51.0m so outer corners are strictly evaluated & conservative!
+  let plinth_bound = max(r_xz - 51.0, p.y - 8.5);
+  if (plinth_bound > 1.5) {
+    if (plinth_bound < best.d) {
+      best = HitInfo(plinth_bound, 5.0, 0.0);
+    }
+  } else {
     let ang_p = atan2(p.z, p.x);
     let oct_sec = TAU / 8.0;
     let oct_ang = abs(fract(ang_p / oct_sec + 0.5) - 0.5) * oct_sec;
@@ -405,34 +409,42 @@ fn map_christmas_tree(p: vec3f, t: f32) -> HitInfo {
       best = HitInfo(d_trim, 4.0, 0.25);
     }
 
-    // 36 Festive Luxury Gift Boxes around the 46m marble plinth
-    if (r_xz > 37.5 && r_xz < 49.0) {
+    // 36 Festive Luxury Gift Boxes around the 46m marble plinth (3-sector watertight evaluation!)
+    let gift_shell = max(max(40.5 - r_xz, r_xz - 48.2), p.y - 7.2);
+    if (gift_shell > 0.6) {
+      if (gift_shell + 0.35 < best.d) {
+        best = HitInfo(gift_shell + 0.35, 5.0, 0.0);
+      }
+    } else {
       let n_gifts = 36.0;
       let g_sec = TAU / n_gifts;
-      let g_id = floor(ang_p / g_sec + 0.5);
-      let g_ang = g_id * g_sec;
-      let gp = rot2_cp(p.xz, -g_ang);
-      let h1 = hash11(g_id * 13.7 + 4.1);
-      let h2 = hash11(g_id * 7.3 + 1.9);
-      let step_y = select(1.50, 3.25, h1 > 0.52);
-      let box_r = select(45.5 + h2 * 0.7, 43.2 + h2 * 0.6, h1 > 0.52);
-      let box_h = 0.92 + h2 * 0.85;
-      let box_w = 0.98 + h1 * 0.65;
-      let local_g = vec3f(gp.x - box_r, p.y - (step_y + box_h), gp.y);
-      let body = sd_box(local_g, vec3f(box_w, box_h, box_w * 0.88)) - 0.045;
-      let lid = sd_box(local_g - vec3f(0.0, box_h - 0.14, 0.0), vec3f(box_w + 0.06, 0.16, box_w * 0.88 + 0.06)) - 0.03;
-      let d_gift = min(body, lid);
-      let bow_p = local_g - vec3f(0.0, box_h + 0.22, 0.0);
-      let loop_l = length(vec2f(length(vec2f(abs(bow_p.x) - 0.26, bow_p.y)) - 0.20, bow_p.z)) - 0.065;
-      let loop_z = length(vec2f(length(vec2f(abs(bow_p.z) - 0.24, bow_p.y)) - 0.18, bow_p.x)) - 0.060;
-      let d_bow = min(loop_l, loop_z);
+      let g_id0 = floor(ang_p / g_sec + 0.5);
+      for (var g_off: i32 = -1; g_off <= 1; g_off = g_off + 1) {
+        let g_id = g_id0 + f32(g_off);
+        let g_ang = g_id * g_sec;
+        let gp = rot2_cp(p.xz, -g_ang);
+        let h1 = hash11(g_id * 13.7 + 4.1);
+        let h2 = hash11(g_id * 7.3 + 1.9);
+        let step_y = select(1.50, 3.25, h1 > 0.52);
+        let box_r = select(45.5 + h2 * 0.7, 43.2 + h2 * 0.6, h1 > 0.52);
+        let box_h = 0.92 + h2 * 0.85;
+        let box_w = 0.98 + h1 * 0.65;
+        let local_g = vec3f(gp.x - box_r, p.y - (step_y + box_h), gp.y);
+        let body = sd_box(local_g, vec3f(box_w, box_h, box_w * 0.88)) - 0.045;
+        let lid = sd_box(local_g - vec3f(0.0, box_h - 0.14, 0.0), vec3f(box_w + 0.06, 0.16, box_w * 0.88 + 0.06)) - 0.03;
+        let d_gift = min(body, lid);
+        let bow_p = local_g - vec3f(0.0, box_h + 0.22, 0.0);
+        let loop_l = length(vec2f(length(vec2f(abs(bow_p.x) - 0.26, bow_p.y)) - 0.20, bow_p.z)) - 0.065;
+        let loop_z = length(vec2f(length(vec2f(abs(bow_p.z) - 0.24, bow_p.y)) - 0.18, bow_p.x)) - 0.060;
+        let d_bow = min(loop_l, loop_z);
 
-      if (d_gift < best.d) {
-        let on_strap = (abs(local_g.x) < 0.17) || (abs(local_g.z) < 0.17);
-        best = HitInfo(d_gift, select(5.0, 2.0, on_strap), 0.15 + h2 * 0.82);
-      }
-      if (d_bow < best.d) {
-        best = HitInfo(d_bow, 2.0, select(0.0, 1.0, h1 > 0.6));
+        if (d_gift < best.d) {
+          let on_strap = (abs(local_g.x) < 0.17) || (abs(local_g.z) < 0.17);
+          best = HitInfo(d_gift, select(5.0, 2.0, on_strap), 0.15 + h2 * 0.82);
+        }
+        if (d_bow < best.d) {
+          best = HitInfo(d_bow, 2.0, select(0.0, 1.0, h1 > 0.6));
+        }
       }
     }
   }
@@ -496,160 +508,195 @@ fn map_christmas_tree(p: vec3f, t: f32) -> HitInfo {
         best = HitInfo(d_ribbon, 2.0, select(0.0, 1.0, is_crimson_body));
       }
 
-      // Draped Catenary Discrete 24K Gold Pearl-Bead Chains swagged between bough tips!
-      if (p.y > 8.4 && p.y < 187.0 && abs(r_xz - (base_r + 1.68)) < 1.9) {
-        let pearl_tier = floor(y_rel / tier_h);
-        let swag_n = max(7.0, floor(base_r * 0.72));
-        let swag_phase = ang * swag_n / TAU + pearl_tier * 0.5;
-        let swag_id = floor(swag_phase);
-        let swag_u = fract(swag_phase);
-        let n_beads = 12.0;
-        let bead_u = clamp((floor(swag_u * n_beads) + 0.5) / n_beads, 0.04, 0.96);
-        let bead_ang = ((swag_id + bead_u - pearl_tier * 0.5) * TAU) / swag_n;
-        let cat_drop = (1.0 - 4.0 * (bead_u - 0.5) * (bead_u - 0.5)) * 0.94;
-        let anchor_y = 6.8 + (pearl_tier + 0.58) * tier_h - cat_drop;
-        let bead_r = tree_cone_radius(anchor_y) + 1.68 + 0.14 * (1.0 - cat_drop);
-        let bead_pos = vec3f(cos(bead_ang) * bead_r, anchor_y, sin(bead_ang) * bead_r);
-        let d_pearl = length(p - bead_pos) - 0.13;
-        if (d_pearl < best.d) {
-          best = HitInfo(d_pearl, 2.0, 0.25);
+      // Draped Catenary Discrete 24K Gold Pearl-Bead Chains swagged between bough tips (watertight 2-tier x 3-bead check + shell bound!)
+      let pearl_shell = max(abs(r_xz - (base_r + 1.68)) - 1.9, max(8.2 - p.y, p.y - 188.2));
+      if (pearl_shell > 0.35) {
+        if (pearl_shell + 0.25 < best.d) {
+          best.d = pearl_shell + 0.25;
         }
-      }
-
-      // 5. Diverse, Crisp, Joyful Multi-Color Hanging Ornaments across all 50 tiers
-      if (p.y > 7.8 && p.y < 188.0 && abs(r_xz - (base_r + 1.54)) < 3.6) {
-        let b_row = floor((p.y - 7.4) / tier_h);
-        let b_y_center = 7.4 + (b_row + 0.34) * tier_h;
-        let row_r = tree_cone_radius(b_y_center) + 1.58;
-        let n_orns = max(7.0, floor(row_r * 1.05));
-        let sec_o = TAU / n_orns;
-        let ang_off = ang + b_row * 0.41;
-        let b_col = floor(ang_off / sec_o + 0.5);
-        let b_ang = b_col * sec_o - b_row * 0.41;
-        let b_seed = hash11(b_row * 37.3 + b_col * 19.7 + 3.1);
-        let type_seed = hash11(b_row * 71.9 + b_col * 29.3 + 7.7);
-
-        let orn_pos = vec3f(
-          cos(b_ang) * (row_r + (b_seed - 0.5) * 0.44),
-          b_y_center + (hash11(b_seed * 23.1) - 0.5) * 0.78,
-          sin(b_ang) * (row_r + (b_seed - 0.5) * 0.44)
-        );
-        let bp = p - orn_pos;
-        let rad_dir = vec3f(cos(b_ang), 0.0, sin(b_ang));
-        let tan_dir = vec3f(-rad_dir.z, 0.0, rad_dir.x);
-        let lp = vec3f(dot(bp, tan_dir), bp.y, dot(bp, rad_dir));
-
-        if (type_seed < 0.30) {
-          // Type A (30%): Crisp 3D Hanging Bow-Tied Colorful Gift Boxes!
-          let tilt_a = (b_seed - 0.5) * 0.36 + sin(t * 1.1 + b_seed * TAU) * 0.05;
-          let yaw_a = (hash11(b_seed * 53.7) - 0.5) * 0.85;
-          let r_xz_g = rot2_cp(vec2f(lp.x, lp.z), yaw_a);
-          let r_xy_g = rot2_cp(vec2f(r_xz_g.x, lp.y), tilt_a);
-          let gift_p = vec3f(r_xy_g.x, r_xy_g.y, r_xz_g.y);
-          let g_hw = mix(0.46, 0.72, b_seed) * p_ornaments();
-          let g_res = sd_hanging_gift_box(gift_p, g_hw);
-          if (g_res.x < best.d) {
-            if (g_res.y > 0.5) {
-              // Contrasting satin ribbon & bow (alternating 24K gold and pearl-white/crimson)
-              best = HitInfo(g_res.x, 2.0, select(0.0, 0.75, b_seed > 0.65));
-            } else {
-              // Colorful gift wrap box (mat = 5.0, aux in [0.12 .. 0.98] -> 8-color festive palette!)
-              best = HitInfo(g_res.x, 5.0, 0.12 + b_seed * 0.86);
+      } else {
+        let pt_base = floor(y_rel / tier_h);
+        let n_beads = 12.0;
+        for (var pt_off: i32 = 0; pt_off <= 1; pt_off = pt_off + 1) {
+          let pearl_tier = clamp(pt_base + f32(pt_off), 0.0, 49.0);
+          let tier_mid_r = tree_cone_radius(6.8 + (pearl_tier + 0.5) * tier_h);
+          let swag_n = max(7.0, floor(tier_mid_r * 0.72));
+          let swag_phase = ang * swag_n / TAU + pearl_tier * 0.5;
+          let swag_id = floor(swag_phase);
+          let swag_u = fract(swag_phase);
+          let bead_k0 = floor(swag_u * n_beads);
+          for (var bk: i32 = -1; bk <= 1; bk = bk + 1) {
+            let bead_u = clamp((bead_k0 + f32(bk) + 0.5) / n_beads, 0.04, 0.96);
+            let bead_ang = ((swag_id + bead_u - pearl_tier * 0.5) * TAU) / swag_n;
+            let cat_drop = (1.0 - 4.0 * (bead_u - 0.5) * (bead_u - 0.5)) * 0.94;
+            let anchor_y = 6.8 + (pearl_tier + 0.58) * tier_h - cat_drop;
+            let bead_r = tree_cone_radius(anchor_y) + 1.68 + 0.14 * (1.0 - cat_drop);
+            let bead_pos = vec3f(cos(bead_ang) * bead_r, anchor_y, sin(bead_ang) * bead_r);
+            let d_pearl = length(p - bead_pos) - 0.13;
+            if (d_pearl < best.d) {
+              best = HitInfo(d_pearl, 2.0, 0.25);
             }
           }
-        } else if (type_seed < 0.56) {
-          // Type B (26%): Razor-Sharp 3D Faceted 5-Pointed Hanging Christmas Stars!
-          let sway_s = sin(t * 1.3 + b_seed * TAU) * 0.10;
-          let star_xy = rot2_cp(lp.xy, sway_s);
-          let star_xz = rot2_cp(vec2f(star_xy.x, lp.z), (b_seed - 0.5) * 0.35);
-          let star_p = vec3f(star_xz.x, star_xy.y, star_xz.y);
-          let s_rad = mix(0.68, 1.08, b_seed) * p_ornaments();
-          let d_star5 = sd_five_point_star(star_p, s_rad);
-          if (d_star5 < best.d) {
-            // Half luminous warm-gold faceted stars (mat=4, aux=0.96), half warm crystal-amber / rose-gold stars!
-            best = HitInfo(d_star5, select(2.0, 4.0, b_seed > 0.42), select(0.38, 0.96, b_seed > 0.42));
-          }
-        } else if (type_seed < 0.70) {
-          // Type C (14%): Glossy Spiral-Striped Red-White & Emerald-White Candy Canes!
-          let tilt_xy = rot2_cp(lp.xy, (b_seed - 0.5) * 0.45);
-          let cane_res = sd_candy_cane(vec3f(tilt_xy.x, tilt_xy.y, lp.z), 1.08 * p_ornaments());
-          if (cane_res.x < best.d) {
-            // aux in [2.0..3.0] = red/white candy cane; aux in [3.0..4.0] = emerald/white candy cane!
-            let base_aux = select(2.0, 3.0, b_seed > 0.55);
-            best = HitInfo(cane_res.x, 3.0, base_aux + fract(cane_res.y * 2.2));
-          }
-        } else if (type_seed < 0.82) {
-          // Type D (12%): Swaying Sculpted Golden & Sterling-Silver Christmas Bells with Clappers!
-          let sway = sin(t * 1.6 + b_seed * TAU) * 0.10;
-          let sw_xy = rot2_cp(lp.xy, sway);
-          let bell_p = vec3f(sw_xy.x, sw_xy.y, lp.z);
-          let d_bell = sd_christmas_bell(bell_p, 0.96 * p_ornaments());
-          if (d_bell < best.d) {
-            best = HitInfo(d_bell, 2.0, select(0.12, 0.75, b_seed > 0.62));
-          }
-        } else if (type_seed < 0.92) {
-          // Type E (10%): Dendritic 6-Arm Crystal Snowflake Medallions!
-          let spin_xy = rot2_cp(lp.xy, sin(t * 0.8 + b_seed * TAU) * 0.12);
-          let d_flake = sd_dendritic_snowflake(vec3f(spin_xy.x, spin_xy.y, lp.z), 1.22 * p_ornaments());
-          if (d_flake < best.d) {
-            best = HitInfo(d_flake, 4.0, 0.84);
-          }
-        } else {
-          // Type F (8%): Smooth Satin Multi-Color Jewel Ornaments (clean round silhouette, zero stereo-shimmer ribs!)
-          let b_rad = mix(0.56, 0.88, b_seed) * p_ornaments();
-          let d_bauble = length(lp) - b_rad;
-          let d_cap = max(length(lp.xz) - b_rad * 0.24, abs(lp.y - b_rad * 0.96) - b_rad * 0.15);
-          if (d_bauble < best.d) {
-            best = HitInfo(d_bauble, 3.0, b_seed);
-          }
-          if (d_cap < best.d) {
-            best = HitInfo(d_cap, 2.0, 0.0);
+        }
+      }
+
+      // 5. Diverse, Crisp, Joyful Multi-Color Hanging Ornaments across tiers 0..49 (watertight 2x2 cell check + generous vertical shell!)
+      let orn_shell = max(abs(r_xz - (base_r + 1.54)) - 3.7, max(6.2 - p.y, p.y - 190.6));
+      if (orn_shell > 0.45) {
+        if (orn_shell + 0.35 < best.d) {
+          best.d = orn_shell + 0.35;
+        }
+      } else {
+        let row_f = (p.y - 7.4) / tier_h;
+        let max_orn_row = floor((189.2 - 7.4) / tier_h);
+        let b_row0 = floor(row_f);
+        let row_step = select(-1.0, 1.0, fract(row_f) > 0.42);
+        for (var r_idx: i32 = 0; r_idx <= 1; r_idx = r_idx + 1) {
+          let b_row = b_row0 + f32(r_idx) * row_step;
+          if (b_row >= 0.0 && b_row <= max_orn_row) {
+            let b_y_center = 7.4 + (b_row + 0.34) * tier_h;
+            let row_r = tree_cone_radius(b_y_center) + 1.58;
+            let n_orns = max(7.0, floor(row_r * 1.05));
+            let sec_o = TAU / n_orns;
+            let ang_off = ang + b_row * 0.41;
+            let b_col0 = floor(ang_off / sec_o + 0.5);
+            let col_step = select(-1.0, 1.0, ang_off - b_col0 * sec_o > 0.0);
+            for (var c_idx: i32 = 0; c_idx <= 1; c_idx = c_idx + 1) {
+              let b_col_raw = b_col0 + f32(c_idx) * col_step;
+              let b_col = b_col_raw - floor(b_col_raw / n_orns) * n_orns;
+              let b_ang = b_col_raw * sec_o - b_row * 0.41;
+              let b_seed = hash11(b_row * 37.3 + b_col * 19.7 + 3.1);
+              let type_seed = hash11(b_row * 71.9 + b_col * 29.3 + 7.7);
+
+              let orn_pos = vec3f(
+                cos(b_ang) * (row_r + (b_seed - 0.5) * 0.44),
+                b_y_center + (hash11(b_seed * 23.1) - 0.5) * 0.78,
+                sin(b_ang) * (row_r + (b_seed - 0.5) * 0.44)
+              );
+              if (orn_pos.y > 189.2) { continue; }
+              let bp = p - orn_pos;
+              let rad_dir = vec3f(cos(b_ang), 0.0, sin(b_ang));
+              let tan_dir = vec3f(-rad_dir.z, 0.0, rad_dir.x);
+              let lp = vec3f(dot(bp, tan_dir), bp.y, dot(bp, rad_dir));
+
+              if (type_seed < 0.30) {
+                let tilt_a = (b_seed - 0.5) * 0.36 + sin(t * 1.1 + b_seed * TAU) * 0.05;
+                let yaw_a = (hash11(b_seed * 53.7) - 0.5) * 0.85;
+                let r_xz_g = rot2_cp(vec2f(lp.x, lp.z), yaw_a);
+                let r_xy_g = rot2_cp(vec2f(r_xz_g.x, lp.y), tilt_a);
+                let gift_p = vec3f(r_xy_g.x, r_xy_g.y, r_xz_g.y);
+                let g_hw = mix(0.46, 0.72, b_seed) * p_ornaments();
+                let g_res = sd_hanging_gift_box(gift_p, g_hw);
+                if (g_res.x < best.d) {
+                  if (g_res.y > 0.5) {
+                    best = HitInfo(g_res.x, 2.0, select(0.0, 0.75, b_seed > 0.65));
+                  } else {
+                    best = HitInfo(g_res.x, 5.0, 0.12 + b_seed * 0.86);
+                  }
+                }
+              } else if (type_seed < 0.56) {
+                let sway_s = sin(t * 1.3 + b_seed * TAU) * 0.10;
+                let star_xy = rot2_cp(lp.xy, sway_s);
+                let star_xz = rot2_cp(vec2f(star_xy.x, lp.z), (b_seed - 0.5) * 0.35);
+                let star_p = vec3f(star_xz.x, star_xy.y, star_xz.y);
+                let s_rad = mix(0.68, 1.08, b_seed) * p_ornaments();
+                let d_star5 = sd_five_point_star(star_p, s_rad);
+                if (d_star5 < best.d) {
+                  best = HitInfo(d_star5, select(2.0, 4.0, b_seed > 0.42), select(0.38, 0.96, b_seed > 0.42));
+                }
+              } else if (type_seed < 0.70) {
+                let tilt_xy = rot2_cp(lp.xy, (b_seed - 0.5) * 0.45);
+                let cane_res = sd_candy_cane(vec3f(tilt_xy.x, tilt_xy.y, lp.z), 1.08 * p_ornaments());
+                if (cane_res.x < best.d) {
+                  let base_aux = select(2.0, 3.0, b_seed > 0.55);
+                  best = HitInfo(cane_res.x, 3.0, base_aux + fract(cane_res.y * 2.2));
+                }
+              } else if (type_seed < 0.82) {
+                let sway = sin(t * 1.6 + b_seed * TAU) * 0.10;
+                let sw_xy = rot2_cp(lp.xy, sway);
+                let bell_p = vec3f(sw_xy.x, sw_xy.y, lp.z);
+                let d_bell = sd_christmas_bell(bell_p, 0.96 * p_ornaments());
+                if (d_bell < best.d) {
+                  best = HitInfo(d_bell, 2.0, select(0.12, 0.75, b_seed > 0.62));
+                }
+              } else if (type_seed < 0.92) {
+                let spin_xy = rot2_cp(lp.xy, sin(t * 0.8 + b_seed * TAU) * 0.12);
+                let d_flake = sd_dendritic_snowflake(vec3f(spin_xy.x, spin_xy.y, lp.z), 1.22 * p_ornaments());
+                if (d_flake < best.d) {
+                  best = HitInfo(d_flake, 4.0, 0.84);
+                }
+              } else {
+                let b_rad = mix(0.56, 0.88, b_seed) * p_ornaments();
+                let d_bauble = length(lp) - b_rad;
+                let d_cap = max(length(lp.xz) - b_rad * 0.24, abs(lp.y - b_rad * 0.96) - b_rad * 0.15);
+                if (d_bauble < best.d) {
+                  best = HitInfo(d_bauble, 3.0, b_seed);
+                }
+                if (d_cap < best.d) {
+                  best = HitInfo(d_cap, 2.0, 0.0);
+                }
+              }
+            }
           }
         }
       }
 
-      // 6. Hanging Cascading Crystal Icicle Light Tubes + Dense Twinkling Fairy-Light Bulbs!
-      if (p.y > 7.0 && p.y < 188.6 && abs(r_xz - (base_r + 1.62)) < 2.2) {
-        let l_row = floor((p.y - 6.8) / 1.825);
-        let l_y = 6.8 + (l_row + 0.5) * 1.825;
-        let l_r = tree_cone_radius(l_y) + 1.54;
-        let n_lights = max(14.0, floor(l_r * 2.8));
-        let l_sec = TAU / n_lights;
-        let l_col = floor(ang / l_sec + 0.5);
-        let l_ang = l_col * l_sec;
-        let bulb_seed = hash11(l_row * 47.3 + l_col * 13.1);
-        let l_pos = vec3f(
-          cos(l_ang) * (l_r + (bulb_seed - 0.5) * 0.28),
-          l_y + sin(l_col * 1.7 + l_row) * 0.24,
-          sin(l_ang) * (l_r + (bulb_seed - 0.5) * 0.28)
-        );
-        let bp_l = p - l_pos;
-        let d_bulb = length(vec3f(bp_l.x, bp_l.y * 0.82, bp_l.z)) - 0.082;
-        let d_sock = max(length(bp_l.xz) - 0.046, abs(bp_l.y - 0.084) - 0.034);
-        if (d_bulb < best.d) {
-          best = HitInfo(d_bulb, 4.0, 0.35 + bulb_seed * 0.38);
+      // 6. Hanging Cascading Crystal Icicle Light Tubes + Dense Twinkling Fairy-Light Bulbs (with smooth shell bound!)
+      let light_shell = max(abs(r_xz - (base_r + 1.62)) - 2.2, max(6.8 - p.y, p.y - 188.8));
+      if (light_shell > 0.35) {
+        if (light_shell + 0.25 < best.d) {
+          best.d = light_shell + 0.25;
         }
-        if (d_sock < best.d) {
-          best = HitInfo(d_sock, 2.0, 0.0);
+      } else {
+        let l_f = (p.y - 6.8) / 1.825;
+        let l_row0 = floor(l_f);
+        let l_rstep = select(-1.0, 1.0, fract(l_f) > 0.5);
+        for (var lr_i: i32 = 0; lr_i <= 1; lr_i = lr_i + 1) {
+          let l_row = clamp(l_row0 + f32(lr_i) * l_rstep, 0.0, 99.0);
+          let l_y = 6.8 + (l_row + 0.5) * 1.825;
+          let l_r = tree_cone_radius(l_y) + 1.54;
+          let n_lights = max(14.0, floor(l_r * 2.8));
+          let l_sec = TAU / n_lights;
+          let l_col_raw = floor(ang / l_sec + 0.5);
+          let l_col = l_col_raw - floor(l_col_raw / n_lights) * n_lights;
+          let l_ang = l_col_raw * l_sec;
+          let bulb_seed = hash11(l_row * 47.3 + l_col * 13.1);
+          let l_pos = vec3f(
+            cos(l_ang) * (l_r + (bulb_seed - 0.5) * 0.28),
+            l_y + sin(l_col * 1.7 + l_row) * 0.24,
+            sin(l_ang) * (l_r + (bulb_seed - 0.5) * 0.28)
+          );
+          let bp_l = p - l_pos;
+          let d_bulb = length(vec3f(bp_l.x, bp_l.y * 0.82, bp_l.z)) - 0.082;
+          let d_sock = max(length(bp_l.xz) - 0.046, abs(bp_l.y - 0.084) - 0.034);
+          if (d_bulb < best.d) {
+            best = HitInfo(d_bulb, 4.0, 0.35 + bulb_seed * 0.38);
+          }
+          if (d_sock < best.d) {
+            best = HitInfo(d_sock, 2.0, 0.0);
+          }
         }
 
-        let ic_col = floor(ang / (l_sec * 3.0) + 0.5);
-        let ic_ang = ic_col * (l_sec * 3.0);
         let ic_base_tier = clamp(ceil((p.y - 7.25) / tier_h), 0.0, 49.0);
         for (var ic_off: i32 = 0; ic_off <= 1; ic_off = ic_off + 1) {
           let ic_tid = clamp(ic_base_tier - f32(ic_off), 0.0, 49.0);
+          let ic_top_y = 6.8 + ic_tid * tier_h + 0.45;
+          let ic_r = tree_cone_radius(ic_top_y) + 1.72;
+          let ic_n = max(5.0, floor(max(14.0, floor((ic_r - 0.18) * 2.8)) / 3.0));
+          let ic_sec = TAU / ic_n;
+          let ic_col_raw = floor(ang / ic_sec + 0.5);
+          let ic_col = ic_col_raw - floor(ic_col_raw / ic_n) * ic_n;
+          let ic_ang = ic_col_raw * ic_sec;
           let ic_seed = hash11(ic_tid * 59.1 + ic_col * 23.7);
           if (ic_seed > 0.38) {
-            let ic_top_y = 6.8 + ic_tid * tier_h + 0.45;
             let ic_len = 0.75 + ic_seed * 0.85;
-            let ic_r = tree_cone_radius(ic_top_y) + 1.72;
             let ic_xz = vec2f(cos(ic_ang) * ic_r, sin(ic_ang) * ic_r);
-            let ic_dy = ic_top_y - p.y; // 0 at top mount -> ic_len at sharp icicle tip
+            let ic_dy = ic_top_y - p.y;
             let ic_clamped = clamp(ic_dy, 0.0, ic_len);
             let ic_taper = mix(0.085, 0.018, ic_clamped / ic_len);
             let d_icicle = length(vec3f(p.x - ic_xz.x, p.y - (ic_top_y - ic_clamped), p.z - ic_xz.y)) - ic_taper;
             if (d_icicle < best.d) {
-              best = HitInfo(d_icicle, 4.0, 1.2 + fract(ic_clamped * 1.4 - t * 1.5)); // cascading meteor-icicle light!
+              best = HitInfo(d_icicle, 4.0, 1.2 + fract(ic_clamped * 1.4 - t * 1.5));
             }
           }
         }
@@ -661,77 +708,115 @@ fn map_christmas_tree(p: vec3f, t: f32) -> HitInfo {
 }
 
 // Stylized 1.72m human-scale pedestrians strolling across the grand 200m plaza (r = 48.5m .. 205m)
+// Evaluates the 2x2 nearest grid quadrant so cell-seam crossings are 100% watertight while empty-space steps stay >= 3.65m (reaching the 235m+ skyline well within the 420-step march budget!)
 fn map_pedestrians(p: vec3f, t: f32) -> HitInfo {
-  var best = HitInfo(1e5, 7.0, 0.0);
-  if (p.y > 2.4 || p.y < -0.1) { return best; }
   let r_xz = length(p.xz);
-  if (r_xz < 48.5 || r_xz > 205.0) { return best; }
-
-  let cell = 5.6;
-  let cid = floor(p.xz / cell);
-  let h0 = hash11(cid.x * 127.1 + cid.y * 311.7);
-  let near_promenade = (p.z > 47.0) && (p.z < 126.0) && (abs(p.x) < 24.0);
-  if (h0 < select(0.48, 0.20, near_promenade)) { return best; }
-
-  let h1 = hash11(cid.x * 269.5 + cid.y * 183.3);
-  let h2 = hash11(cid.x * 419.2 + cid.y * 97.1);
-  let walk_phase = t * (0.55 + h1 * 0.45) + h2 * TAU;
-  let local_center = vec2f(
-    (h1 - 0.5) * 2.3 + sin(walk_phase * 0.42) * 0.85,
-    (h2 - 0.5) * 2.3 + cos(walk_phase * 0.36) * 0.85
-  );
-  let person_world_x = (cid.x + 0.5) * cell + local_center.x;
-  let person_world_z = (cid.y + 0.5) * cell + local_center.y;
-  if (abs(person_world_x) < 2.25 && person_world_z > 46.0 && person_world_z < 128.0) {
-    return best;
+  let ped_shell = max(max(p.y - 1.95, -0.1 - p.y), max(48.5 - r_xz, r_xz - 205.0));
+  if (ped_shell > 0.8) {
+    return HitInfo(ped_shell + 0.35, 7.0, 0.0);
   }
 
-  let local_xz = (fract(p.xz / cell) - 0.5) * cell - local_center;
-  let bob = abs(sin(walk_phase * 2.1)) * 0.045;
-  let scale_h = 0.90 + h1 * 0.18;
+  let cell = 5.6;
+  let u = p.xz / cell;
+  let cid0 = floor(u);
+  let cell_uv = u - cid0;
+  let sx = select(-1.0, 1.0, cell_uv.x >= 0.5);
+  let sz = select(-1.0, 1.0, cell_uv.y >= 0.5);
+  let quad_wall_dist = min(0.5 + abs(cell_uv.x - 0.5), 0.5 + abs(cell_uv.y - 0.5)) * cell;
+  var best = HitInfo(quad_wall_dist + 0.85, 7.0, 0.0);
 
-  let torso = max(length(local_xz * vec2f(1.0, 1.35)) - (0.24 * scale_h), abs(p.y - (0.72 * scale_h + bob)) - (0.66 * scale_h));
-  let head = length(vec3f(local_xz.x, p.y - (1.56 * scale_h + bob), local_xz.y)) - (0.16 * scale_h);
-  let d_person = min(torso, head);
-  if (d_person < best.d) {
-    best = HitInfo(d_person, 7.0, h2);
+  for (var dz: i32 = 0; dz <= 1; dz = dz + 1) {
+    for (var dx: i32 = 0; dx <= 1; dx = dx + 1) {
+      let cid = cid0 + vec2f(f32(dx) * sx, f32(dz) * sz);
+      let cell_center = (cid + 0.5) * cell;
+      let cell_r = length(cell_center);
+      if (cell_r < 45.5 || cell_r > 208.0) { continue; }
+
+      let h0 = hash11(cid.x * 127.1 + cid.y * 311.7);
+      let near_promenade = (cell_center.y > 47.0) && (cell_center.y < 126.0) && (abs(cell_center.x) < 24.0);
+      if (h0 < select(0.48, 0.20, near_promenade)) { continue; }
+
+      let h1 = hash11(cid.x * 269.5 + cid.y * 183.3);
+      let h2 = hash11(cid.x * 419.2 + cid.y * 97.1);
+      let walk_phase = t * (0.55 + h1 * 0.45) + h2 * TAU;
+      let local_center = vec2f(
+        (h1 - 0.5) * 1.9 + sin(walk_phase * 0.42) * 0.72,
+        (h2 - 0.5) * 1.9 + cos(walk_phase * 0.36) * 0.72
+      );
+      let person_world = cell_center + local_center;
+      if (abs(person_world.x) < 2.25 && person_world.y > 46.0 && person_world.y < 128.0) {
+        continue;
+      }
+
+      let local_xz = p.xz - person_world;
+      let d_horiz = length(local_xz) - 0.30;
+      if (d_horiz >= best.d) { continue; }
+
+      let bob = abs(sin(walk_phase * 2.1)) * 0.045;
+      let scale_h = 0.90 + h1 * 0.18;
+      let torso = max(length(local_xz * vec2f(1.0, 1.35)) - (0.24 * scale_h), abs(p.y - (0.72 * scale_h + bob)) - (0.66 * scale_h));
+      let head = length(vec3f(local_xz.x, p.y - (1.56 * scale_h + bob), local_xz.y)) - (0.16 * scale_h);
+      let d_person = min(torso, head);
+      if (d_person < best.d) {
+        best = HitInfo(d_person, 7.0, h2);
+      }
+    }
   }
   return best;
 }
 
-// Surrounding grand mall podiums & city skyscrapers (r > 235m, towers up to 118m — dwarfed by the 202.7m tree!)
+fn eval_city_sector(p: vec3f, sec_id: f32, sec: f32) -> HitInfo {
+  let n_blocks = 24.0;
+  let wrapped_id = sec_id - floor(sec_id / n_blocks) * n_blocks;
+  let b_ang = sec_id * sec;
+  let bp = rot2_cp(p.xz, -b_ang);
+
+  let bh = hash11(wrapped_id * 19.3 + 5.7);
+  let bh2 = hash11(wrapped_id * 43.1 + 11.3);
+
+  let podium_h = 22.0 + bh * 14.0;
+  let d_podium_body = sd_box(vec3f(bp.x - 258.0, p.y - podium_h * 0.5, bp.y), vec3f(22.0, podium_h * 0.5, 26.0));
+  let d_podium_cornice = sd_box(vec3f(bp.x - 258.0, p.y - (podium_h - 0.65), bp.y), vec3f(22.65, 0.65, 26.65));
+  let d_podium = min(d_podium_body, d_podium_cornice);
+
+  let tower_h = 58.0 + bh2 * 56.0;
+  let tz = bp.y + (bh - 0.5) * 22.0;
+  let tw_z = 19.0 + bh * 8.0;
+  let d_tower_body = sd_box(vec3f(bp.x - 308.0, p.y - tower_h * 0.5, tz), vec3f(24.0, tower_h * 0.5, tw_z));
+  let crown_h = 5.5 + bh * 3.5;
+  let d_tower_crown = sd_box(
+    vec3f(bp.x - 308.0, p.y - (tower_h + crown_h * 0.5), tz),
+    vec3f(17.5, crown_h * 0.5, tw_z * 0.74)
+  );
+  let d_tower = min(d_tower_body, d_tower_crown);
+
+  return HitInfo(min(d_podium, d_tower), 8.0, wrapped_id + bh * 0.5);
+}
+
+// Watertight 3-sector surrounding grand mall podiums & city skyscrapers (ZERO ring-shaped SDF tearing!)
 fn map_city_buildings(p: vec3f) -> HitInfo {
-  var best = HitInfo(1e5, 8.0, 0.0);
   let r_xz = length(p.xz);
-  if (r_xz < 228.0 || p.y > 128.0) { return best; }
+  // Conservative signed bound outside all 202m-plaza city geometry (podiums start at r >= 235.3m, crowns end at y <= 123.5m)
+  let bldg_bound = max(233.5 - r_xz, p.y - 125.0);
+  if (bldg_bound > 2.0) {
+    return HitInfo(bldg_bound + 0.6, 8.0, 0.0);
+  }
 
   let ang = atan2(p.z, p.x);
   let n_blocks = 24.0;
   let sec = TAU / n_blocks;
-  let b_id = floor(ang / sec + 0.5);
-  let b_ang = b_id * sec;
-  let bp = rot2_cp(p.xz, -b_ang);
-
-  let bh = hash11(b_id * 19.3 + 5.7);
-  let bh2 = hash11(b_id * 43.1 + 11.3);
-
-  let podium_h = 22.0 + bh * 14.0;
-  let d_podium = sd_box(vec3f(bp.x - 258.0, p.y - podium_h * 0.5, bp.y), vec3f(22.0, podium_h * 0.5, 26.0));
-
-  let tower_h = 58.0 + bh2 * 56.0;
-  let d_tower = sd_box(
-    vec3f(bp.x - 308.0, p.y - tower_h * 0.5, bp.y + (bh - 0.5) * 22.0),
-    vec3f(24.0, tower_h * 0.5, 19.0 + bh * 8.0)
-  );
-
-  let d_bldg = min(d_podium, d_tower);
-  if (d_bldg < best.d) {
-    best = HitInfo(d_bldg, 8.0, bh);
+  let b_id0 = floor(ang / sec + 0.5);
+  var best = HitInfo(1e5, 8.0, 0.0);
+  for (var s_off: i32 = -1; s_off <= 1; s_off = s_off + 1) {
+    let cand = eval_city_sector(p, b_id0 + f32(s_off), sec);
+    if (cand.d < best.d) {
+      best = cand;
+    }
   }
   return best;
 }
 
-// Combined scene SDF
+// Combined scene SDF (100% Lipschitz-continuous across every region boundary!)
 fn map_scene(p: vec3f, t: f32) -> HitInfo {
   var best = HitInfo(p.y, 6.0, 0.0);
 
@@ -744,9 +829,14 @@ fn map_scene(p: vec3f, t: f32) -> HitInfo {
   let bldg = map_city_buildings(p);
   if (bldg.d < best.d) { best = bldg; }
 
-  // Festive plaza lamp posts ringing r = 118m
+  // Festive plaza lamp posts ringing r = 118m (with conservative shell bound!)
   let r_xz = length(p.xz);
-  if (abs(r_xz - 118.0) < 4.5 && p.y < 10.5) {
+  let lamp_shell = max(abs(r_xz - 118.0) - 0.65, p.y - 8.2);
+  if (lamp_shell > 1.5) {
+    if (lamp_shell + 0.4 < best.d) {
+      best.d = lamp_shell + 0.4;
+    }
+  } else {
     let ang = atan2(p.z, p.x);
     let l_sec = TAU / 16.0;
     let l_id = floor((ang - l_sec * 0.5) / l_sec + 0.5);
@@ -761,8 +851,8 @@ fn map_scene(p: vec3f, t: f32) -> HitInfo {
 }
 
 fn calc_normal(p: vec3f, t: f32, dist: f32) -> vec3f {
-  // 8K ultra-sharp 1.6mm close-up normal precision & 1.5cm distant normal precision so fluting, needles & facets resolve crisply!
-  let eps = clamp(dist * 0.00018, 0.0016, 0.048);
+  // Sub-millimeter close-up (0.7mm) & razor-sharp distant (1.8cm at 330m) normal precision!
+  let eps = clamp(dist * 0.000075, 0.0007, 0.018);
   let e = vec2f(eps, -eps);
   return normalize(
     e.xyy * map_scene(p + e.xyy, t).d +
@@ -950,32 +1040,33 @@ fn shade_pine(p: vec3f, n: vec3f, v_cyc: vec3f, aux: f32, t: f32) -> vec3f {
 }
 
 fn shade_building(p: vec3f, n: vec3f, aux: f32) -> vec3f {
-  let base_wall = mix(vec3f(0.052, 0.062, 0.088), vec3f(0.082, 0.078, 0.092), aux);
+  let b_id = floor(aux + 1e-4);
+  let bh = clamp((aux - b_id) * 2.0, 0.0, 1.0);
+  let base_wall = mix(vec3f(0.052, 0.062, 0.088), vec3f(0.085, 0.080, 0.096), bh);
   let to_tree = normalize(vec3f(0.0, 92.0, 0.0) - p);
   let tree_lit = max(dot(n, to_tree), 0.0);
   var col = base_wall * (0.45 + 0.55 * max(n.y, 0.0)) + vec3f(0.32, 0.22, 0.10) * tree_lit * 0.48 * p_lights();
 
   if (abs(n.y) < 0.45) {
-    let ang = atan2(p.z, p.x);
     let sec = TAU / 24.0;
-    let b_id = floor(ang / sec + 0.5);
     let b_ang = b_id * sec;
     let bp = rot2_cp(p.xz, -b_ang);
     let nb = rot2_cp(n.xz, -b_ang);
     let wall_x = select(bp.y, bp.x, abs(nb.y) > abs(nb.x));
 
-    let u = fract(wall_x / 3.8);
-    let v = fract(p.y / 3.8);
-    let w_cell = vec2f(floor(wall_x / 3.8) + b_id * 37.0, floor(p.y / 3.8));
-    let wh = hash11(w_cell.x * 73.1 + w_cell.y * 191.7 + aux * 31.0);
-    let in_win = step(0.18, u) * step(u, 0.82) * step(0.22, v) * step(v, 0.78);
+    let u = fract(wall_x / 3.6);
+    let v = fract(p.y / 3.6);
+    let w_cell = vec2f(floor(wall_x / 3.6) + b_id * 37.0, floor(p.y / 3.6));
+    let wh = hash11(w_cell.x * 73.1 + w_cell.y * 191.7 + bh * 31.0);
+    let in_win = smoothstep(0.15, 0.20, u) * (1.0 - smoothstep(0.80, 0.85, u))
+      * smoothstep(0.19, 0.24, v) * (1.0 - smoothstep(0.76, 0.81, v));
 
     if (p.y < 6.5 && p.y > 0.6) {
-      let shop_glass = step(0.12, u) * step(u, 0.88) * step(0.10, fract(p.y / 6.0));
+      let shop_glass = smoothstep(0.10, 0.15, u) * (1.0 - smoothstep(0.85, 0.90, u)) * step(0.10, fract(p.y / 6.0));
       col += vec3f(1.0, 0.78, 0.46) * shop_glass * 0.82;
-    } else if (wh > 0.56) {
+    } else if (wh > 0.54) {
       let win_col = mix(vec3f(1.0, 0.80, 0.48), vec3f(0.68, 0.84, 1.0), smoothstep(0.75, 0.96, wh));
-      col += win_col * in_win * (0.42 + 0.35 * wh);
+      col += win_col * in_win * (0.44 + 0.36 * wh);
     }
   }
   return col;
@@ -1106,23 +1197,23 @@ fn optics_frag(in: FullscreenOut) -> @location(0) vec4f {
   let base_beam = exp(-abs(length(p_cone.xz) - 43.0) * 0.12) * exp(-max(p_cone.y, 0.0) * 0.035) * step(0.0, p_cone.y);
   star_glow += vec3f(1.0, 0.76, 0.36) * base_beam * 0.14 * p_lights();
 
-  for (var i = 0; i < 224; i++) {
+  for (var i = 0; i < 420; i++) {
     let p = ro + rd * dist;
     info = map_scene(p, t);
 
     if (info.mat > 3.5 && info.mat < 4.5 && info.d < 0.38) {
       let shimmer = 0.76 + 0.24 * sin(t * 4.8 + info.aux * 27.0);
       let h_tint = select(vec3f(1.0, 0.80, 0.38), vec3f(0.78, 0.92, 1.0), info.aux > 0.80);
-      tree_halo += h_tint * exp(-max(info.d, 0.0) * 11.5) * 0.0072 * shimmer * p_lights();
+      tree_halo += h_tint * exp(-max(info.d, 0.0) * 11.5) * 0.0052 * shimmer * p_lights();
     }
 
-    let hit_eps = clamp(dist * 0.00014, 0.0014, 0.055);
+    let hit_eps = clamp(dist * 0.000045, 0.0005, 0.014);
     if (info.d < hit_eps) {
       hit = true;
       break;
     }
     if (dist > 560.0) { break; }
-    dist += info.d * 0.76;
+    dist += info.d * 0.56;
   }
 
   let sky_col = eval_winter_sky(rd, t) + particles * 0.0;
