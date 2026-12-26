@@ -257,6 +257,7 @@ struct SharedPipelines {
     pack_layout: wgpu::BindGroupLayout,
     pack_pipeline: wgpu::ComputePipeline,
     dummy_tex: wgpu::Texture,
+    dummy_card_array_tex: wgpu::Texture,
     dummy_tri_buf: wgpu::Buffer,
     uniform_layout: wgpu::BindGroupLayout,
     compute_particle_layout: wgpu::BindGroupLayout,
@@ -278,6 +279,16 @@ impl SharedPipelines {
             dimension: wgpu::TextureDimension::D2,
             format: hdr_format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let dummy_card_array_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("optics@dummy-card-array"),
+            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         let dummy_tri_buf = device.create_buffer(&wgpu::BufferDescriptor {
@@ -639,15 +650,32 @@ impl SharedPipelines {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let mesh_tri_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("optics@g3-mesh-tris"),
-            entries: &[storage_entry(
-                0,
-                wgpu::ShaderStages::COMPUTE | wgpu::ShaderStages::FRAGMENT,
-                true,
-            )],
+            entries: &[
+                storage_entry(
+                    0,
+                    wgpu::ShaderStages::COMPUTE | wgpu::ShaderStages::FRAGMENT,
+                    true,
+                ),
+                storage_entry(
+                    1,
+                    wgpu::ShaderStages::COMPUTE | wgpu::ShaderStages::FRAGMENT,
+                    true,
+                ),
+            ],
         });
         let empty_g2_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("optics@empty-g2"),
@@ -674,6 +702,7 @@ impl SharedPipelines {
             pack_layout,
             pack_pipeline,
             dummy_tex,
+            dummy_card_array_tex,
             dummy_tri_buf,
             uniform_layout,
             compute_particle_layout,
@@ -915,7 +944,10 @@ pub fn render_video(
     );
     let is_crisp_arch_vr = matches!(
         demo.id.as_str(),
-        "christmas-plaza-vr" | "christmas-plaza-202m-vr"
+        "christmas-plaza-vr"
+            | "christmas-plaza-202m-vr"
+            | "spatial-cards-showcase-vr"
+            | "rubiks-tutor-vr"
     );
     let mut postfx_base: [f32; 12] = if is_lorenz || is_zero_bloom {
         [0.0, 0.0, 0.0, 0.08, 0.0, 0.0, 0.0, 0.0, 1.5, 0.90, 0.0, 0.0]
@@ -993,6 +1025,14 @@ pub fn render_video(
         })
     });
 
+    // Optional declarative 3D card deck (`assets/cards/<id>.cards.json`) or companion `.lgpa` / `.lgtl`
+    let companion =
+        crate::cards::load_demo_card_and_companion_assets(device, queue, &catalog.repo_root, &demo.id)?;
+    let timeline_binding_buf = companion
+        .timeline_buf
+        .as_ref()
+        .unwrap_or(&shared.dummy_tri_buf);
+
     // Optional procedural sculptural mesh
     let mut mesh_vbo: Option<wgpu::Buffer> = None;
     let mut mesh_ibo: Option<wgpu::Buffer> = None;
@@ -1018,19 +1058,31 @@ pub fn render_video(
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("mesh-tri-bg"),
             layout: &shared.mesh_tri_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: tri_buf.as_entire_binding(),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: tri_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: timeline_binding_buf.as_entire_binding(),
+                },
+            ],
         })
     } else {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("dummy-tri-bg"),
             layout: &shared.mesh_tri_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: shared.dummy_tri_buf.as_entire_binding(),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: shared.dummy_tri_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: timeline_binding_buf.as_entire_binding(),
+                },
+            ],
         })
     };
 
@@ -1400,11 +1452,20 @@ pub fn render_video(
         mag_filter: wgpu::FilterMode::Linear,
         min_filter: wgpu::FilterMode::Linear,
         mipmap_filter: wgpu::FilterMode::Linear,
+        anisotropy_clamp: 8,
         address_mode_u: wgpu::AddressMode::ClampToEdge,
         address_mode_v: wgpu::AddressMode::ClampToEdge,
         ..Default::default()
     });
     let scene_full_view = scene_tex.create_view(&wgpu::TextureViewDescriptor::default());
+    let card_array_view = companion
+        .card_tex
+        .as_ref()
+        .unwrap_or(&shared.dummy_card_array_tex)
+        .create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
     let scene_tex_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("scene-tex-bg"),
         layout: &shared.scene_tex_layout,
@@ -1438,6 +1499,10 @@ pub fn render_video(
             wgpu::BindGroupEntry {
                 binding: 5,
                 resource: wgpu::BindingResource::TextureView(&radiance_vol_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 6,
+                resource: wgpu::BindingResource::TextureView(&card_array_view),
             },
         ],
     });

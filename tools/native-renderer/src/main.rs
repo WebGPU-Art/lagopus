@@ -1,3 +1,4 @@
+mod cards;
 mod catalog;
 mod engine;
 mod mesh;

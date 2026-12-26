@@ -31,6 +31,7 @@ pub struct DemoSpec {
 
 #[derive(Debug, Clone)]
 pub struct SharedShaders {
+    pub optics_cards: String,
     pub optics_frame: String,
     pub optics_math: String,
     pub optics_sdf: String,
@@ -66,6 +67,7 @@ impl Catalog {
 
         let shaders_dir = repo_root.join("shaders");
         let shared = SharedShaders {
+            optics_cards: read_shader_file(&shaders_dir, "optics-cards")?,
             optics_frame: read_shader_file(&shaders_dir, "optics-frame")?,
             optics_math: read_shader_file(&shaders_dir, "optics-math")?,
             optics_sdf: read_shader_file(&shaders_dir, "optics-sdf")?,
@@ -143,6 +145,7 @@ impl Catalog {
         code = code.replacen("#import optics::sdf", &self.shared.optics_sdf, 1);
         code = code.replacen("#import optics::mesh", &self.shared.optics_mesh, 1);
         code = code.replacen("#import optics::volume", &self.shared.optics_volume_read, 1);
+        code = code.replacen("#import optics::cards", &self.shared.optics_cards, 1);
         code = code.replacen("#import lagopus::simplex", &self.shared.lagopus_simplex, 1);
         code = code.replacen("#import lagopus::perspective", &self.shared.lagopus_perspective, 1);
         code = code.replacen("#import lagopus::colors", &self.shared.lagopus_colors, 1);

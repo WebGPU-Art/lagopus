@@ -798,17 +798,35 @@ function findChromeBinary() {
 function startStaticServer(rootDir) {
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
-      const urlPath = new URL(req.url, "http://127.0.0.1").pathname;
-      const filePath = path.join(rootDir, urlPath === "/" ? "index.html" : urlPath);
-      if (!filePath.startsWith(rootDir)) {
+      const urlPath = decodeURIComponent(new URL(req.url, "http://127.0.0.1").pathname);
+      const relReq = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
+      const distCandidate = path.resolve(rootDir, relReq);
+      if (!distCandidate.startsWith(path.resolve(rootDir))) {
         res.writeHead(403);
         res.end("Forbidden");
         return;
       }
-      const target =
-        !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()
-          ? path.join(rootDir, "index.html")
-          : filePath;
+      let target = distCandidate;
+      if (!fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+        // Allow `/assets/...` companion card/sheet assets to resolve cleanly from `repoRoot/assets/...`
+        const repoAssetCandidate = urlPath.startsWith("/assets/")
+          ? path.resolve(repoRoot, relReq)
+          : null;
+        if (
+          repoAssetCandidate &&
+          repoAssetCandidate.startsWith(path.join(repoRoot, "assets")) &&
+          fs.existsSync(repoAssetCandidate) &&
+          fs.statSync(repoAssetCandidate).isFile()
+        ) {
+          target = repoAssetCandidate;
+        } else if (urlPath.startsWith("/assets/")) {
+          res.writeHead(404);
+          res.end("Not Found");
+          return;
+        } else {
+          target = path.join(rootDir, "index.html");
+        }
+      }
       const ext = path.extname(target).toLowerCase();
       res.writeHead(200, { "Content-Type": MIME_TYPES[ext] || "application/octet-stream" });
       fs.createReadStream(target).pipe(res);

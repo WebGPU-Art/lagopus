@@ -34,6 +34,7 @@ test("single-source Rust native renderer discovers all calcit.cirru demos when c
     "xianxia-sword-array-vr",
     "celestial-star-palace-vr",
     "oneill-ringworld-dock-vr",
+    "spatial-cards-showcase-vr",
     "hyper-knot-geodesics-vr",
     "calabi-yau-quintic",
   ]) {

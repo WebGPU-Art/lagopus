@@ -62,6 +62,7 @@ const DEMO_MOOD_MAP = {
   "hopf-fibration": "baroque-lute",
   "lorenz-attractor": "ethereal",
   "escher-lattice": "baroque-lute",
+  "spatial-cards-showcase-vr": "music-box",
 
   // Cosmic, astrophysical & megastructures
   "blackhole-lens": "cosmic",
