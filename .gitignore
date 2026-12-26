@@ -3,6 +3,7 @@
 .calcit-error.cirru
 
 js-out/
+node_modules
 node_modules/
 dist/
 exports/
@@ -11,12 +12,15 @@ tools/native-renderer/target/
 .calcit/
 .yarn/
 
-# Never track large generated video, audio, or 3D export binaries
+# Never track large generated video, audio, companion binary atlases, or 3D export binaries
 *.mp4
 *.mov
 *.webm
 *.usdz
 *.wav
+*.lgpa
+*.lgtl
+public/assets/demos/
 
 yarn-error.log
 

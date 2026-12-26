@@ -5,11 +5,14 @@ edition = "2021"
 description = "Single-source native Metal/wgpu offline 10-bit HDR/VR180/VR360/Spatial video renderer for Lagopus"
 
 [dependencies]
+ab_glyph = "0.2"
 bytemuck = { version = "1.18", features = ["derive"] }
 cirru_edn = "0.8"
 cirru_parser = "0.2"
 libc = "0.2"
 pollster = "0.4"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
 wgpu = "24.0"
 
 [profile.release]

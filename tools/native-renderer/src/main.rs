@@ -1,3 +1,4 @@
+mod cards;
 mod catalog;
 mod engine;
 mod mesh;
@@ -40,6 +41,7 @@ Rendering Options:
   --intra-fast           High-bitrate bf=0 g=15 intermediate for Swift MV-HEVC stereo splitter
   --audio-wav <path>     Optional 48kHz stereo WAV soundtrack to mux directly as AAC
   --cam-pos <x,y,z>      Override initial camera world position (e.g. 0,0,140 for close-up VR)
+  --card-deck <path>     Explicit pinned .cards.json / .lgpa deck snapshot path for sharded renders
   --param <key=value>    Override any demo ParamSpec by name (repeatable)
   --out <file.mp4|mov>   Output HEVC MP4/MOV file path
   --raw-stdout           Stream raw planar yuv420p10le frames to stdout instead of spawning ffmpeg
@@ -100,6 +102,7 @@ fn run() -> Result<(), String> {
     let mut yield_ms = 0u64;
     let mut background_qos = true;
     let mut cam_pos: Option<[f32; 3]> = None;
+    let mut card_deck_override: Option<PathBuf> = None;
     let mut param_overrides: HashMap<String, f32> = HashMap::new();
 
     let mut i = 0;
@@ -189,6 +192,7 @@ fn run() -> Result<(), String> {
             }
             "--intra-fast" => intra_fast = true,
             "--audio-wav" => audio_wav = Some(PathBuf::from(next_val(&mut i, a)?)),
+            "--card-deck" => card_deck_override = Some(PathBuf::from(next_val(&mut i, a)?)),
             "--out" => out_path = Some(PathBuf::from(next_val(&mut i, a)?)),
             "--raw-stdout" => raw_stdout = true,
             "--tile-bands" => {
@@ -306,6 +310,7 @@ fn run() -> Result<(), String> {
         yield_ms,
         background_qos,
         cam_pos,
+        card_deck_override,
         param_overrides,
     };
 

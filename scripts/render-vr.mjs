@@ -210,6 +210,97 @@ function computeGopAlignedShards(totalFrames, shardCount, gopUnit) {
   return ranges.filter((r) => r.frameCount > 0);
 }
 
+function resolveDemoCardSourcePath(demoId) {
+  const cleanId = String(demoId || "").trim().replace(/^:/, "");
+  const candidates = [
+    path.join(repoRoot, "assets", "cards", `${cleanId}.cards.json`),
+    path.join(repoRoot, "assets", "demos", cleanId, "cards.json"),
+    path.join(repoRoot, "assets", "demos", cleanId, "sheets.lgpa"),
+    path.join(repoRoot, "public", "assets", "demos", cleanId, "sheets.lgpa"),
+  ];
+  for (const c of candidates) {
+    if (fs.existsSync(c) && fs.statSync(c).isFile()) {
+      return c;
+    }
+  }
+  return null;
+}
+
+function isLexicallyContained(baseDir, candidatePath) {
+  const rel = path.relative(path.resolve(baseDir), path.resolve(candidatePath));
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+function isRealpathContainedFile(baseDir, candidatePath) {
+  if (!fs.existsSync(baseDir) || !fs.existsSync(candidatePath)) return false;
+  try {
+    const baseReal = fs.realpathSync(baseDir);
+    const candReal = fs.realpathSync(candidatePath);
+    const rel = path.relative(baseReal, candReal);
+    return (
+      rel !== "" &&
+      !rel.startsWith("..") &&
+      !path.isAbsolute(rel) &&
+      fs.statSync(candReal).isFile()
+    );
+  } catch (_e) {
+    return false;
+  }
+}
+
+/**
+ * Resolves an HTTP request URL against `rootDir` (`dist/`) and `repoAssetsDir` (`<repo>/assets`)
+ * with strict separator-aware lexical AND `realpathSync` symlink boundary enforcement.
+ */
+export function resolveStaticServerTarget(rootDir, repoAssetsDir, rawReqUrl) {
+  let urlPath = "/";
+  try {
+    urlPath = decodeURIComponent(new URL(rawReqUrl, "http://127.0.0.1").pathname);
+  } catch (_e) {
+    return { status: 400, message: "Bad Request" };
+  }
+  if (urlPath.includes("\0")) {
+    return { status: 400, message: "Bad Request" };
+  }
+
+  const relReq = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
+  const distCandidate = path.resolve(rootDir, relReq);
+  if (!isLexicallyContained(rootDir, distCandidate)) {
+    return { status: 403, message: "Forbidden" };
+  }
+  if (isRealpathContainedFile(rootDir, distCandidate)) {
+    return { status: 200, filePath: fs.realpathSync(distCandidate) };
+  }
+  if (
+    fs.existsSync(distCandidate) &&
+    !fs.statSync(distCandidate).isDirectory() &&
+    !isRealpathContainedFile(rootDir, distCandidate)
+  ) {
+    return { status: 403, message: "Forbidden" };
+  }
+
+  if (urlPath === "/assets" || urlPath.startsWith("/assets/")) {
+    const assetRel = urlPath.replace(/^\/assets\/?/, "");
+    const repoAssetCandidate = path.resolve(repoAssetsDir, assetRel);
+    if (!isLexicallyContained(repoAssetsDir, repoAssetCandidate)) {
+      return { status: 403, message: "Forbidden" };
+    }
+    if (isRealpathContainedFile(repoAssetsDir, repoAssetCandidate)) {
+      return { status: 200, filePath: fs.realpathSync(repoAssetCandidate) };
+    }
+    if (fs.existsSync(repoAssetCandidate)) {
+      return { status: 403, message: "Forbidden" };
+    }
+    return { status: 404, message: "Not Found" };
+  }
+
+  const spaFallback = path.resolve(rootDir, "index.html");
+  if (!isRealpathContainedFile(rootDir, spaFallback)) {
+    return { status: 404, message: "Not Found" };
+  }
+  return { status: 200, filePath: fs.realpathSync(spaFallback) };
+}
+
 async function runRustEncodePass({
   rustBin,
   demo,
@@ -236,6 +327,14 @@ async function runRustEncodePass({
 }) {
   const gopUnit = intraFast ? 15 : Math.max(60, fps * 5);
   const ranges = computeGopAlignedShards(totalFrames, shards, gopUnit);
+  let pinnedCardDeckPath = null;
+  if (ranges.length > 1) {
+    const srcDeck = resolveDemoCardSourcePath(demo);
+    if (srcDeck) {
+      pinnedCardDeckPath = path.join(tempDir, `pinned-deck${path.extname(srcDeck) || ".json"}`);
+      fs.copyFileSync(srcDeck, pinnedCardDeckPath);
+    }
+  }
 
   const buildWorkerArgs = ({ startFrame, frameCount, targetPath, withAudio }) => {
     const a = [
@@ -273,6 +372,7 @@ async function runRustEncodePass({
     if (hdr) a.push("--hdr");
     if (intraFast) a.push("--intra-fast");
     if (camPos) a.push("--cam-pos", camPos);
+    if (pinnedCardDeckPath) a.push("--card-deck", pinnedCardDeckPath);
     for (const kv of paramOverrides) {
       a.push("--param", kv);
     }
@@ -796,22 +896,18 @@ function findChromeBinary() {
 }
 
 function startStaticServer(rootDir) {
+  const repoAssetsDir = path.join(repoRoot, "assets");
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
-      const urlPath = new URL(req.url, "http://127.0.0.1").pathname;
-      const filePath = path.join(rootDir, urlPath === "/" ? "index.html" : urlPath);
-      if (!filePath.startsWith(rootDir)) {
-        res.writeHead(403);
-        res.end("Forbidden");
+      const resolved = resolveStaticServerTarget(rootDir, repoAssetsDir, req.url || "/");
+      if (resolved.status !== 200) {
+        res.writeHead(resolved.status);
+        res.end(resolved.message);
         return;
       }
-      const target =
-        !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()
-          ? path.join(rootDir, "index.html")
-          : filePath;
-      const ext = path.extname(target).toLowerCase();
+      const ext = path.extname(resolved.filePath).toLowerCase();
       res.writeHead(200, { "Content-Type": MIME_TYPES[ext] || "application/octet-stream" });
-      fs.createReadStream(target).pipe(res);
+      fs.createReadStream(resolved.filePath).pipe(res);
     });
     server.on("error", reject);
     server.listen(0, "127.0.0.1", () => {
@@ -1237,6 +1333,9 @@ async function main() {
           typeof window.__lagopusSetSsaa === "function" &&
           document.querySelector("canvas")
         ) {
+          if (typeof window.__lagopusWaitSceneReady === "function") {
+            await window.__lagopusWaitSceneReady();
+          }
           await new Promise((r) => setTimeout(r, 1200));
           return { ok: true, adapter: Boolean(navigator.gpu) };
         }

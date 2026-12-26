@@ -6,7 +6,8 @@
     "./canvas-ui": "./runtime/canvas-ui.mjs",
     "./video-recorder": "./runtime/video-recorder.mjs",
     "./audio-synth": "./runtime/audio-synth.mjs",
-    "./webm-muxer": "./runtime/webm-muxer.mjs"
+    "./webm-muxer": "./runtime/webm-muxer.mjs",
+    "./scene-cards": "./runtime/scene-cards.mjs"
   },
   "dependencies": {
     "@calcit/procs": "0.74.4",

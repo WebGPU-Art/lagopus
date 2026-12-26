@@ -1,0 +1,126 @@
+{
+  "width": 1408,
+  "height": 896,
+  "cards": [
+    {
+      "theme": "light-card",
+      "accent": "#2563eb",
+      "eyebrow": "CFOP · COMMUTATOR",
+      "tagRight": "MOVE [R, U]",
+      "title": "三阶魔方基本交换子公式",
+      "subtitle": "真实立体魔方块旋转 + 实时同步高亮手法按键卡",
+      "tokens": [
+        { "text": "R", "sub": "右顺 90°" },
+        { "text": "U", "sub": "上顺 90°" },
+        { "text": "R'", "sub": "右逆 90°" },
+        { "text": "U'", "sub": "上逆 90°" }
+      ],
+      "formulaCaption": "[R, U] = R U R' U' · 连续执行 6 次精确还原恒等状态",
+      "rows": [
+        {
+          "badge": "F2L",
+          "heading": "局部角棱入槽不破底",
+          "body": "仅扰动顶层与右前槽位，底层白色十字保持锁定不变",
+          "meta": "Order 6"
+        },
+        {
+          "badge": "SYNC",
+          "heading": "着色器与魔方转角帧级联动",
+          "body": "根据当前旋转步序实时高亮对应色标键帽与进度条",
+          "meta": "60/90 Hz"
+        },
+        {
+          "badge": "MIP",
+          "heading": "多级各向异性抗闪烁文字纹理",
+          "body": "Browser Canvas 与 Rust ab_glyph 同源光栅化 + Mipmap",
+          "meta": "8x Aniso"
+        }
+      ],
+      "footerLeft": "Lagopus Spatial Typography Engine",
+      "footerRight": "Single-Source JSON -> Browser & Rust"
+    },
+    {
+      "theme": "paper",
+      "accent": "#d97706",
+      "eyebrow": "OLL CASE 27 · SUNE",
+      "tagRight": "7 MOVES",
+      "title": "小鱼顶面翻色公式（Sune）",
+      "subtitle": "哑光纸质讲义卡材质 · 适合长篇图文与步骤教学",
+      "tokens": ["R", "U", "R'", "U", "R", "U2", "R'"],
+      "formulaCaption": "三角块顺时针原地翻色 · 顶层棱块色向保持不变",
+      "rows": [
+        {
+          "badge": "01",
+          "heading": "识别左前单黄角块（鱼头朝左前）",
+          "body": "将唯一朝上的顶色角块置于 UFL 位置后起手执行 R U R'",
+          "meta": "Setup"
+        },
+        {
+          "badge": "02",
+          "heading": "U 追击并 U2 远端回槽",
+          "body": "用 U 顺转跟进对子，最后 R U2 R' 整体归位完成顶面",
+          "meta": "Restore"
+        }
+      ],
+      "footerLeft": "Matte Lecture Paper Stock",
+      "footerRight": "Zero Specular Glare in Stereo VR"
+    },
+    {
+      "theme": "glass-dark",
+      "accent": "#38bdf8",
+      "eyebrow": "SPATIAL HUD · TELEMETRY",
+      "tagRight": "ALPHA GLASS",
+      "title": "空间毛玻璃物体标注卡片",
+      "subtitle": "支持半透明背景叠透、菲涅耳玻璃边缘与三维引线锚点",
+      "formulaText": "g · h · g⁻¹ · h⁻¹  ∈  SO(3) × S₈ × S₁₂",
+      "formulaCaption": "三维刚体旋转四元数插值 + 块面贴纸精密倒角 PBR",
+      "rows": [
+        {
+          "badge": "HUD",
+          "heading": "曲面环绕与平面卡片双模式",
+          "body": "曲面卡在大视场 VR180 下边缘始终正对视线，消除斜视畸变",
+          "meta": "Curved"
+        },
+        {
+          "badge": "3D",
+          "heading": "引线锚点直连三维零件部位",
+          "body": "空间抗锯齿指示线实时追踪旋转中的目标角块与轴心",
+          "meta": "Callout"
+        }
+      ],
+      "footerLeft": "Frosted Acrylic Spatial UI",
+      "footerRight": "Translucent Alpha + Fresnel Rim"
+    },
+    {
+      "theme": "blueprint",
+      "accent": "#22d3ee",
+      "eyebrow": "MECHANICAL SPEC · 56MM",
+      "tagRight": "CAD / PBR",
+      "title": "竞速魔方物理结构与光学参数",
+      "subtitle": "工程网格蓝图主题 · 适合真实工业产品与教具拆解标注",
+      "tokens": [
+        { "text": "56mm", "sub": "标准边长" },
+        { "text": "R2.4", "sub": "防卡倒角" },
+        { "text": "48×N35", "sub": "磁吸定位" },
+        { "text": "IOR 1.49", "sub": "ABS 贴面" }
+      ],
+      "formulaCaption": "高对比低眩光漫反射卡片 + 精密塑料高光同场共存",
+      "rows": [
+        {
+          "badge": "ABS",
+          "heading": "六色竞赛标准低眩光色块",
+          "body": "白黄红橙绿蓝高辨识度区分，避免双目金属镜面视差闪烁",
+          "meta": "Stereo OK"
+        },
+        {
+          "badge": "10b",
+          "heading": "原生 10-bit Main10 无色带直出",
+          "body": "Rust Metal/wgpu 与浏览器共享同一套 JSON 卡片定义",
+          "meta": "HEVC 10b"
+        }
+      ],
+      "footerLeft": "Engineering Blueprint Theme",
+      "footerRight": "Lagopus v2.6 Scene Cards"
+    }
+  ]
+}
