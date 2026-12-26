@@ -1074,48 +1074,107 @@ pub fn build_rgba8_array_mip_chain(atlas: &DecodedCardAtlas) -> Vec<MipLevelData
         let next_h = (prev_h >> 1).max(1);
         let mut next_data = vec![0u8; next_w * next_h * layers * 4];
         let prev_data = &mips.last().unwrap().data;
+        let exact_even = prev_w == next_w * 2 && prev_h == next_h * 2;
 
         for l in 0..layers {
             let prev_off = l * prev_w * prev_h * 4;
             let next_off = l * next_w * next_h * 4;
 
-            for y in 0..next_h {
-                let sy0 = (y * 2).min(prev_h - 1);
-                let sy1 = (y * 2 + 1).min(prev_h - 1);
-                for x in 0..next_w {
-                    let sx0 = (x * 2).min(prev_w - 1);
-                    let sx1 = (x * 2 + 1).min(prev_w - 1);
-                    let idxs = [
-                        prev_off + (sy0 * prev_w + sx0) * 4,
-                        prev_off + (sy0 * prev_w + sx1) * 4,
-                        prev_off + (sy1 * prev_w + sx0) * 4,
-                        prev_off + (sy1 * prev_w + sx1) * 4,
-                    ];
+            if exact_even {
+                for y in 0..next_h {
+                    let sy0 = y * 2;
+                    let sy1 = y * 2 + 1;
+                    for x in 0..next_w {
+                        let sx0 = x * 2;
+                        let sx1 = x * 2 + 1;
+                        let idxs = [
+                            prev_off + (sy0 * prev_w + sx0) * 4,
+                            prev_off + (sy0 * prev_w + sx1) * 4,
+                            prev_off + (sy1 * prev_w + sx0) * 4,
+                            prev_off + (sy1 * prev_w + sx1) * 4,
+                        ];
 
-                    let mut r_lin = 0.0_f32;
-                    let mut g_lin = 0.0_f32;
-                    let mut b_lin = 0.0_f32;
-                    let mut a_sum = 0.0_f32;
-                    for &i in &idxs {
-                        let a = prev_data[i + 3] as f32 / 255.0;
-                        let r = prev_data[i] as f32;
-                        let g = prev_data[i + 1] as f32;
-                        let b = prev_data[i + 2] as f32;
-                        r_lin += r * r * a;
-                        g_lin += g * g * a;
-                        b_lin += b * b * a;
-                        a_sum += a;
+                        let mut r_lin = 0.0_f32;
+                        let mut g_lin = 0.0_f32;
+                        let mut b_lin = 0.0_f32;
+                        let mut a_sum = 0.0_f32;
+                        for &i in &idxs {
+                            let a = prev_data[i + 3] as f32 / 255.0;
+                            let r = prev_data[i] as f32;
+                            let g = prev_data[i + 1] as f32;
+                            let b = prev_data[i + 2] as f32;
+                            r_lin += r * r * a;
+                            g_lin += g * g * a;
+                            b_lin += b * b * a;
+                            a_sum += a;
+                        }
+
+                        let dst = next_off + (y * next_w + x) * 4;
+                        if a_sum > 1e-5 {
+                            next_data[dst] = (r_lin / a_sum).sqrt().round().clamp(0.0, 255.0) as u8;
+                            next_data[dst + 1] =
+                                (g_lin / a_sum).sqrt().round().clamp(0.0, 255.0) as u8;
+                            next_data[dst + 2] =
+                                (b_lin / a_sum).sqrt().round().clamp(0.0, 255.0) as u8;
+                            next_data[dst + 3] =
+                                ((a_sum * 0.25) * 255.0).round().clamp(0.0, 255.0) as u8;
+                        }
                     }
+                }
+            } else {
+                let scale_x = (prev_w as f32) / (next_w as f32);
+                let scale_y = (prev_h as f32) / (next_h as f32);
+                for y in 0..next_h {
+                    let fy0 = (y as f32) * scale_y;
+                    let fy1 = ((y + 1) as f32) * scale_y;
+                    let sy_start = fy0.floor() as usize;
+                    let sy_end = ((fy1.ceil() as usize).saturating_sub(1)).min(prev_h - 1);
+                    for x in 0..next_w {
+                        let fx0 = (x as f32) * scale_x;
+                        let fx1 = ((x + 1) as f32) * scale_x;
+                        let sx_start = fx0.floor() as usize;
+                        let sx_end = ((fx1.ceil() as usize).saturating_sub(1)).min(prev_w - 1);
 
-                    let dst = next_off + (y * next_w + x) * 4;
-                    if a_sum > 1e-5 {
-                        next_data[dst] = (r_lin / a_sum).sqrt().round().clamp(0.0, 255.0) as u8;
-                        next_data[dst + 1] =
-                            (g_lin / a_sum).sqrt().round().clamp(0.0, 255.0) as u8;
-                        next_data[dst + 2] =
-                            (b_lin / a_sum).sqrt().round().clamp(0.0, 255.0) as u8;
-                        next_data[dst + 3] =
-                            ((a_sum * 0.25) * 255.0).round().clamp(0.0, 255.0) as u8;
+                        let mut r_lin = 0.0_f32;
+                        let mut g_lin = 0.0_f32;
+                        let mut b_lin = 0.0_f32;
+                        let mut a_weighted = 0.0_f32;
+                        let mut w_total = 0.0_f32;
+                        for sy in sy_start..=sy_end {
+                            let wy = fy1.min((sy + 1) as f32) - fy0.max(sy as f32);
+                            if wy <= 0.0 {
+                                continue;
+                            }
+                            for sx in sx_start..=sx_end {
+                                let wx = fx1.min((sx + 1) as f32) - fx0.max(sx as f32);
+                                if wx <= 0.0 {
+                                    continue;
+                                }
+                                let w = wx * wy;
+                                let idx = prev_off + (sy * prev_w + sx) * 4;
+                                let a = prev_data[idx + 3] as f32 / 255.0;
+                                let r = prev_data[idx] as f32;
+                                let g = prev_data[idx + 1] as f32;
+                                let b = prev_data[idx + 2] as f32;
+                                r_lin += r * r * a * w;
+                                g_lin += g * g * a * w;
+                                b_lin += b * b * a * w;
+                                a_weighted += a * w;
+                                w_total += w;
+                            }
+                        }
+
+                        let dst = next_off + (y * next_w + x) * 4;
+                        if a_weighted > 1e-5 && w_total > 1e-5 {
+                            next_data[dst] =
+                                (r_lin / a_weighted).sqrt().round().clamp(0.0, 255.0) as u8;
+                            next_data[dst + 1] =
+                                (g_lin / a_weighted).sqrt().round().clamp(0.0, 255.0) as u8;
+                            next_data[dst + 2] =
+                                (b_lin / a_weighted).sqrt().round().clamp(0.0, 255.0) as u8;
+                            next_data[dst + 3] =
+                                ((a_weighted / w_total) * 255.0).round().clamp(0.0, 255.0) as u8;
+                        }
                     }
                 }
             }
@@ -1184,13 +1243,54 @@ pub struct DemoCompanionGpuAssets {
     pub timeline_buf: Option<wgpu::Buffer>,
 }
 
-/// Discovers and rasterizes/uploads optional declarative `<demo_id>.cards.json` (zero binary assets!)
-/// or companion `sheets.lgpa` + `timeline.lgtl` into Metal/wgpu.
+pub fn demo_requires_card_artwork(demo_id: &str) -> bool {
+    let clean_id = demo_id.trim().trim_start_matches(':');
+    matches!(clean_id, "spatial-cards-showcase-vr")
+}
+
+/// Validates that any required runtime card deck for `demo_id` exists and parses cleanly.
+pub fn validate_required_demo_cards(repo_root: &Path, demo_id: &str) -> Result<(), String> {
+    if !demo_requires_card_artwork(demo_id) {
+        return Ok(());
+    }
+    let clean_id = demo_id.trim().trim_start_matches(':');
+    let primary = repo_root
+        .join("assets")
+        .join("cards")
+        .join(format!("{clean_id}.cards.json"));
+    let alt = repo_root
+        .join("assets")
+        .join("demos")
+        .join(clean_id)
+        .join("cards.json");
+    let path = if primary.is_file() {
+        primary
+    } else if alt.is_file() {
+        alt
+    } else {
+        return Err(format!(
+            "Required card deck for demo '{clean_id}' not found at {}",
+            primary.display()
+        ));
+    };
+    let src = fs::read_to_string(&path)
+        .map_err(|e| format!("Failed reading {}: {e}", path.display()))?;
+    let deck: CardDeckSpec =
+        serde_json::from_str(&src).map_err(|e| format!("Invalid card deck {}: {e}", path.display()))?;
+    if deck.cards.is_empty() {
+        return Err(format!("Card deck {} has 0 cards", path.display()));
+    }
+    Ok(())
+}
+
+/// Discovers and rasterizes/uploads optional declarative `<demo_id>.cards.json` (zero binary assets!),
+/// an explicit pinned `--card-deck` snapshot, or companion `sheets.lgpa` + `timeline.lgtl` into Metal/wgpu.
 pub fn load_demo_card_and_companion_assets(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     repo_root: &Path,
     demo_id: &str,
+    card_deck_override: Option<&Path>,
 ) -> Result<DemoCompanionGpuAssets, String> {
     let clean_id = demo_id.trim().trim_start_matches(':');
     let cards_json_primary = repo_root
@@ -1210,7 +1310,34 @@ pub fn load_demo_card_and_companion_assets(
         public_demo_dir.join("sheets.lgpa")
     };
 
-    let card_tex = if cards_json_primary.is_file() {
+    let card_tex = if let Some(pinned_path) = card_deck_override {
+        let ext = pinned_path
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if ext == "lgpa" {
+            let raw = fs::read(pinned_path)
+                .map_err(|e| format!("Failed reading pinned card atlas {}: {e}", pinned_path.display()))?;
+            let atlas = decode_lgpa_rle(&raw)?;
+            Some(upload_mipmapped_card_atlas(
+                device,
+                queue,
+                &atlas,
+                &format!("{clean_id}@pinned-lgpa"),
+            ))
+        } else {
+            let src = fs::read_to_string(pinned_path)
+                .map_err(|e| format!("Failed reading pinned card deck {}: {e}", pinned_path.display()))?;
+            let atlas = render_card_deck_json(&src)?;
+            Some(upload_mipmapped_card_atlas(
+                device,
+                queue,
+                &atlas,
+                &format!("{clean_id}@pinned-deck"),
+            ))
+        }
+    } else if cards_json_primary.is_file() {
         let src = fs::read_to_string(&cards_json_primary)
             .map_err(|e| format!("Failed reading {}: {e}", cards_json_primary.display()))?;
         let atlas = render_card_deck_json(&src)?;
@@ -1243,6 +1370,13 @@ pub fn load_demo_card_and_companion_assets(
     } else {
         None
     };
+
+    if card_tex.is_none() && demo_requires_card_artwork(clean_id) {
+        return Err(format!(
+            "Demo '{clean_id}' requires card deck artwork, but none was found under {}/assets/cards/{clean_id}.cards.json",
+            repo_root.display()
+        ));
+    }
 
     let tl_path = if demo_dir.join("timeline.lgtl").is_file() {
         demo_dir.join("timeline.lgtl")
@@ -1367,5 +1501,24 @@ mod tests {
         assert_eq!(dec.rgba_data.len(), 32);
         assert_eq!(&dec.rgba_data[0..4], &[220, 40, 60, 255]);
         assert_eq!(&dec.rgba_data[20..24], &[30, 90, 240, 255]);
+    }
+
+    #[test]
+    fn odd_dimension_mipmap_includes_final_edge_texels() {
+        // 3x1 opaque strip: [black, black, white] -> 1x1 mip must include the white pixel (> 0)!
+        let atlas = DecodedCardAtlas {
+            width: 3,
+            height: 1,
+            layers: 1,
+            rgba_data: vec![0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255, 255],
+        };
+        let mips = build_rgba8_array_mip_chain(&atlas);
+        assert_eq!(mips.len(), 2);
+        assert_eq!((mips[1].width, mips[1].height), (1, 1));
+        assert!(
+            mips[1].data[0] > 140 && mips[1].data[3] == 255,
+            "expected 3x1 [0, 0, 255] gamma-2.0 mip to include white edge texel, got {:?}",
+            &mips[1].data
+        );
     }
 }

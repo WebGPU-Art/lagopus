@@ -185,6 +185,7 @@ pub struct RenderConfig {
     pub yield_ms: u64,
     pub background_qos: bool,
     pub cam_pos: Option<[f32; 3]>,
+    pub card_deck_override: Option<PathBuf>,
     pub param_overrides: HashMap<String, f32>,
 }
 
@@ -862,6 +863,8 @@ pub fn validate_all_demos(ctx: &GpuContext, catalog: &Catalog) -> Result<usize, 
     for demo in &catalog.demos {
         DemoPipelines::create(&ctx.device, &shared, catalog, demo)
             .map_err(|e| format!("Demo '{}' ({}) failed validation: {e}", demo.id, demo.title))?;
+        crate::cards::validate_required_demo_cards(&catalog.repo_root, &demo.id)
+            .map_err(|e| format!("Demo '{}' ({}) failed card check: {e}", demo.id, demo.title))?;
     }
     Ok(catalog.demos.len())
 }
@@ -1025,9 +1028,14 @@ pub fn render_video(
         })
     });
 
-    // Optional declarative 3D card deck (`assets/cards/<id>.cards.json`) or companion `.lgpa` / `.lgtl`
-    let companion =
-        crate::cards::load_demo_card_and_companion_assets(device, queue, &catalog.repo_root, &demo.id)?;
+    // Optional declarative 3D card deck (`assets/cards/<id>.cards.json`), pinned `--card-deck`, or companion `.lgpa` / `.lgtl`
+    let companion = crate::cards::load_demo_card_and_companion_assets(
+        device,
+        queue,
+        &catalog.repo_root,
+        &demo.id,
+        cfg.card_deck_override.as_deref(),
+    )?;
     let timeline_binding_buf = companion
         .timeline_buf
         .as_ref()

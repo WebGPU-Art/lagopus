@@ -38,17 +38,39 @@ fn quat_compose(a: vec4f, b: vec4f) -> vec4f {
   ));
 }
 
-// Evaluates exact 3x3x3 Rubik's Cube commutator `[R, U] = R U R' U'` (order 6 -> 24 moves periodic loop)
+// Maps move slot inside active algorithm:
+// - Commutator `[R, U] = R U R' U'` (4 moves x 6 = 24 moves = Identity)
+// - Sune `R U R' U R U2 R'` (`mode_sel == 1u`, 7 moves x 6 = 42 moves = Identity)
+// Encodes move op: 0 = R, 1 = U, 2 = R', 3 = U', 4 = U2
+fn algorithm_move_op(is_sune: bool, step_idx: u32) -> u32 {
+  if (is_sune) {
+    let m = step_idx % 7u;
+    if (m == 0u || m == 4u) { return 0u; } // R
+    if (m == 1u || m == 3u) { return 1u; } // U
+    if (m == 5u) { return 4u; }            // U2
+    return 2u;                             // R' (m == 2 or m == 6)
+  }
+  return step_idx % 4u;
+}
+
+// Evaluates exact 3x3x3 Rubik's Cube commutator `[R, U]` or 7-move Sune `R U R' U R U2 R'`
 fn write_cubie_state(idx: u32, t_raw: f32) {
+  let mode_sel = u32(clamp(round(p_card_mode()), 0.0, 3.0));
+  let is_sune = mode_sel == 1u;
+  let algo_len = select(4u, 7u, is_sune);
+  let cycle_steps = algo_len * 6u; // 24 for [R, U], 42 for Sune — both exact group order 6!
+  let cycle_steps_f = f32(cycle_steps);
+
   let speed = max(0.0, p_speed());
   let move_rate = 1.25 * speed; // moves per second
   let total_pos = t_raw * move_rate;
-  let cycle_pos = total_pos - floor(total_pos / 24.0) * 24.0;
-  let cur_step = u32(floor(cycle_pos)) % 24u;
+  let cycle_pos = total_pos - floor(total_pos / cycle_steps_f) * cycle_steps_f;
+  let cur_step = u32(floor(cycle_pos)) % cycle_steps;
   let raw_sub = fract(cycle_pos);
   // Crisp turn window (0.08..0.86) with brief tactile pause between moves so active pill reading is effortless
   let turn_frac = smootherstep01((raw_sub - 0.08) / 0.78);
-  let cur_move = cur_step % 4u;
+  let cur_tok_idx = cur_step % algo_len;
+  let cur_op = algorithm_move_op(is_sune, cur_step);
 
   // Global ergonomic display pose: shows Top (+Y), Front (+Z), and Right (+X) faces clearly
   let q_tilt_x = quat_from_axis_angle(vec3f(1.0, 0.0, 0.0), 0.38 + 0.05 * sin(t_raw * 0.35));
@@ -68,12 +90,12 @@ fn write_cubie_state(idx: u32, t_raw: f32) {
     var iz = orig_iz;
     var q_piece = vec4f(0.0, 0.0, 0.0, 1.0);
 
-    // Apply completed discrete quarter-turns `0 .. cur_step`
-    for (var s = 0u; s < 24u; s++) {
+    // Apply completed discrete turns `0 .. cur_step`
+    for (var s = 0u; s < 42u; s++) {
       if (s >= cur_step) {
         break;
       }
-      let mv = s % 4u;
+      let mv = algorithm_move_op(is_sune, s);
       if (mv == 0u && ix == 1) {
         // R: -90 deg around +X
         let ny = iz;
@@ -102,21 +124,26 @@ fn write_cubie_state(idx: u32, t_raw: f32) {
         ix = nx;
         iz = nz;
         q_piece = quat_compose(quat_from_axis_angle(vec3f(0.0, 1.0, 0.0), 1.5707963), q_piece);
+      } else if (mv == 4u && iy == 1) {
+        // U2: -180 deg around +Y
+        ix = -ix;
+        iz = -iz;
+        q_piece = quat_compose(quat_from_axis_angle(vec3f(0.0, 1.0, 0.0), -3.14159265), q_piece);
       }
     }
 
     // Apply live fractional turn on the currently active slice
     var pos_local = vec3f(f32(ix), f32(iy), f32(iz));
     var on_active_slice = 0.0;
-    if ((cur_move == 0u || cur_move == 2u) && ix == 1) {
-      let sgn = select(1.0, -1.0, cur_move == 0u);
+    if ((cur_op == 0u || cur_op == 2u) && ix == 1) {
+      let sgn = select(1.0, -1.0, cur_op == 0u);
       let q_live = quat_from_axis_angle(vec3f(1.0, 0.0, 0.0), sgn * 1.5707963 * turn_frac);
       pos_local = card_quat_rot_fwd(q_live, pos_local);
       q_piece = quat_compose(q_live, q_piece);
       on_active_slice = 1.0;
-    } else if ((cur_move == 1u || cur_move == 3u) && iy == 1) {
-      let sgn = select(1.0, -1.0, cur_move == 1u);
-      let q_live = quat_from_axis_angle(vec3f(0.0, 1.0, 0.0), sgn * 1.5707963 * turn_frac);
+    } else if ((cur_op == 1u || cur_op == 3u || cur_op == 4u) && iy == 1) {
+      let full_ang = select(select(1.5707963, -1.5707963, cur_op == 1u), -3.14159265, cur_op == 4u);
+      let q_live = quat_from_axis_angle(vec3f(0.0, 1.0, 0.0), full_ang * turn_frac);
       pos_local = card_quat_rot_fwd(q_live, pos_local);
       q_piece = quat_compose(q_live, q_piece);
       on_active_slice = 1.0;
@@ -132,14 +159,14 @@ fn write_cubie_state(idx: u32, t_raw: f32) {
     );
     particles_out[slot + 1u] = Particle(
       vec4f(f32(orig_ix), f32(orig_iy), f32(orig_iz), on_active_slice),
-      vec4f(f32(cur_move), (f32(cur_step) + turn_frac) / 24.0, f32(cur_step), turn_frac)
+      vec4f(f32(cur_tok_idx), (f32(cur_step) + turn_frac) / cycle_steps_f, f32(cur_step), turn_frac)
     );
 
     // Cubie #26 is the original URF corner (`orig_ix=1, orig_iy=1, orig_iz=1`) tracked by the 3D callout line!
     if (idx == 26u) {
       particles_out[54u] = Particle(
-        vec4f(world_ctr, f32(cur_move)),
-        vec4f((f32(cur_step) + turn_frac) / 24.0, f32(cur_step), turn_frac, 1.0)
+        vec4f(world_ctr, f32(cur_tok_idx)),
+        vec4f((f32(cur_step) + turn_frac) / cycle_steps_f, f32(cur_step), turn_frac, 1.0)
       );
     }
   } else if (idx > 54u && idx < 64u) {
@@ -427,15 +454,15 @@ fn optics_frag(in: FullscreenOut) -> @location(0) vec4f {
   var primary_style = CARD_STYLE_MATTE_PAPER;
 
   if (mode_sel == 1u) {
-    primary_layer = 1; // Matte Paper OLL Sune Card (7 tokens)
+    primary_layer = 1; // Matte Paper OLL Sune Card (7 tokens executed 1:1 by write_cubie_state!)
     primary_tok_count = 7;
-    primary_active_tok = i32(cur_step_u % 7u);
+    primary_active_tok = cur_move_idx;
     primary_rows = 2;
     primary_accent = vec3f(0.82, 0.38, 0.02);
   } else if (mode_sel == 3u) {
-    primary_layer = 3; // Engineering Blueprint Card (4 spec tokens)
+    primary_layer = 3; // Engineering Blueprint Card (4 static mechanical spec pills — disable move-synchronized highlight)
     primary_tok_count = 4;
-    primary_active_tok = i32((cur_step_u / 2u) % 4u);
+    primary_active_tok = -1;
     primary_rows = 2;
     primary_accent = vec3f(0.06, 0.72, 0.92);
     primary_style = CARD_STYLE_BLUEPRINT_PANEL;
@@ -457,6 +484,7 @@ fn optics_frag(in: FullscreenOut) -> @location(0) vec4f {
       primary_style,
       primary_active_tok,
       primary_tok_count,
+      true,
       active_row % primary_rows,
       primary_rows,
       cycle_prog,
@@ -490,6 +518,7 @@ fn optics_frag(in: FullscreenOut) -> @location(0) vec4f {
       CARD_STYLE_FROSTED_GLASS,
       -1,
       0,
+      true,
       i32((cur_step_u / 4u) % 2u),
       2,
       cycle_prog,
@@ -511,6 +540,7 @@ fn optics_frag(in: FullscreenOut) -> @location(0) vec4f {
       CARD_STYLE_FROSTED_GLASS,
       -1,
       0,
+      true,
       i32((cur_step_u / 4u) % 2u),
       2,
       cycle_prog,

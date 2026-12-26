@@ -91,6 +91,7 @@ fn sample_card_surface_linear(
   mip_lod: f32,
   active_token_idx: i32,
   token_count: i32,
+  has_caption: bool,
   active_row_idx: i32,
   row_count: i32,
   progress_01: f32,
@@ -115,14 +116,16 @@ fn sample_card_surface_linear(
 
   // Live active formula token highlight (e.g. highlighting `R'` while the Rubik's face rotates!)
   if (token_count > 0 && active_token_idx >= 0 && active_token_idx < token_count) {
-    let tr = card_token_uv_rect(active_token_idx, token_count, true);
+    let tr = card_token_uv_rect(active_token_idx, token_count, has_caption);
     let center = vec2f((tr.x + tr.z) * 0.5, (tr.y + tr.w) * 0.5);
     let half_e = vec2f((tr.z - tr.x) * 0.5, (tr.w - tr.y) * 0.5);
     let d_tok = card_sd_round_rect2d(uv - center, half_e, 0.014);
     let inside = 1.0 - smoothstep(-0.002, 0.003, d_tok);
     let ring = (1.0 - smoothstep(0.0, 0.0055, abs(d_tok))) * 0.95;
     // Gently dim inactive tokens in the token band so the executing token pops cleanly
-    if (uv.y >= 182.0 / 896.0 && uv.y <= 312.0 / 896.0) {
+    let band_top = select(204.0 / 896.0, 182.0 / 896.0, has_caption);
+    let band_bot = select(330.0 / 896.0, 312.0 / 896.0, has_caption);
+    if (uv.y >= band_top && uv.y <= band_bot) {
       col_lin *= mix(0.74, 1.18, inside);
     }
     col_lin = mix(col_lin, accent_lin * 1.15, ring * 0.82);
@@ -166,6 +169,7 @@ fn trace_planar_card(
   style: u32,
   active_token_idx: i32,
   token_count: i32,
+  has_caption: bool,
   active_row_idx: i32,
   row_count: i32,
   progress_01: f32,
@@ -188,10 +192,34 @@ fn trace_planar_card(
     return card_empty_hit();
   }
 
-  let hp = ro_l + rd_l * t_near;
-  let d_round = card_sd_round_rect2d(hp.xy, half_size_xy, corner_radius);
-  if (d_round > 0.0) {
-    return card_empty_hit();
+  var t_hit = t_near;
+  var hp = ro_l + rd_l * t_hit;
+  let d_round0 = card_sd_round_rect2d(hp.xy, half_size_xy, corner_radius);
+  if (d_round0 > 0.0) {
+    // Oblique ray entered the AABB corner outside the rounded fillet: march the extruded 2D rounded side within [t_near, t_far]!
+    let xy_speed = length(rd_l.xy);
+    if (xy_speed < 1e-5) {
+      return card_empty_hit();
+    }
+    var tm = t_near + d_round0 / xy_speed;
+    var hit_side = false;
+    for (var st = 0u; st < 10u; st++) {
+      if (tm > t_far) {
+        break;
+      }
+      let p_cand = ro_l + rd_l * tm;
+      let dr = card_sd_round_rect2d(p_cand.xy, half_size_xy, corner_radius);
+      if (dr <= 2e-4) {
+        t_hit = tm;
+        hp = p_cand;
+        hit_side = true;
+        break;
+      }
+      tm += max(dr / xy_speed, 2e-4);
+    }
+    if (!hit_side || abs(hp.z) > hz + 1e-3) {
+      return card_empty_hit();
+    }
   }
 
   let is_front = abs(hp.z - hz) < 1e-3 && rd_l.z < 0.0;
@@ -215,7 +243,7 @@ fn trace_planar_card(
     let ndl = max(dot(wn, normalize(light_dir)), 0.0);
     let rim_col = base_rim * (0.45 + 0.75 * ndl);
     let rim_alpha = select(1.0, 0.88, style == CARD_STYLE_FROSTED_GLASS);
-    return CardHit(true, t_near, rim_col, rim_alpha, wn, vec2f(0.5));
+    return CardHit(true, t_hit, rim_col, rim_alpha, wn, vec2f(0.5));
   }
 
   let u = clamp(hp.x / (half_size_xy.x * 2.0) + 0.5, 0.001, 0.999);
@@ -223,13 +251,14 @@ fn trace_planar_card(
   let uv = vec2f(u, v);
 
   let tex_dims = vec2f(textureDimensions(card_atlas_tex, 0));
-  let mip_lod = compute_card_mip_lod(t_near, dot(-rd, wn), half_size_xy * 2.0, tex_dims);
+  let mip_lod = compute_card_mip_lod(t_hit, dot(-rd, wn), half_size_xy * 2.0, tex_dims);
   let surf = sample_card_surface_linear(
     uv,
     layer_idx,
     mip_lod,
     active_token_idx,
     token_count,
+    has_caption,
     active_row_idx,
     row_count,
     progress_01,
@@ -255,7 +284,7 @@ fn trace_planar_card(
     out_alpha = 1.0;
   }
 
-  return CardHit(true, t_near, shaded, out_alpha, wn, uv);
+  return CardHit(true, t_hit, shaded, out_alpha, wn, uv);
 }
 
 // Analytical ergonomic cylindrical curved VR HUD card centered around `cyl_axis_origin` (+Y axis),
@@ -273,6 +302,7 @@ fn trace_curved_hud_card(
   style: u32,
   active_token_idx: i32,
   token_count: i32,
+  has_caption: bool,
   active_row_idx: i32,
   row_count: i32,
   progress_01: f32,
@@ -350,6 +380,7 @@ fn trace_curved_hud_card(
     mip_lod,
     active_token_idx,
     token_count,
+    has_caption,
     active_row_idx,
     row_count,
     progress_01,

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { ensureRustNativeBinary } from "../scripts/render-vr.mjs";
+import { ensureRustNativeBinary, resolveStaticServerTarget } from "../scripts/render-vr.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
@@ -63,4 +64,48 @@ test("render-vr.mjs validates --format and --cam-pos upfront before dispatching 
   );
   assert.notEqual(badCam.status, 0, "expected invalid --cam-pos triplet to fail fast");
   assert.match(badCam.stderr, /Invalid --cam-pos/i);
+});
+
+test("resolveStaticServerTarget rejects malformed percent-encoding, sibling-prefix traversals, and escaping symlinks", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "lagopus-static-test-"));
+  try {
+    const distDir = path.join(tmp, "dist");
+    const distPrivate = path.join(tmp, "dist-private");
+    const assetsDir = path.join(tmp, "assets");
+    const assetsPrivate = path.join(tmp, "assets-private");
+    fs.mkdirSync(distDir);
+    fs.mkdirSync(distPrivate);
+    fs.mkdirSync(path.join(assetsDir, "cards"), { recursive: true });
+    fs.mkdirSync(assetsPrivate);
+
+    fs.writeFileSync(path.join(distDir, "index.html"), "<html></html>");
+    fs.writeFileSync(path.join(distPrivate, "secret.txt"), "secret");
+    fs.writeFileSync(path.join(assetsDir, "cards", "demo.json"), "{}");
+    fs.writeFileSync(path.join(assetsPrivate, "secret.txt"), "secret");
+    fs.symlinkSync(
+      path.join(assetsPrivate, "secret.txt"),
+      path.join(assetsDir, "escape-link.txt")
+    );
+
+    assert.equal(resolveStaticServerTarget(distDir, assetsDir, "/%").status, 400);
+    assert.equal(
+      resolveStaticServerTarget(distDir, assetsDir, "/..%2fdist-private/secret.txt").status,
+      403
+    );
+    assert.equal(
+      resolveStaticServerTarget(distDir, assetsDir, "/assets/..%2fassets-private/secret.txt").status,
+      403
+    );
+    assert.equal(
+      resolveStaticServerTarget(distDir, assetsDir, "/assets/escape-link.txt").status,
+      403
+    );
+    assert.equal(resolveStaticServerTarget(distDir, assetsDir, "/index.html").status, 200);
+    assert.equal(
+      resolveStaticServerTarget(distDir, assetsDir, "/assets/cards/demo.json").status,
+      200
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

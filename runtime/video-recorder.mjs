@@ -558,6 +558,9 @@ export async function renderOfflineWebCodecsVideo({
     window.__lagopusSetExportSize(width, height);
   }
   try {
+    if (typeof window !== "undefined" && typeof window.__lagopusWaitSceneReady === "function") {
+      await window.__lagopusWaitSceneReady();
+    }
     for (let i = 0; i < totalFrames; i++) {
       if (encodeError) throw encodeError;
       const timestampUs = Math.round((i * 1_000_000) / fps);

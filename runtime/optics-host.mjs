@@ -61,7 +61,6 @@ let latestHdrReadback = null; // { stagingBuf, byteLength, width, height }
 const MAX_SSAA_SAMPLES = 8;
 let offlineSsaaSamples = 1; // 1 (realtime) | 2 | 4 | 8 Halton sub-frame supersampling
 let offlineShutterAngle = 0.5; // 0.0 .. 1.0 (0.5 = 180-deg cinema micro-shutter motion blur)
-const pendingCompanionLoads = new Set();
 const activeSceneHandles = new Set();
 
 const I420P10_PACK_WGSL = `
@@ -228,10 +227,16 @@ export function stopAnimationLoop() {
   }
 }
 
-export async function waitGpuIdle() {
-  if (pendingCompanionLoads.size > 0) {
-    await Promise.allSettled(Array.from(pendingCompanionLoads));
+export async function waitActiveSceneReady() {
+  const handles = Array.from(activeSceneHandles);
+  for (const h of handles) {
+    if (h && typeof h.waitReady === "function") {
+      await h.waitReady();
+    }
   }
+}
+
+export async function waitGpuIdle() {
   const device = getDevice();
   if (device && device.queue && typeof device.queue.onSubmittedWorkDone === "function") {
     await device.queue.onSubmittedWorkDone();
@@ -822,7 +827,10 @@ export function createOpticalSceneV2(options) {
   let activeMeshName = hasMesh ? meshPreset : null;
   let meshTriBindGroup = null;
   let cardAtlasTex = null;
+  let cardDeckGeneration = 0;
   let companionTimelineBuf = null;
+  let companionReadyPromise = Promise.resolve();
+  let companionLoadError = null;
   const syncBundledCards = createBundledDemoCardAtlas(device, demoId);
   if (syncBundledCards) {
     cardAtlasTex = syncBundledCards.texture;
@@ -1333,8 +1341,23 @@ export function createOpticalSceneV2(options) {
     typeof globalThis !== "undefined" &&
     (globalThis.__LAGOPUS_PRELOADED_CARDS?.[cleanDemoKey] ||
       globalThis.__LAGOPUS_PRELOADED_COMPANIONS?.[cleanDemoKey]);
-  if ((manifestEntry && !manifestEntry.bundledDeck) || (preloadedCompanions && !preloadedCompanions.deckSpec)) {
-    const loadTask = loadDemoCardAndCompanionAssets(device, cleanDemoKey)
+  const hasAsyncCardLoad =
+    !syncBundledCards &&
+    Boolean(
+      (manifestEntry && (manifestEntry.cardsUrl || manifestEntry.sheetsUrl)) ||
+        (preloadedCompanions && preloadedCompanions.sheets)
+    );
+  const hasAsyncTimelineLoad = Boolean(
+    (manifestEntry && manifestEntry.timelineUrl) ||
+      (preloadedCompanions && preloadedCompanions.timeline)
+  );
+  const requiresAsyncArtwork = hasAsyncCardLoad;
+
+  if (hasAsyncCardLoad || hasAsyncTimelineLoad) {
+    const expectedDeckGen = cardDeckGeneration;
+    companionReadyPromise = loadDemoCardAndCompanionAssets(device, cleanDemoKey, {
+      skipCardDeck: Boolean(syncBundledCards),
+    })
       .then((loaded) => {
         if (!loaded || disposed) {
           if (loaded?.cardTex) loaded.cardTex.destroy();
@@ -1342,25 +1365,30 @@ export function createOpticalSceneV2(options) {
           return;
         }
         if (loaded.cardTex) {
-          const prevTex = cardAtlasTex;
-          cardAtlasTex = loaded.cardTex;
-          if (prevTex) prevTex.destroy();
-          if (sceneTex) {
-            sceneTexBindGroup = device.createBindGroup({
-              layout: sceneTexLayout,
-              entries: [
-                { binding: 0, resource: sceneSampler },
-                { binding: 1, resource: sceneTex.createView() },
-                { binding: 2, resource: (meshFrontTex || sharedDummyTex).createView() },
-                { binding: 3, resource: (meshBackTex || sharedDummyTex).createView() },
-                { binding: 4, resource: (meshIdTex || sharedDummyTex).createView() },
-                { binding: 5, resource: radianceVolumeTex.createView() },
-                {
-                  binding: 6,
-                  resource: cardAtlasTex.createView({ dimension: "2d-array" }),
-                },
-              ],
-            });
+          if (cardDeckGeneration !== expectedDeckGen) {
+            // A newer `replaceCardDeck` call superseded this initial load; discard stale texture!
+            loaded.cardTex.destroy();
+          } else {
+            const prevTex = cardAtlasTex;
+            cardAtlasTex = loaded.cardTex;
+            if (prevTex) prevTex.destroy();
+            if (sceneTex) {
+              sceneTexBindGroup = device.createBindGroup({
+                layout: sceneTexLayout,
+                entries: [
+                  { binding: 0, resource: sceneSampler },
+                  { binding: 1, resource: sceneTex.createView() },
+                  { binding: 2, resource: (meshFrontTex || sharedDummyTex).createView() },
+                  { binding: 3, resource: (meshBackTex || sharedDummyTex).createView() },
+                  { binding: 4, resource: (meshIdTex || sharedDummyTex).createView() },
+                  { binding: 5, resource: radianceVolumeTex.createView() },
+                  {
+                    binding: 6,
+                    resource: cardAtlasTex.createView({ dimension: "2d-array" }),
+                  },
+                ],
+              });
+            }
           }
         }
         if (loaded.timelineBuf) {
@@ -1373,12 +1401,9 @@ export function createOpticalSceneV2(options) {
         paintLagopusTree();
       })
       .catch((err) => {
+        companionLoadError = err;
         console.warn(`[scene-cards] Failed loading companion assets for "${cleanDemoKey}":`, err);
-      })
-      .finally(() => {
-        pendingCompanionLoads.delete(loadTask);
       });
-    pendingCompanionLoads.add(loadTask);
   }
 
   let startMs = performance.now();
@@ -1461,8 +1486,17 @@ export function createOpticalSceneV2(options) {
       uploadMeshAsset(asset);
       return activeMeshName;
     },
+    waitReady: async () => {
+      if (disposed) return;
+      await companionReadyPromise;
+      if (!disposed && requiresAsyncArtwork && companionLoadError && cardDeckGeneration === 0) {
+        throw companionLoadError;
+      }
+    },
     replaceCardDeck: (deckSpec) => {
       if (disposed || !deckSpec) return;
+      cardDeckGeneration += 1;
+      companionLoadError = null;
       const built = createCardAtlasFromDeckSpec(device, deckSpec, `${label}@custom-cards`);
       const prevTex = cardAtlasTex;
       cardAtlasTex = built.texture;
@@ -2091,6 +2125,7 @@ if (typeof window !== "undefined") {
   window.__lagopusCreateHdrVideoFrame = createHdrVideoFrame;
   window.__lagopusSetSsaa = setSsaaConfig;
   window.__lagopusGetSsaa = getSsaaConfig;
+  window.__lagopusWaitSceneReady = waitActiveSceneReady;
   window.__lagopusWaitGpuIdle = waitGpuIdle;
   window.__lagopusPauseLoop = () => {
     const wasRunning = animRunning;

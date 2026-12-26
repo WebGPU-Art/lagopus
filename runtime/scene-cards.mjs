@@ -325,44 +325,93 @@ export function buildRgba8ArrayMipChain(baseData, baseWidth, baseHeight, layers)
     const nextW = Math.max(1, prevW >> 1);
     const nextH = Math.max(1, prevH >> 1);
     const nextData = new Uint8Array(nextW * nextH * layers * 4);
+    const exactEven = prevW === nextW * 2 && prevH === nextH * 2;
 
     for (let l = 0; l < layers; l++) {
       const prevLayerOff = l * prevW * prevH * 4;
       const nextLayerOff = l * nextW * nextH * 4;
 
-      for (let y = 0; y < nextH; y++) {
-        const sy0 = Math.min(prevH - 1, y * 2);
-        const sy1 = Math.min(prevH - 1, y * 2 + 1);
-        for (let x = 0; x < nextW; x++) {
-          const sx0 = Math.min(prevW - 1, x * 2);
-          const sx1 = Math.min(prevW - 1, x * 2 + 1);
+      if (exactEven) {
+        for (let y = 0; y < nextH; y++) {
+          const sy0 = y * 2;
+          const sy1 = y * 2 + 1;
+          for (let x = 0; x < nextW; x++) {
+            const sx0 = x * 2;
+            const sx1 = x * 2 + 1;
+            const i00 = prevLayerOff + (sy0 * prevW + sx0) * 4;
+            const i10 = prevLayerOff + (sy0 * prevW + sx1) * 4;
+            const i01 = prevLayerOff + (sy1 * prevW + sx0) * 4;
+            const i11 = prevLayerOff + (sy1 * prevW + sx1) * 4;
 
-          const i00 = prevLayerOff + (sy0 * prevW + sx0) * 4;
-          const i10 = prevLayerOff + (sy0 * prevW + sx1) * 4;
-          const i01 = prevLayerOff + (sy1 * prevW + sx0) * 4;
-          const i11 = prevLayerOff + (sy1 * prevW + sx1) * 4;
-
-          // Premultiplied approximate gamma-2.0 box filter preserves fine stroke contrast!
-          let rLin = 0;
-          let gLin = 0;
-          let bLin = 0;
-          let aSum = 0;
-          for (const idx of [i00, i10, i01, i11]) {
-            const a = prevData[idx + 3] / 255;
-            const r = prevData[idx];
-            const g = prevData[idx + 1];
-            const b = prevData[idx + 2];
-            rLin += r * r * a;
-            gLin += g * g * a;
-            bLin += b * b * a;
-            aSum += a;
+            let rLin = 0;
+            let gLin = 0;
+            let bLin = 0;
+            let aSum = 0;
+            for (const idx of [i00, i10, i01, i11]) {
+              const a = prevData[idx + 3] / 255;
+              const r = prevData[idx];
+              const g = prevData[idx + 1];
+              const b = prevData[idx + 2];
+              rLin += r * r * a;
+              gLin += g * g * a;
+              bLin += b * b * a;
+              aSum += a;
+            }
+            const dst = nextLayerOff + (y * nextW + x) * 4;
+            if (aSum > 1e-5) {
+              nextData[dst] = Math.min(255, Math.round(Math.sqrt(rLin / aSum)));
+              nextData[dst + 1] = Math.min(255, Math.round(Math.sqrt(gLin / aSum)));
+              nextData[dst + 2] = Math.min(255, Math.round(Math.sqrt(bLin / aSum)));
+              nextData[dst + 3] = Math.min(255, Math.round((aSum * 0.25) * 255));
+            }
           }
-          const dst = nextLayerOff + (y * nextW + x) * 4;
-          if (aSum > 1e-5) {
-            nextData[dst] = Math.min(255, Math.round(Math.sqrt(rLin / aSum)));
-            nextData[dst + 1] = Math.min(255, Math.round(Math.sqrt(gLin / aSum)));
-            nextData[dst + 2] = Math.min(255, Math.round(Math.sqrt(bLin / aSum)));
-            nextData[dst + 3] = Math.min(255, Math.round((aSum * 0.25) * 255));
+        }
+      } else {
+        // Polyphase exact-extent box footprint for odd dimensions so final edge texels are never dropped
+        const scaleX = prevW / nextW;
+        const scaleY = prevH / nextH;
+        for (let y = 0; y < nextH; y++) {
+          const fy0 = y * scaleY;
+          const fy1 = (y + 1) * scaleY;
+          const syStart = Math.floor(fy0);
+          const syEnd = Math.min(prevH - 1, Math.ceil(fy1) - 1);
+          for (let x = 0; x < nextW; x++) {
+            const fx0 = x * scaleX;
+            const fx1 = (x + 1) * scaleX;
+            const sxStart = Math.floor(fx0);
+            const sxEnd = Math.min(prevW - 1, Math.ceil(fx1) - 1);
+
+            let rLin = 0;
+            let gLin = 0;
+            let bLin = 0;
+            let aWeighted = 0;
+            let wTotal = 0;
+            for (let sy = syStart; sy <= syEnd; sy++) {
+              const wy = Math.min(fy1, sy + 1) - Math.max(fy0, sy);
+              if (wy <= 0) continue;
+              for (let sx = sxStart; sx <= sxEnd; sx++) {
+                const wx = Math.min(fx1, sx + 1) - Math.max(fx0, sx);
+                if (wx <= 0) continue;
+                const w = wx * wy;
+                const idx = prevLayerOff + (sy * prevW + sx) * 4;
+                const a = prevData[idx + 3] / 255;
+                const r = prevData[idx];
+                const g = prevData[idx + 1];
+                const b = prevData[idx + 2];
+                rLin += r * r * a * w;
+                gLin += g * g * a * w;
+                bLin += b * b * a * w;
+                aWeighted += a * w;
+                wTotal += w;
+              }
+            }
+            const dst = nextLayerOff + (y * nextW + x) * 4;
+            if (aWeighted > 1e-5 && wTotal > 1e-5) {
+              nextData[dst] = Math.min(255, Math.round(Math.sqrt(rLin / aWeighted)));
+              nextData[dst + 1] = Math.min(255, Math.round(Math.sqrt(gLin / aWeighted)));
+              nextData[dst + 2] = Math.min(255, Math.round(Math.sqrt(bLin / aWeighted)));
+              nextData[dst + 3] = Math.min(255, Math.round((aWeighted / wTotal) * 255));
+            }
           }
         }
       }
@@ -425,14 +474,16 @@ export function renderSceneCardCanvas(spec, width = 1408, height = 896) {
         ? `rgba(56, 189, 248, ${(theme.rulingAlpha / 255).toFixed(3)})`
         : `rgba(160, 150, 132, ${(theme.rulingAlpha / 255).toFixed(3)})`;
     ctx.lineWidth = 1.5 * s;
-    for (let y = Math.round(168 * sy); y < height - 36 * sy; y += Math.round(48 * sy)) {
+    const stepY = Math.max(1, Math.round(48 * sy));
+    for (let y = Math.round(168 * sy); y < height - 36 * sy; y += stepY) {
       ctx.beginPath();
       ctx.moveTo(40 * sx, y);
       ctx.lineTo(width - 40 * sx, y);
       ctx.stroke();
     }
     if (themeName === "blueprint") {
-      for (let x = Math.round(48 * sx); x < width - 40 * sx; x += Math.round(64 * sx)) {
+      const stepX = Math.max(1, Math.round(64 * sx));
+      for (let x = Math.round(48 * sx); x < width - 40 * sx; x += stepX) {
         ctx.beginPath();
         ctx.moveTo(x, 168 * sy);
         ctx.lineTo(x, height - 36 * sy);
@@ -759,7 +810,11 @@ async function tryFetchArrayBuffer(url) {
  * Loads declarative `.cards.json` (rendered live via `<canvas>` with full mipmaps)
  * or pre-baked `.lgpa` / `.lgtl` companion assets for a demo.
  */
-export async function loadDemoCardAndCompanionAssets(device, rawDemoId) {
+export async function loadDemoCardAndCompanionAssets(
+  device,
+  rawDemoId,
+  { skipCardDeck = false } = {}
+) {
   const cleanId = String(rawDemoId || "").trim().replace(/^:/, "");
   const preloaded =
     typeof globalThis !== "undefined" &&
@@ -774,51 +829,67 @@ export async function loadDemoCardAndCompanionAssets(device, rawDemoId) {
   let timelineBuf = null;
   let timelineBytes = 0;
 
-  if (preloaded && preloaded.deckSpec) {
-    const built = createCardAtlasFromDeckSpec(device, preloaded.deckSpec, `${cleanId}@card-deck`);
-    cardTex = built.texture;
-    cardMeta = built.meta;
-  } else if (entry && entry.cardsUrl) {
-    const deckSpec = await tryFetchJson(entry.cardsUrl);
-    const built = createCardAtlasFromDeckSpec(device, deckSpec, `${cleanId}@card-deck`);
-    cardTex = built.texture;
-    cardMeta = built.meta;
-  } else if ((preloaded && preloaded.sheets) || (entry && entry.sheetsUrl)) {
-    const lgpaBuf =
-      preloaded && preloaded.sheets
-        ? preloaded.sheets
-        : await tryFetchArrayBuffer(entry.sheetsUrl);
-    const decoded = decodeLgpaRle(lgpaBuf);
-    cardTex = uploadCardAtlasWithMips(device, decoded, `${cleanId}@sheet-atlas`);
-    cardMeta = { width: decoded.width, height: decoded.height, layers: decoded.layers };
-  }
+  try {
+    if (!skipCardDeck) {
+      if (preloaded && preloaded.deckSpec) {
+        const built = createCardAtlasFromDeckSpec(device, preloaded.deckSpec, `${cleanId}@card-deck`);
+        cardTex = built.texture;
+        cardMeta = built.meta;
+      } else if (entry && entry.cardsUrl) {
+        const deckSpec = await tryFetchJson(entry.cardsUrl);
+        const built = createCardAtlasFromDeckSpec(device, deckSpec, `${cleanId}@card-deck`);
+        cardTex = built.texture;
+        cardMeta = built.meta;
+      } else if ((preloaded && preloaded.sheets) || (entry && entry.sheetsUrl)) {
+        const lgpaBuf =
+          preloaded && preloaded.sheets
+            ? preloaded.sheets
+            : await tryFetchArrayBuffer(entry.sheetsUrl);
+        const decoded = decodeLgpaRle(lgpaBuf);
+        cardTex = uploadCardAtlasWithMips(device, decoded, `${cleanId}@sheet-atlas`);
+        cardMeta = { width: decoded.width, height: decoded.height, layers: decoded.layers };
+      }
+    }
 
-  if ((preloaded && preloaded.timeline) || (entry && entry.timelineUrl)) {
-    const lgtlBuf =
-      preloaded && preloaded.timeline
-        ? preloaded.timeline
-        : await tryFetchArrayBuffer(entry.timelineUrl);
-    const tlBytes = lgtlBuf instanceof Uint8Array ? lgtlBuf : new Uint8Array(lgtlBuf);
-    const alignedSize = Math.max(64, (tlBytes.byteLength + 15) & ~15);
-    timelineBuf = device.createBuffer({
-      label: `${cleanId}@timeline-lgtl`,
-      size: alignedSize,
-      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-      mappedAtCreation: true,
-    });
-    new Uint8Array(timelineBuf.getMappedRange()).set(tlBytes);
-    timelineBuf.unmap();
-    timelineBytes = tlBytes.byteLength;
-  }
+    if ((preloaded && preloaded.timeline) || (entry && entry.timelineUrl)) {
+      const lgtlBuf =
+        preloaded && preloaded.timeline
+          ? preloaded.timeline
+          : await tryFetchArrayBuffer(entry.timelineUrl);
+      const tlBytes = lgtlBuf instanceof Uint8Array ? lgtlBuf : new Uint8Array(lgtlBuf);
+      const alignedSize = Math.max(64, (tlBytes.byteLength + 15) & ~15);
+      timelineBuf = device.createBuffer({
+        label: `${cleanId}@timeline-lgtl`,
+        size: alignedSize,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+        mappedAtCreation: true,
+      });
+      new Uint8Array(timelineBuf.getMappedRange()).set(tlBytes);
+      timelineBuf.unmap();
+      timelineBytes = tlBytes.byteLength;
+    }
 
-  return {
-    cardTex,
-    sheetTex: cardTex,
-    cardMeta,
-    sheetMeta: cardMeta,
-    timelineBuf,
-    timelineBytes,
-  };
+    return {
+      cardTex,
+      sheetTex: cardTex,
+      cardMeta,
+      sheetMeta: cardMeta,
+      timelineBuf,
+      timelineBytes,
+    };
+  } catch (err) {
+    if (cardTex) {
+      try {
+        cardTex.destroy();
+      } catch (_e) {}
+    }
+    if (timelineBuf) {
+      try {
+        timelineBuf.destroy();
+      } catch (_e) {}
+    }
+    throw err;
+  }
 }
 
 // Compatibility helpers for lecture paper-sheet callers (`runtime/paper-sheet.mjs`)

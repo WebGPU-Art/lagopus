@@ -79,4 +79,10 @@ test("encodeLgpaRle / decodeLgpaRle roundtrips multi-layer RGBA8 buffers and bui
   assert.equal(mips[4].data.byteLength, 1 * 1 * 2 * 4);
   // Layer 1 translucent alpha (~210) should be preserved at 1x1 mip!
   assert.equal(mips[4].data[7], 210);
+
+  // Odd-sized 3x1 [black, black, white] strip must include the white edge texel in 1x1 mip!
+  const oddStrip = new Uint8Array([0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255, 255]);
+  const oddMips = buildRgba8ArrayMipChain(oddStrip, 3, 1, 1);
+  assert.equal(oddMips.length, 2);
+  assert.ok(oddMips[1].data[0] > 140 && oddMips[1].data[3] === 255);
 });
