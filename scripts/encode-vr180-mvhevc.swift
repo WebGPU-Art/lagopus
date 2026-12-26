@@ -232,7 +232,7 @@ Task {
     }
     writer.startSession(atSourceTime: .zero)
 
-    let ciContext = CIContext(options: [.useSoftwareRenderer: false])
+    let ciContext = CIContext(options: [.useSoftwareRenderer: false, .cacheIntermediates: false])
     let colorSpace = CGColorSpaceCreateDeviceRGB()
 
     // Create reusable CVPixelBufferPool for per-eye crops
@@ -264,43 +264,48 @@ Task {
 
     var frameCount = 0
     var lastVideoEndPts = CMTime.zero
+    var videoDone = false
     var pendingAudio: CMSampleBuffer? = audioReaderOutput?.copyNextSampleBuffer()
     var audioDone = (audioReaderOutput == nil || audioWriterInput == nil)
     var audioMarkedFinished = false
 
-    // Helper: drain audio samples up to targetPts so AVAssetWriter interleaving never deadlocks!
-    func pumpAudio(upTo targetPts: CMTime?) async throws {
+    // Feed audio whenever AVAssetWriter's audioWriterInput requests media data (never throttle to outPts + 0.5s,
+    // which starves AVAssetWriter's muxer when VideoToolbox holds 30-45 MV-HEVC lookahead frames!).
+    func pumpReadyAudio() {
       guard !audioDone, let aOut = audioReaderOutput, let aIn = audioWriterInput else { return }
-      while let aSample = pendingAudio {
+      while aIn.isReadyForMoreMediaData {
         if writer.status != .writing {
           fail("AVAssetWriter failed during audio pump: \(writer.error?.localizedDescription ?? "status=\(writer.status.rawValue)")")
         }
-        let aPts = CMSampleBufferGetPresentationTimeStamp(aSample)
-        if aPts < .zero {
-          pendingAudio = aOut.copyNextSampleBuffer()
-          continue
-        }
-        if let limit = targetPts, aPts > limit {
-          break
-        }
-        if targetPts == nil && lastVideoEndPts > .zero && aPts >= lastVideoEndPts {
-          pendingAudio = nil
+        guard let aSample = pendingAudio else {
           audioDone = true
-          break
+          if !audioMarkedFinished {
+            aIn.markAsFinished()
+            audioMarkedFinished = true
+          }
+          return
         }
-        if !aIn.isReadyForMoreMediaData {
-          if targetPts != nil { break }
-          try await Task.sleep(nanoseconds: 2_000_000)
-          continue
+        let shouldStop: Bool = autoreleasepool {
+          let aPts = CMSampleBufferGetPresentationTimeStamp(aSample)
+          if aPts < .zero {
+            pendingAudio = aOut.copyNextSampleBuffer()
+            return false
+          }
+          if videoDone && lastVideoEndPts > .zero && aPts >= lastVideoEndPts {
+            pendingAudio = nil
+            audioDone = true
+            return true
+          }
+          _ = aIn.append(aSample)
+          pendingAudio = aOut.copyNextSampleBuffer()
+          return false
         }
-        aIn.append(aSample)
-        pendingAudio = aOut.copyNextSampleBuffer()
-      }
-      if pendingAudio == nil {
-        audioDone = true
-        if !audioMarkedFinished {
-          aIn.markAsFinished()
-          audioMarkedFinished = true
+        if shouldStop {
+          if !audioMarkedFinished {
+            aIn.markAsFinished()
+            audioMarkedFinished = true
+          }
+          return
         }
       }
     }
@@ -309,87 +314,110 @@ Task {
     let frameStepPts = CMTime(value: 1, timescale: Int32(fpsInt))
     let fallbackDur = CMTime(seconds: 1.0 / max(1.0, Double(nominalFps > 0 ? nominalFps : Float(fpsInt))), preferredTimescale: 60000)
     var lastOutPts: CMTime? = nil
-    while let sampleBuf = videoReaderOutput.copyNextSampleBuffer() {
-      guard let srcPix = CMSampleBufferGetImageBuffer(sampleBuf) else { continue }
-      let outPts: CMTime
-      let endPts: CMTime
-      if isExactIntegerCfr {
-        // Verified integer-CFR WebCodecs capture: stamp exact rational N / fpsInt
-        outPts = CMTime(value: Int64(frameCount), timescale: Int32(fpsInt))
-        endPts = CMTimeAdd(outPts, frameStepPts)
-      } else {
-        // General MOV/MP4 input (including 29.97fps 30000/1001 or VFR): preserve exact source timeline in sync with audio!
-        let srcPts = CMSampleBufferGetPresentationTimeStamp(sampleBuf)
-        if let prev = lastOutPts, srcPts <= prev {
-          outPts = CMTimeAdd(prev, CMTime(value: 1, timescale: 60000))
-        } else {
-          outPts = srcPts.isNumeric && srcPts >= .zero ? srcPts : (lastOutPts.map { CMTimeAdd($0, fallbackDur) } ?? .zero)
-        }
-        let srcDur = CMSampleBufferGetDuration(sampleBuf)
-        endPts = (srcDur.isNumeric && srcDur > .zero) ? CMTimeAdd(outPts, srcDur) : CMTimeAdd(outPts, fallbackDur)
-      }
-      lastOutPts = outPts
-      if endPts > lastVideoEndPts { lastVideoEndPts = endPts }
+    let bounds = CGRect(x: 0, y: 0, width: outEyeW, height: outEyeH)
 
-      // Interleave audio up to current video PTS before waiting for videoWriterInput
-      try await pumpAudio(upTo: outPts)
-
+    while !videoDone {
+      // Wait for videoWriterInput BEFORE pulling the next 66MB decoded CVPixelBuffer, while freely servicing audioWriterInput!
       while !videoWriterInput.isReadyForMoreMediaData {
         if writer.status != .writing {
           fail("AVAssetWriter failed while waiting for video input: \(writer.error?.localizedDescription ?? "status=\(writer.status.rawValue)")")
         }
-        try await pumpAudio(upTo: CMTimeAdd(outPts, CMTime(seconds: 0.5, preferredTimescale: 600)))
+        pumpReadyAudio()
         try await Task.sleep(nanoseconds: 2_000_000)
       }
 
-      var leftBufOpt: CVPixelBuffer?
-      var rightBufOpt: CVPixelBuffer?
-      CVPixelBufferPoolCreatePixelBuffer(nil, pool, &leftBufOpt)
-      CVPixelBufferPoolCreatePixelBuffer(nil, pool, &rightBufOpt)
-      guard let leftBuf = leftBufOpt, let rightBuf = rightBufOpt else {
-        fail("Failed to allocate eye pixel buffers")
-      }
+      pumpReadyAudio()
 
-      let fullImg = CIImage(cvPixelBuffer: srcPix)
-      var leftImg = fullImg.cropped(to: leftRect)
-      var rightImg = fullImg.cropped(to: rightRect)
-      if isVr360 {
-        leftImg = leftImg.transformed(by: CGAffineTransform(translationX: 0, y: CGFloat(-rawEyeH)))
-      } else {
-        rightImg = rightImg.transformed(by: CGAffineTransform(translationX: CGFloat(-rawEyeW), y: 0))
-      }
-      if needsScale {
-        let sc = CGAffineTransform(scaleX: scaleX, y: scaleY)
-        leftImg = leftImg.transformed(by: sc)
-        rightImg = rightImg.transformed(by: sc)
-      }
+      // Drain every per-frame CMSampleBuffer, IOSurface, and CoreImage texture immediately via autoreleasepool!
+      autoreleasepool {
+        guard let sampleBuf = videoReaderOutput.copyNextSampleBuffer() else {
+          videoDone = true
+          return
+        }
+        guard let srcPix = CMSampleBufferGetImageBuffer(sampleBuf) else { return }
 
-      let bounds = CGRect(x: 0, y: 0, width: outEyeW, height: outEyeH)
-      ciContext.render(leftImg, to: leftBuf, bounds: bounds, colorSpace: colorSpace)
-      ciContext.render(rightImg, to: rightBuf, bounds: bounds, colorSpace: colorSpace)
+        let outPts: CMTime
+        let endPts: CMTime
+        if isExactIntegerCfr {
+          outPts = CMTime(value: Int64(frameCount), timescale: Int32(fpsInt))
+          endPts = CMTimeAdd(outPts, frameStepPts)
+        } else {
+          let srcPts = CMSampleBufferGetPresentationTimeStamp(sampleBuf)
+          if let prev = lastOutPts, srcPts <= prev {
+            outPts = CMTimeAdd(prev, CMTime(value: 1, timescale: 60000))
+          } else {
+            outPts = srcPts.isNumeric && srcPts >= .zero ? srcPts : (lastOutPts.map { CMTimeAdd($0, fallbackDur) } ?? .zero)
+          }
+          let srcDur = CMSampleBufferGetDuration(sampleBuf)
+          endPts = (srcDur.isNumeric && srcDur > .zero) ? CMTimeAdd(outPts, srcDur) : CMTimeAdd(outPts, fallbackDur)
+        }
+        lastOutPts = outPts
+        if endPts > lastVideoEndPts { lastVideoEndPts = endPts }
 
-      let leftTagged = CMTaggedBuffer(
-        tags: [.stereoView(.leftEye), .videoLayerID(0)],
-        pixelBuffer: leftBuf
-      )
-      let rightTagged = CMTaggedBuffer(
-        tags: [.stereoView(.rightEye), .videoLayerID(1)],
-        pixelBuffer: rightBuf
-      )
-      if !adaptor.appendTaggedBuffers([leftTagged, rightTagged], withPresentationTime: outPts) {
-        fail("Failed to append MV-HEVC frame #\(frameCount): \(writer.error?.localizedDescription ?? "unknown")")
+        var leftBufOpt: CVPixelBuffer?
+        var rightBufOpt: CVPixelBuffer?
+        CVPixelBufferPoolCreatePixelBuffer(nil, pool, &leftBufOpt)
+        CVPixelBufferPoolCreatePixelBuffer(nil, pool, &rightBufOpt)
+        guard let leftBuf = leftBufOpt, let rightBuf = rightBufOpt else {
+          fail("Failed to allocate eye pixel buffers")
+        }
+
+        let fullImg = CIImage(cvPixelBuffer: srcPix)
+        var leftImg = fullImg.cropped(to: leftRect)
+        var rightImg = fullImg.cropped(to: rightRect)
+        if isVr360 {
+          leftImg = leftImg.transformed(by: CGAffineTransform(translationX: 0, y: CGFloat(-rawEyeH)))
+        } else {
+          rightImg = rightImg.transformed(by: CGAffineTransform(translationX: CGFloat(-rawEyeW), y: 0))
+        }
+        if needsScale {
+          let sc = CGAffineTransform(scaleX: scaleX, y: scaleY)
+          leftImg = leftImg.transformed(by: sc)
+          rightImg = rightImg.transformed(by: sc)
+        }
+
+        ciContext.render(leftImg, to: leftBuf, bounds: bounds, colorSpace: colorSpace)
+        ciContext.render(rightImg, to: rightBuf, bounds: bounds, colorSpace: colorSpace)
+
+        let leftTagged = CMTaggedBuffer(
+          tags: [.stereoView(.leftEye), .videoLayerID(0)],
+          pixelBuffer: leftBuf
+        )
+        let rightTagged = CMTaggedBuffer(
+          tags: [.stereoView(.rightEye), .videoLayerID(1)],
+          pixelBuffer: rightBuf
+        )
+        if !adaptor.appendTaggedBuffers([leftTagged, rightTagged], withPresentationTime: outPts) {
+          fail("Failed to append MV-HEVC frame #\(frameCount): \(writer.error?.localizedDescription ?? "unknown")")
+        }
+        frameCount += 1
       }
-      frameCount += 1
+      if frameCount > 0 && (frameCount % 120) == 0 {
+        ciContext.clearCaches()
+      }
     }
     videoWriterInput.markAsFinished()
 
     // Drain any remaining audio cleanly trimmed to the video track's end timestamp
     if let aIn = audioWriterInput {
-      try await pumpAudio(upTo: nil)
+      while !audioDone {
+        if writer.status != .writing {
+          fail("AVAssetWriter failed while draining audio: \(writer.error?.localizedDescription ?? "status=\(writer.status.rawValue)")")
+        }
+        if aIn.isReadyForMoreMediaData {
+          pumpReadyAudio()
+        } else {
+          try await Task.sleep(nanoseconds: 2_000_000)
+        }
+      }
       if !audioMarkedFinished {
         aIn.markAsFinished()
         audioMarkedFinished = true
       }
+    }
+
+    if lastVideoEndPts > .zero {
+      writer.endSession(atSourceTime: lastVideoEndPts)
     }
 
     await writer.finishWriting()

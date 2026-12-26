@@ -108,9 +108,13 @@ const DEMO_MOOD_MAP = {
   "schottky-arch": "singing-bowl",
   control: "cathedral",
 
-  // East-Asian Zen nature & Festive winter plaza
+  // East-Asian Zen nature, Immortal Xianxia swords & Festive winter plaza
   "torii-lantern-vr": "zen-garden",
   "bamboo-mist-vr": "zen-garden",
+  "xianxia-sword-array-vr": "zen-garden",
+  "celestial-star-palace-vr": "singing-bowl",
+  "oneill-ringworld-dock-vr": "cosmic",
+  "hyper-knot-geodesics-vr": "baroque-lute",
   "christmas-plaza-vr": "music-box",
   "christmas-plaza-202m-vr": "music-box",
 };
