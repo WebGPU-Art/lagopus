@@ -712,6 +712,20 @@ export function createOpticalSceneV2(options) {
     demoId === ":lorenz-attractor" ||
     label === "lorenz-attractor" ||
     label === "洛伦兹吸引子";
+  const isZeroBloomSelfLit =
+    demoId === "xianxia-sword-array-vr" ||
+    demoId === ":xianxia-sword-array-vr" ||
+    label === "xianxia-sword-array-vr" ||
+    label === "七十二飞剑诛魔剑阵 VR" ||
+    demoId === "celestial-star-palace-vr" ||
+    demoId === ":celestial-star-palace-vr" ||
+    label === "云海天宫·周天星斗大阵 VR" ||
+    demoId === "oneill-ringworld-dock-vr" ||
+    demoId === ":oneill-ringworld-dock-vr" ||
+    label === "星环船坞·奥尼尔深空巨构 VR" ||
+    demoId === "hyper-knot-geodesics-vr" ||
+    demoId === ":hyper-knot-geodesics-vr" ||
+    label === "四维六百胞体·纽结流光阵 VR";
   const isCrispArchVr =
     demoId === "christmas-plaza-vr" ||
     demoId === ":christmas-plaza-vr" ||
@@ -720,8 +734,8 @@ export function createOpticalSceneV2(options) {
     demoId === ":christmas-plaza-202m-vr" ||
     label === "christmas-plaza-202m-vr";
   const opaqueParticles = isLorenz;
-  const postFxArray = opaqueParticles
-    ? new Float32Array([0.0, 0.0, 0.0, 0.10, 0.0, 0.0, 0.0, 0.0, 1.5, 0.90, 0.0, 0.0])
+  const postFxArray = opaqueParticles || isZeroBloomSelfLit
+    ? new Float32Array([0.0, 0.0, 0.0, 0.08, 0.0, 0.0, 0.0, 0.0, 1.5, 0.90, 0.0, 0.0])
     : isCrispArchVr
       ? new Float32Array([0.0, 0.0, 0.0, 0.08, 0.0, 0.0, 0.0, 0.26, 1.35, 0.82, 0.0, 0.0])
       : new Float32Array([0.0, 0.008, 0.06, 0.18, 0.0, 0.0, 0.0, 0.85, 0.72, 1.20, 0.32, 0.0]);
@@ -1494,10 +1508,16 @@ export function createOpticalSceneV2(options) {
       device.queue.writeBuffer(postFxUniformBuffer, 0, postFxGpuArray);
 
       const workgroups = Math.ceil(particleCount / 64);
+      // Slice 4K/8K+ fullscreen raymarching into 4-16 separate CommandBuffers so Apple Silicon Metal
+      // can preempt between tiles (~15ms each) and keep macOS WindowServer desktop compositing silky-smooth!
+      const useTiledPreemption = texW * texH >= 3840 * 2160;
+      let curEnc = useTiledPreemption
+        ? device.createCommandEncoder({ label: `${label}@pre` })
+        : commandEncoder;
 
       // STAGE 0: GPU Particle Init
       if (needsParticleInit) {
-        const initPass = commandEncoder.beginComputePass({ label: `${label}@init` });
+        const initPass = curEnc.beginComputePass({ label: `${label}@init` });
         initPass.setPipeline(initPipeline);
         initPass.setBindGroup(0, uniformBindGroup);
         initPass.setBindGroup(1, computeParticleBindGroups[0]);
@@ -1513,7 +1533,7 @@ export function createOpticalSceneV2(options) {
       const ping = stepIndex % 2;
 
       // STAGE 1: Compute Particle Sim
-      const computePass = commandEncoder.beginComputePass({ label: `${label}@compute` });
+      const computePass = curEnc.beginComputePass({ label: `${label}@compute` });
       computePass.setPipeline(computePipeline);
       computePass.setBindGroup(0, uniformBindGroup);
       computePass.setBindGroup(1, computeParticleBindGroups[ping]);
@@ -1523,8 +1543,8 @@ export function createOpticalSceneV2(options) {
       computePass.end();
 
       // STAGE 1B: Splat & Resolve 64^3 3D Radiance Volume (for 360-deg off-screen reflections!)
-      commandEncoder.clearBuffer(volumeAccumBuf);
-      const volPass = commandEncoder.beginComputePass({ label: `${label}@volume-3d` });
+      curEnc.clearBuffer(volumeAccumBuf);
+      const volPass = curEnc.beginComputePass({ label: `${label}@volume-3d` });
       volPass.setBindGroup(0, volumeBindGroups[ping]);
       volPass.setPipeline(sharedVolSplatPipeline);
       volPass.dispatchWorkgroups(workgroups);
@@ -1541,7 +1561,7 @@ export function createOpticalSceneV2(options) {
 
         // STAGE 2: Optional Dual-Face Mesh G-Buffer
         if (hasMesh && meshVertexBuf && meshIndexBuf && meshIndexCount > 0) {
-          const backPass = commandEncoder.beginRenderPass({
+          const backPass = curEnc.beginRenderPass({
             label: `${label}@mesh-back-${s}`,
             colorAttachments: [
               { view: meshBackTex.createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: "clear", storeOp: "store" },
@@ -1560,7 +1580,7 @@ export function createOpticalSceneV2(options) {
           backPass.drawIndexed(meshIndexCount);
           backPass.end();
 
-          const frontPass = commandEncoder.beginRenderPass({
+          const frontPass = curEnc.beginRenderPass({
             label: `${label}@mesh-front-${s}`,
             colorAttachments: [
               { view: meshFrontTex.createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: "clear", storeOp: "store" },
@@ -1609,7 +1629,7 @@ export function createOpticalSceneV2(options) {
             depthStoreOp: "discard",
           };
         }
-        const particlePass = commandEncoder.beginRenderPass(particlePassDesc);
+        const particlePass = curEnc.beginRenderPass(particlePassDesc);
         particlePass.setPipeline(particlePipeline);
         particlePass.setBindGroup(1, readParticleBindGroups[ping]);
         if (vrMode === "vr180" || vrMode === "spatial") {
@@ -1641,7 +1661,7 @@ export function createOpticalSceneV2(options) {
         particlePass.end();
 
         for (let m = 0; m < mipLevels - 1; m++) {
-          const mipPass = commandEncoder.beginRenderPass({
+          const mipPass = curEnc.beginRenderPass({
             label: `${label}@mip-${m + 1}-${s}`,
             colorAttachments: [
               { view: sceneMipViews[m + 1], clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: "clear", storeOp: "store" },
@@ -1654,22 +1674,68 @@ export function createOpticalSceneV2(options) {
         }
 
         // STAGE 4: Fullscreen Optics Composite -> opticsOutTex (HDR)
-        const opticsPass = commandEncoder.beginRenderPass({
-          label: `${label}@optics-hdr-${s}`,
-          colorAttachments: [
-            { view: opticsOutTex.createView(), clearValue: { r: 0.01, g: 0.015, b: 0.03, a: 1.0 }, loadOp: "clear", storeOp: "store" },
-          ],
-        });
-        opticsPass.setPipeline(opticsPipeline);
-        opticsPass.setBindGroup(0, subUniformBG);
-        opticsPass.setBindGroup(1, readParticleBindGroups[ping]);
-        opticsPass.setBindGroup(2, sceneTexBindGroup);
-        opticsPass.setBindGroup(3, meshTriBindGroup);
-        opticsPass.draw(3, 1, 0, 0);
-        opticsPass.end();
+        if (useTiledPreemption) {
+          device.queue.submit([curEnc.finish()]);
+          const tileCols = texW >= 5000 ? 4 : 2;
+          const tileRows = texH >= 3000 ? 4 : 2;
+          const opticsView = opticsOutTex.createView();
+          let tIdx = 0;
+          for (let ty = 0; ty < tileRows; ty++) {
+            const y0 = Math.floor((ty * texH) / tileRows);
+            const y1 = Math.floor(((ty + 1) * texH) / tileRows);
+            const th = y1 - y0;
+            if (th <= 0) continue;
+            for (let tx = 0; tx < tileCols; tx++) {
+              const x0 = Math.floor((tx * texW) / tileCols);
+              const x1 = Math.floor(((tx + 1) * texW) / tileCols);
+              const tw = x1 - x0;
+              if (tw <= 0) continue;
+              const tileEnc = device.createCommandEncoder({ label: `${label}@optics-tile-${s}-${tIdx}` });
+              const opticsPass = tileEnc.beginRenderPass({
+                label: `${label}@optics-hdr-${s}-${tIdx}`,
+                colorAttachments: [
+                  {
+                    view: opticsView,
+                    clearValue: { r: 0.01, g: 0.015, b: 0.03, a: 1.0 },
+                    loadOp: tIdx === 0 ? "clear" : "load",
+                    storeOp: "store",
+                  },
+                ],
+              });
+              opticsPass.setPipeline(opticsPipeline);
+              opticsPass.setBindGroup(0, subUniformBG);
+              opticsPass.setBindGroup(1, readParticleBindGroups[ping]);
+              opticsPass.setBindGroup(2, sceneTexBindGroup);
+              opticsPass.setBindGroup(3, meshTriBindGroup);
+              opticsPass.setScissorRect(x0, y0, tw, th);
+              opticsPass.draw(3, 1, 0, 0);
+              opticsPass.end();
+              device.queue.submit([tileEnc.finish()]);
+              tIdx++;
+            }
+          }
+          curEnc =
+            s === ssaaCount - 1
+              ? commandEncoder
+              : device.createCommandEncoder({ label: `${label}@sub-${s}` });
+        } else {
+          const opticsPass = curEnc.beginRenderPass({
+            label: `${label}@optics-hdr-${s}`,
+            colorAttachments: [
+              { view: opticsOutTex.createView(), clearValue: { r: 0.01, g: 0.015, b: 0.03, a: 1.0 }, loadOp: "clear", storeOp: "store" },
+            ],
+          });
+          opticsPass.setPipeline(opticsPipeline);
+          opticsPass.setBindGroup(0, subUniformBG);
+          opticsPass.setBindGroup(1, readParticleBindGroups[ping]);
+          opticsPass.setBindGroup(2, sceneTexBindGroup);
+          opticsPass.setBindGroup(3, meshTriBindGroup);
+          opticsPass.draw(3, 1, 0, 0);
+          opticsPass.end();
+        }
 
         if (ssaaCount > 1 && ssaaAccumTex && ssaaAccumBindGroup) {
-          const accumPass = commandEncoder.beginRenderPass({
+          const accumPass = curEnc.beginRenderPass({
             label: `${label}@ssaa-accum-${s}`,
             colorAttachments: [
               {

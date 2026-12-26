@@ -33,6 +33,10 @@ test("resolveMoodForDemo maps distinct demo categories across all 12 curated mus
   assert.equal(resolveMoodForDemo("tyndall-beams", "auto"), "cathedral");
   assert.equal(resolveMoodForDemo("torii-lantern-vr", "auto"), "zen-garden");
   assert.equal(resolveMoodForDemo("christmas-plaza-vr", "auto"), "music-box");
+  assert.equal(resolveMoodForDemo("xianxia-sword-array-vr", "auto"), "zen-garden");
+  assert.equal(resolveMoodForDemo("celestial-star-palace-vr", "auto"), "singing-bowl");
+  assert.equal(resolveMoodForDemo("oneill-ringworld-dock-vr", "auto"), "cosmic");
+  assert.equal(resolveMoodForDemo("hyper-knot-geodesics-vr", "auto"), "baroque-lute");
   assert.equal(resolveMoodForDemo("circuit-trench", "auto"), "cyber-pulse");
   assert.equal(resolveMoodForDemo("kaliset-sanctuary", "auto"), "singing-bowl");
   assert.equal(resolveMoodForDemo("escher-lattice", "auto"), "baroque-lute");

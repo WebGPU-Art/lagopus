@@ -595,6 +595,10 @@ export async function renderOfflineWebCodecsVideo({
       if (typeof window !== "undefined" && typeof window.__lagopusWaitGpuIdle === "function") {
         await window.__lagopusWaitGpuIdle();
       }
+      // Give macOS WindowServer a guaranteed 10ms GPU breathing slot after heavy 4K/8K frames so desktop UI never stutters
+      if (width * height >= 3840 * 2160) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
       while (encoder.encodeQueueSize > 1 && !encodeError && encoder.state === "configured") {
         await new Promise((resolve) => {
           let settled = false;

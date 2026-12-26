@@ -1,13 +1,17 @@
 #!/usr/bin/env node
-// Lagopus Headless Node.js CLI Video Renderer (Zero external npm dependencies)
-// Drives local Chrome Metal WebGPU via CDP to render deterministic frame-exact
-// VR180 / VR360 / 2D videos + slow generative ambient BGM, then encodes into:
-//   - Moon Player / Skybox HEVC hvc1 .mp4 (*_180_LR.mp4 / *_360_TB.mp4)
-//   - Apple Vision Pro native MV-HEVC .mov (HalfEquirectangular 180° / Equirectangular 360°)
+// Lagopus Unified Offline Video Renderer CLI (Zero external npm dependencies)
+// Supports two single-source backends sharing `calcit.cirru` + `shaders/*.wgsl` + `runtime/audio-synth.mjs`:
+//   1. `--backend rust` (default on macOS/GPU when available):
+//      Native Metal/wgpu -> direct GPU 10-bit `yuv420p10le` -> hardware `hevc_videotoolbox` / MV-HEVC.
+//      Eliminates WebCodecs software VP9/AV1 bottlenecks and prevents macOS WindowServer UI lag
+//      via `QOS_CLASS_UTILITY` background GPU priority + Scissor tile-band fence pacing.
+//   2. `--backend chrome`:
+//      Legacy headless Chrome WebGPU + WebCodecs fallback.
 //
 // Usage:
+//   node scripts/render-vr.mjs --demo xianxia-sword-array-vr --mode vr180 --preset 60fps-8k --duration 60
 //   node scripts/render-vr.mjs --demo dyson-orb-360 --mode vr360 --duration 8 --format moonplayer
-//   node scripts/render-vr.mjs --demo apollonian-cathedral --mode vr180 --preset 90fps-4k --duration 8 --format both
+//   node scripts/render-vr.mjs --list-demos
 
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -15,9 +19,15 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  encodeWavBytes,
+  resolveMoodForDemo,
+  synthesizeAmbientTrack,
+} from "../runtime/audio-synth.mjs";
 import { VR180_PRESETS } from "./encode-vr180.mjs";
 import { VR360_PRESETS } from "./encode-vr360.mjs";
 import { SPATIAL_PRESETS } from "./encode-spatial.mjs";
+import { injectSpatialMetadataFile } from "./spatial-metadata.mjs";
 import {
   PLATFORM_PRESETS,
   buildHevcEncodeArgs,
@@ -28,6 +38,12 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
 const distDir = path.join(repoRoot, "dist");
+const nativeCrateDir = path.join(repoRoot, "tools", "native-renderer");
+const nativeManifestPath = path.join(nativeCrateDir, "Cargo.toml");
+const nativeBinName =
+  process.platform === "win32" ? "lagopus-native-render.exe" : "lagopus-native-render";
+const nativeReleaseBin = path.join(nativeCrateDir, "target", "release", nativeBinName);
+const swiftEncoderPath = path.join(__dirname, "encode-vr180-mvhevc.swift");
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -44,7 +60,7 @@ function printHelp() {
   const platLines = Object.values(PLATFORM_PRESETS)
     .map((p) => `    ${p.id.padEnd(14)} ${p.desc}`)
     .join("\n");
-  console.log(`Lagopus Headless Node.js WebGPU VR & Multi-Platform HDR Renderer
+  console.log(`Lagopus Unified Offline GPU VR & Multi-Platform 10-Bit / HDR Video Renderer
 Usage:
   node scripts/render-vr.mjs [options]
 
@@ -53,12 +69,14 @@ ${platLines}
     (Aliases: youtube, bilibili, vimeo, quest, portrait, xiaohongshu, douyin, reels)
 
 Options:
-  --demo <id>           Demo ID (e.g. calabi-yau-quintic, polytope-120cell, e8-gosset-lattice,
+  --backend <mode>      auto | rust | chrome [default: auto -> native Rust Metal/wgpu 10-bit pipeline]
+  --list-demos          List all single-source demos parsed directly from calcit.cirru
+  --demo <id>           Demo ID (e.g. xianxia-sword-array-vr, christmas-plaza-vr, calabi-yau-quintic,
                         apollonian-cathedral, dyson-orb-360, lorenz-attractor) [default: dyson-orb-360]
   --platform <name>     Apply canonical platform resolution, framerate, SSAA, 10-bit & VR metadata preset
   --mode <mode>         vr180 | vr360 | spatial | 2d | portrait [default: vr360]
   --preset <name>       VR180: youtube-8k60, youtube-5k60, deovr-6k90, 60fps-8k, 90fps-6k, 90fps-4k
-                        VR360: youtube-6k60, 60fps-6k, 90fps-4k, 60fps-4k
+                        VR360: youtube-6k60, 60fps-8k, 60fps-6k, 90fps-4k, 60fps-4k
                         Spatial: 4k-60, 2k-60, 1080p-60
   --format <fmt>        moonplayer (*_180_LR.mp4 / *_360_TB.mp4 + st3d/sv3d) [default], mvhevc (.mov), or both
   --hdr                 Render & encode 10-bit ITU-R BT.2100 Rec.2020 HLG HDR (Main 10 yuv420p10le)
@@ -70,11 +88,639 @@ Options:
   --bitrate <Mbps>      Override output HEVC bitrate in Mbps
   --duration <sec>      Video duration in seconds [default: 8]
   --fps <N>             Override capture & output FPS
-  --eye <N>             Override WebGPU capture eyeSize (VR180) or eyeWidth (VR360)
+  --eye <N>             Override capture eyeSize (VR180) or eyeWidth (VR360)
   --ipd <N>             Stereo IPD in world units [default: 18.0]
+  --cam-pos <x,y,z>     Override initial camera world position (e.g. 0,0,140 for close-up VR)
+  --param <key=val>     Override any demo parameter by name (repeatable, Rust backend)
+  --shards <1..8>       Parallel time-sharded GPU + dual-VideoToolbox workers (GOP-aligned lossless merge) [default: 1]
+  --tile-bands <1..32>  Horizontal Scissor bands per 4K/8K frame for silky desktop responsiveness [default: 4]
+  --yield-ms <ms>       Optional pause in ms between GPU bands for minimal desktop contention [default: 0]
   --bgm <mood>          auto | ethereal | cosmic | crystal | deep-sea | quantum | cathedral | zen-garden | music-box | cyber-pulse | singing-bowl | baroque-lute | aurora-shimmer | mute [default: auto]
   --out <dir>           Output directory [default: ./exports]
   --open                Open output folder in Finder when finished`);
+}
+
+function newestMtimeMs(targetPath) {
+  if (!fs.existsSync(targetPath)) return 0;
+  const st = fs.statSync(targetPath);
+  if (!st.isDirectory()) return st.mtimeMs;
+  let maxMs = st.mtimeMs;
+  for (const ent of fs.readdirSync(targetPath, { withFileTypes: true })) {
+    if (ent.name === "target") continue;
+    const m = newestMtimeMs(path.join(targetPath, ent.name));
+    if (m > maxMs) maxMs = m;
+  }
+  return maxMs;
+}
+
+function hasCargoToolbar() {
+  const res = spawnSync("cargo", ["--version"], { stdio: "ignore" });
+  return res.status === 0;
+}
+
+export function ensureRustNativeBinary({ allowBuild = true } = {}) {
+  const binMtime = fs.existsSync(nativeReleaseBin) ? fs.statSync(nativeReleaseBin).mtimeMs : 0;
+  const srcMtime = Math.max(
+    newestMtimeMs(nativeManifestPath),
+    newestMtimeMs(path.join(nativeCrateDir, "src"))
+  );
+  if (binMtime && binMtime >= srcMtime) {
+    return nativeReleaseBin;
+  }
+  if (!allowBuild || !fs.existsSync(nativeManifestPath) || !hasCargoToolbar()) {
+    return binMtime ? nativeReleaseBin : null;
+  }
+  console.log("→ Building native Rust GPU renderer (cargo build --release)...");
+  const build = spawnSync(
+    "cargo",
+    ["build", "--release", "--manifest-path", nativeManifestPath],
+    { cwd: repoRoot, stdio: "inherit" }
+  );
+  if (build.status !== 0 || !fs.existsSync(nativeReleaseBin)) {
+    throw new Error(`Failed building native Rust renderer (exit ${build.status || 1})`);
+  }
+  return nativeReleaseBin;
+}
+
+function spawnAsync(cmd, cmdArgs, opts = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, cmdArgs, { stdio: "inherit", ...opts });
+    child.on("error", reject);
+    child.on("exit", (code, sig) => {
+      if (code === 0) resolve();
+      else reject(new Error(`${path.basename(cmd)} exited with ${code ?? sig}`));
+    });
+  });
+}
+
+function computeGopAlignedShards(totalFrames, shardCount, gopUnit) {
+  const n = Math.max(1, Math.min(shardCount, totalFrames));
+  if (n === 1) {
+    return [{ startFrame: 0, frameCount: totalFrames }];
+  }
+  const unit = totalFrames >= n * gopUnit ? gopUnit : 1;
+  const totalUnits = Math.floor(totalFrames / unit);
+  const ranges = [];
+  let cursor = 0;
+  for (let s = 0; s < n; s++) {
+    let count;
+    if (s === n - 1) {
+      count = totalFrames - cursor;
+    } else if (unit > 1) {
+      const unitsForShard = Math.max(1, Math.round((totalUnits - Math.floor(cursor / unit)) / (n - s)));
+      count = Math.min(totalFrames - cursor - (n - 1 - s), unitsForShard * unit);
+    } else {
+      count = Math.max(1, Math.round((totalFrames - cursor) / (n - s)));
+    }
+    ranges.push({ startFrame: cursor, frameCount: count });
+    cursor += count;
+  }
+  return ranges.filter((r) => r.frameCount > 0);
+}
+
+async function runRustEncodePass({
+  rustBin,
+  demo,
+  mode,
+  width,
+  height,
+  fps,
+  totalFrames,
+  hdr,
+  bitDepth,
+  ssaa,
+  shutter,
+  ipd,
+  bitrateMbps,
+  intraFast = false,
+  audioWavPath = null,
+  outFile,
+  shards = 1,
+  tileBands = 4,
+  yieldMs = 0,
+  camPos = null,
+  paramOverrides = [],
+  tempDir,
+}) {
+  const gopUnit = intraFast ? 15 : Math.max(60, fps * 5);
+  const ranges = computeGopAlignedShards(totalFrames, shards, gopUnit);
+
+  const buildWorkerArgs = ({ startFrame, frameCount, targetPath, withAudio }) => {
+    const a = [
+      "--repo",
+      repoRoot,
+      "--demo",
+      demo,
+      "--mode",
+      mode,
+      "--width",
+      String(width),
+      "--height",
+      String(height),
+      "--fps",
+      String(fps),
+      "--start-frame",
+      String(startFrame),
+      "--frames",
+      String(frameCount),
+      "--bit-depth",
+      String(bitDepth),
+      "--ssaa",
+      String(ssaa),
+      "--shutter",
+      String(shutter),
+      "--ipd",
+      String(ipd),
+      "--bitrate",
+      String(Math.round(bitrateMbps)),
+      "--tile-bands",
+      String(tileBands),
+      "--yield-ms",
+      String(yieldMs),
+    ];
+    if (hdr) a.push("--hdr");
+    if (intraFast) a.push("--intra-fast");
+    if (camPos) a.push("--cam-pos", camPos);
+    for (const kv of paramOverrides) {
+      a.push("--param", kv);
+    }
+    if (withAudio && audioWavPath) {
+      a.push("--audio-wav", audioWavPath);
+    }
+    a.push("--out", targetPath);
+    return a;
+  };
+
+  if (ranges.length === 1) {
+    await spawnAsync(
+      rustBin,
+      buildWorkerArgs({
+        startFrame: 0,
+        frameCount: totalFrames,
+        targetPath: outFile,
+        withAudio: true,
+      })
+    );
+    return;
+  }
+
+  console.log(
+    `→ Launching ${ranges.length} parallel GOP-aligned Rust GPU + VideoToolbox shards (${ranges
+      .map((r) => `${r.startFrame}..${r.startFrame + r.frameCount}`)
+      .join(", ")})...`
+  );
+  const ext = path.extname(outFile) || ".mp4";
+  const shardFiles = ranges.map((_, idx) => path.join(tempDir, `shard-${idx}${ext}`));
+  await Promise.all(
+    ranges.map((r, idx) =>
+      spawnAsync(
+        rustBin,
+        buildWorkerArgs({
+          startFrame: r.startFrame,
+          frameCount: r.frameCount,
+          targetPath: shardFiles[idx],
+          withAudio: false,
+        })
+      )
+    )
+  );
+
+  const concatListPath = path.join(tempDir, "shards-concat.txt");
+  const concatBody = shardFiles
+    .map((f) => `file '${f.replace(/'/g, "'\\''")}'`)
+    .join("\n");
+  fs.writeFileSync(concatListPath, `${concatBody}\n`, "utf8");
+
+  const exactDur = (totalFrames / fps).toFixed(6);
+  const ffArgs = ["-y", "-loglevel", "warning", "-f", "concat", "-safe", "0", "-i", concatListPath];
+  if (audioWavPath) {
+    ffArgs.push(
+      "-stream_loop",
+      "-1",
+      "-i",
+      audioWavPath,
+      "-map",
+      "0:v:0",
+      "-map",
+      "1:a:0",
+      "-c:v",
+      "copy",
+      "-tag:v",
+      "hvc1",
+      "-c:a",
+      "aac",
+      "-b:a",
+      "192k",
+      "-t",
+      exactDur
+    );
+  } else {
+    ffArgs.push("-c:v", "copy", "-tag:v", "hvc1");
+  }
+  ffArgs.push("-movflags", "+faststart", outFile);
+  const muxRes = spawnSync("ffmpeg", ffArgs, { stdio: "inherit" });
+  if (muxRes.status !== 0) {
+    throw new Error(`ffmpeg lossless shard concat failed with status ${muxRes.status || 1}`);
+  }
+}
+
+async function renderWithRustBackend({
+  rustBin,
+  demo,
+  platform,
+  mode,
+  presetName,
+  formatMode,
+  durationSec,
+  fpsOverride,
+  eyeOverride,
+  widthOverride,
+  heightOverride,
+  bitrateOverride,
+  hdr,
+  bitDepth,
+  ssaa,
+  shutter,
+  ipd,
+  bgmMood,
+  outDir,
+  shards,
+  tileBands,
+  yieldMs,
+  camPos,
+  paramOverrides,
+  tempRoot,
+}) {
+  const hdrSuffix = hdr ? "-hdr" : "";
+  const hdrTag = hdr ? "HLG-HDR10bit" : `${bitDepth}bit-SDR`;
+  const effectiveVrBitrate = bitrateOverride || (platform && platform.bitrateMbps) || null;
+
+  // Synthesize seamless 48kHz stereo ambient soundtrack directly in Node (100% shared audio-synth.mjs)
+  let audioWavPath = null;
+  if (bgmMood !== "mute") {
+    const resolvedMood = resolveMoodForDemo(demo, bgmMood);
+    if (resolvedMood !== "mute") {
+      const track = synthesizeAmbientTrack({
+        durationSec: Math.max(4, durationSec) + 0.25,
+        sampleRate: 48000,
+        mood: resolvedMood,
+        demoId: demo,
+        volume: 0.72,
+        fadeInSec: Math.min(1.5, durationSec * 0.2),
+        fadeOutSec: Math.min(2.0, durationSec * 0.25),
+      });
+      audioWavPath = path.join(tempRoot, "bgm.wav");
+      fs.writeFileSync(audioWavPath, encodeWavBytes(track.left, track.right, track.sampleRate));
+      console.log(`♪ Synthesized 48kHz stereo ambient BGM (${track.mood}) for "${demo}"`);
+    }
+  }
+
+  if (mode === "vr180") {
+    const preset = VR180_PRESETS[presetName];
+    if (!preset) throw new Error(`Unknown VR180 preset "${presetName}"`);
+    const fps = fpsOverride || preset.fps;
+    const eyeW = (eyeOverride || preset.eyeW) & ~1;
+    const eyeH = (eyeOverride || preset.eyeH) & ~1;
+    const width = (eyeW * 2) & ~3;
+    const height = eyeH & ~1;
+    const totalFrames = Math.max(1, Math.round(durationSec * fps));
+    const bitrateMbps = effectiveVrBitrate || preset.bitrateMbps;
+    const stemBase = platform ? `${demo}-${platform.id}${hdrSuffix}` : `${demo}-${presetName}${hdrSuffix}`;
+    const moonOutput = path.join(
+      outDir,
+      stemBase.endsWith("_180_LR") ? `${stemBase}.mp4` : `${stemBase}_180_LR.mp4`
+    );
+    const mvhevcOutput = path.join(outDir, `${stemBase}-visionpro-vr180.mov`);
+
+    console.log(
+      `→ [Rust Metal/wgpu] VR180 SBS (${hdrTag}, ${ssaa}x SSAA): ${width}x${height} @ ${fps}fps (${durationSec}s, ${totalFrames} frames, bands=${tileBands}, shards=${shards})...`
+    );
+
+    let swiftSource = null;
+    if (formatMode === "moonplayer" || formatMode === "both") {
+      const stagingMp4 = path.join(tempRoot, "staging-vr180.mp4");
+      await runRustEncodePass({
+        rustBin,
+        demo,
+        mode: "vr180",
+        width,
+        height,
+        fps,
+        totalFrames,
+        hdr,
+        bitDepth,
+        ssaa,
+        shutter,
+        ipd,
+        bitrateMbps,
+        audioWavPath,
+        outFile: stagingMp4,
+        shards,
+        tileBands,
+        yieldMs,
+        camPos,
+        paramOverrides,
+        tempDir: tempRoot,
+      });
+      injectSpatialMetadataFile(stagingMp4, moonOutput, { mode: "vr180" });
+      console.log(
+        `✓ Ready for YouTube VR / DeoVR / Quest / Moon Player (${hdr ? "10-bit HLG HDR" : `${bitDepth}-bit`} + st3d/sv3d): ${moonOutput}`
+      );
+      swiftSource = moonOutput;
+    }
+
+    if (formatMode === "mvhevc" || formatMode === "both") {
+      if (!swiftSource) {
+        swiftSource = path.join(tempRoot, "intermediate-vr180.mov");
+        await runRustEncodePass({
+          rustBin,
+          demo,
+          mode: "vr180",
+          width,
+          height,
+          fps,
+          totalFrames,
+          hdr: false,
+          bitDepth: 8,
+          ssaa,
+          shutter,
+          ipd,
+          bitrateMbps: Math.max(240, Math.round(bitrateMbps * 3.0)),
+          intraFast: true,
+          audioWavPath,
+          outFile: swiftSource,
+          shards,
+          tileBands,
+          yieldMs,
+          camPos,
+          paramOverrides,
+          tempDir: tempRoot,
+        });
+      }
+      const swRes = spawnSync(
+        "swift",
+        [
+          swiftEncoderPath,
+          "--exact-frame-pts",
+          swiftSource,
+          mvhevcOutput,
+          String(bitrateMbps),
+          String(eyeW),
+          String(eyeH),
+        ],
+        { stdio: "inherit" }
+      );
+      if (swRes.status !== 0) throw new Error(`Swift VR180 MV-HEVC encoder failed (${swRes.status || 1})`);
+      console.log(`✓ Ready for Apple Vision Pro Files/Photos (MV-HEVC): ${mvhevcOutput}`);
+    }
+    return;
+  }
+
+  if (mode === "vr360") {
+    const preset = VR360_PRESETS[presetName];
+    if (!preset) throw new Error(`Unknown VR360 preset "${presetName}"`);
+    const fps = fpsOverride || preset.fps;
+    const eyeW = (eyeOverride || preset.eyeW) & ~3;
+    const eyeH = (eyeOverride ? eyeW >> 1 : preset.eyeH) & ~1;
+    const width = eyeW;
+    const height = (eyeH * 2) & ~1;
+    const totalFrames = Math.max(1, Math.round(durationSec * fps));
+    const bitrateMbps = effectiveVrBitrate || preset.bitrateMbps;
+    const stemBase = platform ? `${demo}-${platform.id}${hdrSuffix}` : `${demo}-${presetName}${hdrSuffix}`;
+    const moonOutput = path.join(
+      outDir,
+      stemBase.endsWith("_360_TB") ? `${stemBase}.mp4` : `${stemBase}_360_TB.mp4`
+    );
+    const mvhevcOutput = path.join(outDir, `${stemBase}-visionpro-vr360.mov`);
+
+    console.log(
+      `→ [Rust Metal/wgpu] VR360 Over-Under (${hdrTag}, ${ssaa}x SSAA): ${width}x${height} (${eyeW}x${eyeH}/eye) @ ${fps}fps (${durationSec}s, ${totalFrames} frames, bands=${tileBands}, shards=${shards})...`
+    );
+
+    let swiftSource = null;
+    if (formatMode === "moonplayer" || formatMode === "both") {
+      const stagingMp4 = path.join(tempRoot, "staging-vr360.mp4");
+      await runRustEncodePass({
+        rustBin,
+        demo,
+        mode: "vr360",
+        width,
+        height,
+        fps,
+        totalFrames,
+        hdr,
+        bitDepth,
+        ssaa,
+        shutter,
+        ipd,
+        bitrateMbps,
+        audioWavPath,
+        outFile: stagingMp4,
+        shards,
+        tileBands,
+        yieldMs,
+        camPos,
+        paramOverrides,
+        tempDir: tempRoot,
+      });
+      injectSpatialMetadataFile(stagingMp4, moonOutput, { mode: "vr360" });
+      console.log(
+        `✓ Ready for YouTube VR / Quest / Moon Player VR360 (${hdr ? "10-bit HLG HDR" : `${bitDepth}-bit`} + st3d/sv3d): ${moonOutput}`
+      );
+      swiftSource = moonOutput;
+    }
+
+    if (formatMode === "mvhevc" || formatMode === "both") {
+      if (!swiftSource) {
+        swiftSource = path.join(tempRoot, "intermediate-vr360.mov");
+        await runRustEncodePass({
+          rustBin,
+          demo,
+          mode: "vr360",
+          width,
+          height,
+          fps,
+          totalFrames,
+          hdr: false,
+          bitDepth: 8,
+          ssaa,
+          shutter,
+          ipd,
+          bitrateMbps: Math.max(240, Math.round(bitrateMbps * 3.0)),
+          intraFast: true,
+          audioWavPath,
+          outFile: swiftSource,
+          shards,
+          tileBands,
+          yieldMs,
+          camPos,
+          paramOverrides,
+          tempDir: tempRoot,
+        });
+      }
+      const swRes = spawnSync(
+        "swift",
+        [
+          swiftEncoderPath,
+          "--exact-frame-pts",
+          swiftSource,
+          mvhevcOutput,
+          String(bitrateMbps),
+          String(eyeW),
+          String(eyeH),
+          "vr360",
+        ],
+        { stdio: "inherit" }
+      );
+      if (swRes.status !== 0) throw new Error(`Swift VR360 MV-HEVC encoder failed (${swRes.status || 1})`);
+      console.log(`✓ Ready for Apple Vision Pro Files/Photos 360° (MV-HEVC): ${mvhevcOutput}`);
+    }
+    return;
+  }
+
+  if (mode === "spatial") {
+    const preset = SPATIAL_PRESETS[presetName];
+    if (!preset) throw new Error(`Unknown Spatial Video preset "${presetName}"`);
+    const fps = fpsOverride || preset.fps;
+    const eyeW = (eyeOverride || preset.eyeW) & ~1;
+    const eyeH = (eyeOverride ? Math.round((eyeW * 9) / 16) : preset.eyeH) & ~1;
+    const width = (eyeW * 2) & ~3;
+    const height = eyeH;
+    const totalFrames = Math.max(1, Math.round(durationSec * fps));
+    const bitrateMbps = effectiveVrBitrate || preset.bitrateMbps;
+    const baseStem = `${demo}-${presetName}`;
+    const moonOutput = path.join(outDir, `${baseStem}_3D_LR.mp4`);
+    const mvhevcOutput = path.join(outDir, `${baseStem}-spatial.mov`);
+
+    console.log(
+      `→ [Rust Metal/wgpu] Apple Spatial Video SBS (${ssaa}x SSAA): ${width}x${height} (${eyeW}x${eyeH}/eye) @ ${fps}fps (${durationSec}s, ${totalFrames} frames, bands=${tileBands}, shards=${shards})...`
+    );
+
+    let swiftSource = null;
+    if (formatMode === "moonplayer" || formatMode === "both") {
+      await runRustEncodePass({
+        rustBin,
+        demo,
+        mode: "spatial",
+        width,
+        height,
+        fps,
+        totalFrames,
+        hdr: false,
+        bitDepth: 10,
+        ssaa,
+        shutter,
+        ipd,
+        bitrateMbps,
+        audioWavPath,
+        outFile: moonOutput,
+        shards,
+        tileBands,
+        yieldMs,
+        camPos,
+        paramOverrides,
+        tempDir: tempRoot,
+      });
+      console.log(`✓ Ready for Moon Player 3D SBS Window (_3D_LR): ${moonOutput}`);
+      swiftSource = moonOutput;
+    }
+
+    if (formatMode === "mvhevc" || formatMode === "both") {
+      if (!swiftSource) {
+        swiftSource = path.join(tempRoot, "intermediate-spatial.mov");
+        await runRustEncodePass({
+          rustBin,
+          demo,
+          mode: "spatial",
+          width,
+          height,
+          fps,
+          totalFrames,
+          hdr: false,
+          bitDepth: 8,
+          ssaa,
+          shutter,
+          ipd,
+          bitrateMbps: Math.max(220, Math.round(bitrateMbps * 3.2)),
+          intraFast: true,
+          audioWavPath,
+          outFile: swiftSource,
+          shards,
+          tileBands,
+          yieldMs,
+          camPos,
+          paramOverrides,
+          tempDir: tempRoot,
+        });
+      }
+      const swRes = spawnSync(
+        "swift",
+        [
+          swiftEncoderPath,
+          "--exact-frame-pts",
+          swiftSource,
+          mvhevcOutput,
+          String(bitrateMbps),
+          String(eyeW),
+          String(eyeH),
+          "spatial",
+        ],
+        { stdio: "inherit" }
+      );
+      if (swRes.status !== 0) throw new Error(`Swift Spatial MV-HEVC encoder failed (${swRes.status || 1})`);
+      console.log(`✓ Ready for Apple Vision Pro Spatial Video (Photos / Files MV-HEVC): ${mvhevcOutput}`);
+    }
+    return;
+  }
+
+  // 2D / 9:16 Portrait
+  const isPortrait = mode === "portrait";
+  const is8k2d = !isPortrait && (presetName === "8k60" || presetName === "8k");
+  const targetW =
+    (widthOverride || (platform && platform.width) || (isPortrait ? 2160 : is8k2d ? 7680 : 3840)) & ~3;
+  const targetH =
+    (heightOverride || (platform && platform.height) || (isPortrait ? 3840 : is8k2d ? 4320 : 2160)) & ~1;
+  const targetFps = fpsOverride || (platform && platform.fps) || 60;
+  const targetBitrate =
+    bitrateOverride || (platform && platform.bitrateMbps) || (isPortrait ? 42 : is8k2d ? 82 : 48);
+  const totalFrames = Math.max(1, Math.round(durationSec * targetFps));
+  const is8kTag = targetW >= 7680 || presetName === "8k60" || presetName === "8k";
+  const tag = platform
+    ? `${platform.suffix}${hdrSuffix}`
+    : isPortrait
+      ? `9x16-4k60${hdrSuffix}`
+      : `${is8kTag ? "8k60" : "4k60"}${hdrSuffix}`;
+  const outMp4 = path.join(outDir, `${demo}-${tag}.mp4`);
+
+  console.log(
+    `→ [Rust Metal/wgpu] ${isPortrait ? "Vertical 9:16 Portrait" : "2D 16:9"} (${hdrTag}, ${ssaa}x SSAA): ${targetW}x${targetH} @ ${targetFps}fps (${durationSec}s, ${totalFrames} frames, bands=${tileBands}, shards=${shards})...`
+  );
+  await runRustEncodePass({
+    rustBin,
+    demo,
+    mode,
+    width: targetW,
+    height: targetH,
+    fps: targetFps,
+    totalFrames,
+    hdr,
+    bitDepth,
+    ssaa,
+    shutter,
+    ipd,
+    bitrateMbps: targetBitrate,
+    audioWavPath,
+    outFile: outMp4,
+    shards,
+    tileBands,
+    yieldMs,
+    camPos,
+    paramOverrides,
+    tempDir: tempRoot,
+  });
+  console.log(
+    `✓ Saved ${isPortrait ? "9:16 Portrait" : "2D"} ${hdr ? "10-bit HLG HDR" : `${bitDepth}-bit`} HEVC MP4: ${outMp4}`
+  );
 }
 
 function findChromeBinary() {
@@ -99,18 +745,19 @@ function startStaticServer(rootDir) {
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
       const urlPath = new URL(req.url, "http://127.0.0.1").pathname;
-      let filePath = path.join(rootDir, urlPath === "/" ? "index.html" : urlPath);
+      const filePath = path.join(rootDir, urlPath === "/" ? "index.html" : urlPath);
       if (!filePath.startsWith(rootDir)) {
         res.writeHead(403);
         res.end("Forbidden");
         return;
       }
-      if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-        filePath = path.join(rootDir, "index.html");
-      }
-      const ext = path.extname(filePath).toLowerCase();
+      const target =
+        !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()
+          ? path.join(rootDir, "index.html")
+          : filePath;
+      const ext = path.extname(target).toLowerCase();
       res.writeHead(200, { "Content-Type": MIME_TYPES[ext] || "application/octet-stream" });
-      fs.createReadStream(filePath).pipe(res);
+      fs.createReadStream(target).pipe(res);
     });
     server.on("error", reject);
     server.listen(0, "127.0.0.1", () => {
@@ -133,13 +780,17 @@ class CdpClient {
       const ws = new WebSocket(this.wsUrl);
       this.ws = ws;
       ws.addEventListener("open", () => resolve());
-      ws.addEventListener("error", (ev) => reject(new Error(`CDP WebSocket error: ${ev.message || "failed"}`)));
+      ws.addEventListener("error", (ev) =>
+        reject(new Error(`CDP WebSocket error: ${ev.message || "failed"}`))
+      );
       ws.addEventListener("message", (ev) => {
         const msg = JSON.parse(String(ev.data));
         if (msg.method === "Runtime.consoleAPICalled" && msg.params) {
           const lvl = msg.params.type;
           if (lvl === "error" || lvl === "warning") {
-            const txt = (msg.params.args || []).map((a) => a.value ?? a.description ?? "").join(" ");
+            const txt = (msg.params.args || [])
+              .map((a) => a.value ?? a.description ?? "")
+              .join(" ");
             if (txt) console.error(`[chrome ${lvl}] ${txt}`);
           }
         }
@@ -225,7 +876,9 @@ async function waitForDownloadedWebm(dir, timeoutMs = 30000) {
   let lastSize = -1;
   let stableCount = 0;
   while (Date.now() - start < timeoutMs) {
-    const files = fs.readdirSync(dir).filter((f) => f.endsWith(".webm") && !f.endsWith(".crdownload"));
+    const files = fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith(".webm") && !f.endsWith(".crdownload"));
     if (files.length > 0) {
       const full = path.join(dir, files[0]);
       const sz = fs.statSync(full).size;
@@ -249,6 +902,8 @@ async function main() {
     process.exit(0);
   }
 
+  let backend = "auto";
+  let listDemos = false;
   let demo = "dyson-orb-360";
   let platformName = null;
   let mode = null;
@@ -268,6 +923,11 @@ async function main() {
   let bgmMood = "auto";
   let outDir = path.join(repoRoot, "exports");
   let openFinder = false;
+  let shards = 1;
+  let tileBands = 4;
+  let yieldMs = 0;
+  let camPos = null;
+  const paramOverrides = [];
 
   function readNumericOperand(idx, flag, { min = -Infinity, max = Infinity, integer = false } = {}) {
     const raw = args[idx + 1];
@@ -283,13 +943,15 @@ async function main() {
 
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (a === "--demo" && args[i + 1]) demo = args[++i];
+    if (a === "--backend" && args[i + 1]) backend = args[++i].toLowerCase();
+    else if (a === "--list-demos") listDemos = true;
+    else if (a === "--demo" && args[i + 1]) demo = args[++i];
     else if (a === "--platform" && args[i + 1]) platformName = args[++i];
     else if (a === "--mode" && args[i + 1]) mode = args[++i].toLowerCase();
     else if (a === "--preset" && args[i + 1]) presetName = args[++i];
     else if (a === "--format" && args[i + 1]) formatMode = args[++i].toLowerCase();
     else if (a === "--duration") {
-      durationSec = readNumericOperand(i, "--duration", { min: 0.5, max: 3600 });
+      durationSec = readNumericOperand(i, "--duration", { min: 0.2, max: 3600 });
       i++;
     } else if (a === "--fps") {
       fpsOverride = readNumericOperand(i, "--fps", { min: 15, max: 120, integer: true });
@@ -320,9 +982,35 @@ async function main() {
     } else if (a === "--ipd") {
       ipd = readNumericOperand(i, "--ipd", { min: 0, max: 120 });
       i++;
+    } else if (a === "--shards") {
+      shards = readNumericOperand(i, "--shards", { min: 1, max: 8, integer: true });
+      i++;
+    } else if (a === "--tile-bands") {
+      tileBands = readNumericOperand(i, "--tile-bands", { min: 1, max: 32, integer: true });
+      i++;
+    } else if (a === "--yield-ms") {
+      yieldMs = readNumericOperand(i, "--yield-ms", { min: 0, max: 100, integer: true });
+      i++;
+    } else if (a === "--cam-pos" && args[i + 1]) {
+      camPos = args[++i];
+    } else if (a === "--param" && args[i + 1]) {
+      paramOverrides.push(args[++i]);
     } else if (a === "--bgm" && args[i + 1]) bgmMood = args[++i];
     else if (a === "--out" && args[i + 1]) outDir = path.resolve(args[++i]);
     else if (a === "--open") openFinder = true;
+  }
+
+  if (!["auto", "rust", "chrome"].includes(backend)) {
+    throw new Error(`Unsupported --backend "${backend}". Expected auto, rust, or chrome.`);
+  }
+
+  if (listDemos) {
+    const rustBin = ensureRustNativeBinary({ allowBuild: true });
+    if (!rustBin) {
+      throw new Error("Rust native renderer is unavailable; install cargo to run --list-demos.");
+    }
+    const r = spawnSync(rustBin, ["--repo", repoRoot, "--list-demos"], { stdio: "inherit" });
+    process.exit(r.status || 0);
   }
 
   let platform = null;
@@ -370,18 +1058,64 @@ async function main() {
               : "4k60";
   }
 
-  // Ensure dist/ exists AND is newer than runtime/, shaders/, and calcit.cirru
-  function newestMtimeMs(targetPath) {
-    if (!fs.existsSync(targetPath)) return 0;
-    const st = fs.statSync(targetPath);
-    if (!st.isDirectory()) return st.mtimeMs;
-    let maxMs = st.mtimeMs;
-    for (const ent of fs.readdirSync(targetPath, { withFileTypes: true })) {
-      const m = newestMtimeMs(path.join(targetPath, ent.name));
-      if (m > maxMs) maxMs = m;
+  fs.mkdirSync(outDir, { recursive: true });
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "lagopus-render-"));
+
+  // Prefer single-source native Rust Metal/wgpu backend unless `--backend chrome` was explicitly requested
+  let rustBin = null;
+  if (backend !== "chrome") {
+    try {
+      rustBin = ensureRustNativeBinary({ allowBuild: true });
+    } catch (err) {
+      if (backend === "rust") throw err;
+      console.warn(`[render-vr] Rust backend build failed (${err.message}); falling back to Chrome.`);
     }
-    return maxMs;
+    if (!rustBin && backend === "rust") {
+      throw new Error("Rust native binary could not be built (is cargo installed?).");
+    }
   }
+
+  if (rustBin) {
+    try {
+      await renderWithRustBackend({
+        rustBin,
+        demo,
+        platform,
+        mode,
+        presetName,
+        formatMode,
+        durationSec,
+        fpsOverride,
+        eyeOverride,
+        widthOverride,
+        heightOverride,
+        bitrateOverride,
+        hdr,
+        bitDepth,
+        ssaa,
+        shutter,
+        ipd,
+        bgmMood,
+        outDir,
+        shards,
+        tileBands,
+        yieldMs,
+        camPos,
+        paramOverrides,
+        tempRoot,
+      });
+      if (openFinder && process.platform === "darwin") {
+        spawnSync("open", [outDir]);
+      }
+      return;
+    } finally {
+      try {
+        fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      } catch (_e) {}
+    }
+  }
+
+  // Legacy Headless Chrome WebGPU + WebCodecs Fallback (`--backend chrome`)
   const distIndex = path.join(distDir, "index.html");
   const distMtime = fs.existsSync(distIndex) ? fs.statSync(distIndex).mtimeMs : 0;
   const srcMtime = Math.max(
@@ -395,8 +1129,6 @@ async function main() {
     if (b.status !== 0) process.exit(b.status || 1);
   }
 
-  fs.mkdirSync(outDir, { recursive: true });
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "lagopus-render-"));
   const profileDir = path.join(tempRoot, "chrome-profile");
   const downloadDir = path.join(tempRoot, "downloads");
   fs.mkdirSync(profileDir, { recursive: true });
@@ -436,7 +1168,6 @@ async function main() {
 
     console.log(`→ Loading demo "${demo}" (${mode.toUpperCase()}) in headless Metal WebGPU Chrome...`);
 
-    // Wait for Lagopus WebGPU optical pipeline & recorder hooks (retry transparently if navigation swaps context)
     const waitReadyExpr = `(async () => {
       const deadline = Date.now() + 25000;
       while (Date.now() < deadline) {
@@ -569,7 +1300,8 @@ async function main() {
       target2dW = widthOverride || (platform && platform.width) || (isPortrait ? 2160 : is8k2d ? 7680 : 3840);
       target2dH = heightOverride || (platform && platform.height) || (isPortrait ? 3840 : is8k2d ? 4320 : 2160);
       target2dFps = fpsOverride || (platform && platform.fps) || 60;
-      target2dBitrate = bitrateOverride || (platform && platform.bitrateMbps) || (isPortrait ? 42 : is8k2d ? 82 : 48);
+      target2dBitrate =
+        bitrateOverride || (platform && platform.bitrateMbps) || (isPortrait ? 42 : is8k2d ? 82 : 48);
       console.log(
         `→ Rendering ${isPortrait ? "Vertical 9:16 Portrait" : "2D 16:9"} (${hdrTag}, ${ssaa}x SSAA): ${target2dW}x${target2dH} @ ${target2dFps}fps (${durationSec}s) + BGM (${bgmMood})...`
       );
@@ -596,7 +1328,9 @@ async function main() {
     );
     if (renderRes.exceptionDetails) {
       const desc =
-        renderRes.exceptionDetails.exception?.description || renderRes.exceptionDetails.text || "Render error";
+        renderRes.exceptionDetails.exception?.description ||
+        renderRes.exceptionDetails.text ||
+        "Render error";
       throw new Error(`WebGPU offline render failed: ${desc}`);
     }
     const meta = renderRes.result?.value || {};
@@ -613,6 +1347,31 @@ async function main() {
     );
 
     const webmPath = await waitForDownloadedWebm(downloadDir);
+
+    if (cdp) {
+      cdp.close();
+      cdp = null;
+    }
+    if (chromeProc && chromeProc.exitCode === null && !chromeProc.killed) {
+      await new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          try {
+            chromeProc.kill("SIGKILL");
+          } catch (_e) {}
+          resolve();
+        }, 2000);
+        chromeProc.once("exit", () => {
+          clearTimeout(timer);
+          resolve();
+        });
+        try {
+          chromeProc.kill("SIGTERM");
+        } catch (_e) {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+    }
 
     const hdrSuffix = hdr ? "-hdr" : "";
     const effectiveVrBitrate = bitrateOverride || (platform && platform.bitrateMbps) || null;
@@ -708,7 +1467,9 @@ async function main() {
       ];
       const res = spawnSync("ffmpeg", ffArgs, { stdio: "inherit" });
       if (res.status !== 0) throw new Error(`ffmpeg 2D HEVC encode exited with status ${res.status || 1}`);
-      console.log(`✓ Saved ${mode === "portrait" ? "9:16 Portrait" : "2D"} ${hdr ? "10-bit HLG HDR" : `${bitDepth}-bit`} HEVC MP4: ${outMp4}`);
+      console.log(
+        `✓ Saved ${mode === "portrait" ? "9:16 Portrait" : "2D"} ${hdr ? "10-bit HLG HDR" : `${bitDepth}-bit`} HEVC MP4: ${outMp4}`
+      );
     }
 
     if (openFinder && process.platform === "darwin") {
@@ -743,7 +1504,9 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error(`Error: ${err.message}`);
-  process.exit(1);
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    console.error(`Error: ${err.message}`);
+    process.exit(1);
+  });
+}

@@ -75,12 +75,12 @@ fn particle_vert(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: 
     vec2f(-1.0, 1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0)
   );
   let c = corners[vid % 6u];
-  let dist = max(proj.r + frame.cone_back_scale, 0.25);
-  let sz = (0.0042 * pt.vel.w) / dist;
+  let dist = max(proj.r + frame.cone_back_scale, 0.35);
+  let sz = (0.0019 * pt.vel.w) / dist;
   out.position = vec4f(proj.ndc.xy + vec2f(c.x * sz * frame.viewport_ratio, c.y * sz), proj.ndc.z, 1.0);
   out.local_uv = c;
   let hue = fract(0.56 + pt.pos.w * 0.28 + sin(frame.time * 0.2 + pt.pos.w * 5.0) * 0.06);
-  out.color = hsl_to_rgb(hue, 0.72, 0.62) * 0.65;
+  out.color = hsl_to_rgb(hue, 0.78, 0.60) * 0.14;
   return out;
 }
 
@@ -236,6 +236,6 @@ fn optics_frag(in: FullscreenOut) -> @location(0) vec4f {
     col = mix(bg, lit, fog);
   }
 
-  col += particles * 0.78;
+  col += particles * select(0.52, 0.08, hit);
   return vec4f(aces_tonemap(col), 1.0);
 }

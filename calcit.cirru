@@ -2334,6 +2334,10 @@
               demo-spec :jellyfish-bloom-vr "|深海发光水母群 VR180" :orig-180 wgsl-jellyfish-bloom-vr 24576 false 135.0 $ [] (param-spec :pulse "|伞膜律动" 1.0 0.3 2.2 0.05) (param-spec :biolum "|荧光强度" 1.25 0.3 2.5 0.05) (param-spec :speed "|漂游速度" 0.75 0.0 2.5 0.05)
               demo-spec :christmas-plaza-vr "|百米圣诞树广场 VR" :orig-180 wgsl-christmas-plaza-vr 32768 false 135.0 $ [] (param-spec :lights "|灯火辉度" 1.25 0.3 2.5 0.05) (param-spec :ornaments "|挂饰尺度" 1.0 0.6 1.5 0.05) (param-spec :detail "|松针精度" 1.0 0.2 1.8 0.05) (param-spec :snow "|冬雪飘落" 1.0 0.0 2.5 0.05) (param-spec :speed "|漫步速度" 1.0 0.0 2.5 0.05)
               demo-spec :christmas-plaza-202m-vr "|202.7米巨型圣诞树 VR" :orig-180 wgsl-christmas-plaza-202m-vr 32768 false 135.0 $ [] (param-spec :lights "|灯火辉度" 1.25 0.3 2.5 0.05) (param-spec :ornaments "|挂饰尺度" 1.0 0.6 1.5 0.05) (param-spec :detail "|松针精度" 1.0 0.2 1.8 0.05) (param-spec :snow "|冬雪飘落" 1.0 0.0 2.5 0.05) (param-spec :speed "|漫步速度" 1.0 0.0 2.5 0.05)
+              demo-spec :xianxia-sword-array-vr "|七十二飞剑诛魔剑阵 VR" :orig-180 wgsl-xianxia-sword-array-vr 1536 false 135.0 $ [] (param-spec :tactic "|剑诀模式" 0.0 0.0 8.0 1.0) (param-spec :qi_glow "|剑光亮度" 1.05 0.3 2.2 0.05) (param-spec :split "|分光数量" 1.0 0.0 2.0 0.05) (param-spec :giant "|巨剑尺度" 1.0 0.6 1.5 0.05) (param-spec :speed "|御剑速度" 1.0 0.0 2.5 0.05)
+              demo-spec :celestial-star-palace-vr "|云海天宫·周天星斗大阵 VR" :orig-180 wgsl-celestial-star-palace-vr 1536 false 135.0 $ [] (param-spec :tactic "|巡礼分镜" 0.0 0.0 5.0 1.0) (param-spec :star_glow "|星辉亮度" 1.05 0.3 2.2 0.05) (param-spec :beat_pulse "|音律脉动" 1.0 0.0 2.0 0.05) (param-spec :ring_scale "|浑天尺度" 1.0 0.6 1.5 0.05) (param-spec :speed "|演化速度" 1.0 0.0 2.5 0.05)
+              demo-spec :oneill-ringworld-dock-vr "|星环船坞·奥尼尔深空巨构 VR" :orig-180 wgsl-oneill-ringworld-dock-vr 1536 false 135.0 $ [] (param-spec :tactic "|航段分镜" 0.0 0.0 5.0 1.0) (param-spec :fleet_glow "|舰灯亮度" 1.05 0.3 2.2 0.05) (param-spec :beat_pulse "|信标节拍" 1.0 0.0 2.0 0.05) (param-spec :spin_rate "|巨构自转" 1.0 0.2 2.2 0.05) (param-spec :speed "|航行速度" 1.0 0.0 2.5 0.05)
+              demo-spec :hyper-knot-geodesics-vr "|四维六百胞体·纽结流光阵 VR" :highdim wgsl-hyper-knot-geodesics-vr 1536 false 135.0 $ [] (param-spec :tactic "|拓扑流形" 0.0 0.0 5.0 1.0) (param-spec :shuttle_glow "|晶梭亮度" 1.05 0.3 2.2 0.05) (param-spec :beat_pulse "|节拍共振" 1.0 0.0 2.0 0.05) (param-spec :knot_scale "|流形尺度" 1.0 0.6 1.5 0.05) (param-spec :speed "|测地流速" 1.0 0.0 2.5 0.05)
               demo-spec :calabi-yau-quintic "|六维卡拉比-丘流形" :highdim wgsl-calabi-yau-quintic 32768 false 135.0 $ [] (param-spec :degree "|流形阶数" 5.0 3.0 7.0 1.0) (param-spec :rot6d "|六维旋速" 1.0 0.0 2.5 0.05) (param-spec :filigree "|全纯镂空" 0.85 0.0 2.0 0.05) (param-spec :glow "|金脉辉光" 1.2 0.3 2.5 0.05) (param-spec :speed "|演化速度" 0.85 0.0 2.5 0.05)
               demo-spec :polytope-120cell "|四维正一百二十胞体" :highdim wgsl-polytope-120cell 32768 false 135.0 $ [] (param-spec :tube "|棱架粗细" 1.0 0.4 2.2 0.05) (param-spec :membrane "|胞膜虹彩" 0.65 0.0 1.5 0.05) (param-spec :rot4d "|四维等倾旋" 1.0 0.0 2.5 0.05) (param-spec :glow "|晶顶辉光" 1.2 0.3 2.5 0.05) (param-spec :speed "|演化速度" 0.85 0.0 2.5 0.05)
               demo-spec :e8-gosset-lattice "|八维 E8 李群晶格" :highdim wgsl-e8-gosset-lattice 49152 false 135.0 $ [] (param-spec :shell "|晶球半径" 1.0 0.6 1.5 0.05) (param-spec :strut "|根系棱宽" 1.0 0.5 1.8 0.05) (param-spec :rot8d "|八维平面旋" 1.0 0.0 2.5 0.05) (param-spec :glow "|根点辉光" 1.2 0.3 2.5 0.05) (param-spec :speed "|演化速度" 0.85 0.0 2.5 0.05)
@@ -2531,6 +2535,22 @@
           :schema $ quote String
         'wgsl-water-scatter $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-water-scatter (inline-shader |demo-water-scatter)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-xianxia-sword-array-vr $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-xianxia-sword-array-vr (inline-shader |demo-xianxia-sword-array-vr)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-celestial-star-palace-vr $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-celestial-star-palace-vr (inline-shader |demo-celestial-star-palace-vr)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-oneill-ringworld-dock-vr $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-oneill-ringworld-dock-vr (inline-shader |demo-oneill-ringworld-dock-vr)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-hyper-knot-geodesics-vr $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-hyper-knot-geodesics-vr (inline-shader |demo-hyper-knot-geodesics-vr)
           :examples $ []
           :schema $ quote String
       :ns $ %{} 'NsEntry (:doc |)

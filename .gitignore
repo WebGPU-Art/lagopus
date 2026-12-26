@@ -6,6 +6,8 @@ js-out/
 node_modules/
 dist/
 exports/
+target/
+tools/native-renderer/target/
 .calcit/
 .yarn/
 

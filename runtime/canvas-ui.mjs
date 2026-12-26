@@ -69,6 +69,10 @@ const ASCII_DEMO_NAMES = {
   "jellyfish-bloom-vr": "JELLYFISH BLOOM",
   "christmas-plaza-vr": "100M XMAS PLAZA",
   "christmas-plaza-202m-vr": "202.7M XMAS TREE",
+  "xianxia-sword-array-vr": "72 FLYING SWORDS",
+  "celestial-star-palace-vr": "STAR PALACE VR",
+  "oneill-ringworld-dock-vr": "ONEILL DOCK VR",
+  "hyper-knot-geodesics-vr": "4D KNOTS & 600C",
   "calabi-yau-quintic": "CALABI YAU 6D",
   "polytope-120cell": "4D 120-CELL",
   "e8-gosset-lattice": "8D E8 LATTICE",
@@ -161,6 +165,8 @@ export class LagopusCanvasUI {
     this.panelRect = { x: 14, y: 54, w: 296, h: 468 };
     this.tabRects = [];
     this.itemRects = [];
+    this.tacticRects = []; // Bottom-center quick-switch bar when active demo exposes `:tactic`
+    this.protoRects = [];  // Top-center quick prototype switcher across multi-chapter showcase prototypes
 
     // Gamepad edge-detection state
     this.prevButtons = [];
@@ -860,6 +866,12 @@ export class LagopusCanvasUI {
 
   isPointOverUI(x, y) {
     if (this.hitTestRect(this.pillRect, x, y)) return true;
+    for (const pr of this.protoRects) {
+      if (this.hitTestRect(pr.rect, x, y)) return true;
+    }
+    for (const tr of this.tacticRects) {
+      if (this.hitTestRect(tr.rect, x, y)) return true;
+    }
     if (this.open && this.hitTestRect(this.panelRect, x, y)) return true;
     return false;
   }
@@ -891,6 +903,26 @@ export class LagopusCanvasUI {
         if (this.hitTestRect(this.pillRect, x, y)) {
           this.open = !this.open;
           return;
+        }
+
+        // Top-center Prototype Quick-Switch Bar
+        for (const pr of this.protoRects) {
+          if (this.hitTestRect(pr.rect, x, y)) {
+            this.selectDemo(pr.tabId);
+            this.setStatus(`SWITCHED: ${pr.label}`, "#fde68a");
+            return;
+          }
+        }
+
+        // Bottom-center Chapter / Tactic Quick-Switch Bar (active even when side menu is collapsed!)
+        for (const tr of this.tacticRects) {
+          if (this.hitTestRect(tr.rect, x, y)) {
+            if (this.handle) {
+              this.handle.setParam(tr.paramIdx, tr.value);
+              this.setStatus(`MODE: ${tr.label}`, "#67e8f9");
+            }
+            return;
+          }
         }
 
         if (!this.open) return;
@@ -1026,6 +1058,20 @@ export class LagopusCanvasUI {
       if (e.key === "m" || e.key === "M") {
         this.open = !this.open;
         return;
+      }
+      // Number keys 0..8 instant tactic switcher when active demo exposes `:tactic`
+      if (this.handle && e.key >= "0" && e.key <= "8") {
+        const tIdx = this.handle.paramsSpec.findIndex((p) => p.key === "tactic");
+        if (tIdx >= 0) {
+          const maxV = Math.round(this.handle.paramsSpec[tIdx].max ?? 8);
+          const v = Number(e.key);
+          if (v <= maxV) {
+            e.preventDefault();
+            this.handle.setParam(tIdx, v);
+            this.setStatus(`TACTIC [${v}] SELECTED`, "#67e8f9");
+            return;
+          }
+        }
       }
       // +/- quick zoom for 3D infinite fractal explorer
       if (this.handle && this.activeTab === "fractal-zoom" && (e.key === "=" || e.key === "+" || e.key === "-")) {
@@ -1167,6 +1213,116 @@ export class LagopusCanvasUI {
     ctx.fillStyle = "#64748b";
     ctx.font = "500 10px ui-monospace, SFMono-Regular, Menlo, monospace";
     ctx.fillText("M / START", pr.x + pr.w - 64, pr.y + pr.h * 0.5);
+
+    // 1A) Top-Center Multi-Chapter Prototype Switcher Bar
+    this.protoRects = [];
+    const showcaseProtos = [
+      { tabId: "xianxia-sword-array-vr", label: "七十二飞剑" },
+      { tabId: "celestial-star-palace-vr", label: "云海天宫·星阵" },
+      { tabId: "oneill-ringworld-dock-vr", label: "奥尼尔星环船坞" },
+      { tabId: "hyper-knot-geodesics-vr", label: "四维纽结·600胞" },
+    ];
+    if (showcaseProtos.some((p) => p.tabId === this.activeTab)) {
+      const pGap = 6;
+      const pW = 122;
+      const pH = 30;
+      const totalPW = showcaseProtos.length * pW + (showcaseProtos.length - 1) * pGap;
+      const pStartX = Math.max(pr.x + pr.w + 16, (window.innerWidth - totalPW) * 0.5);
+      const pY = 15;
+      showcaseProtos.forEach((sp, idx) => {
+        const rect = { x: pStartX + idx * (pW + pGap), y: pY, w: pW, h: pH };
+        this.protoRects.push({ rect, tabId: sp.tabId, label: sp.label });
+        const isCur = this.activeTab === sp.tabId;
+        roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 8);
+        ctx.fillStyle = isCur ? "rgba(180, 83, 9, 0.88)" : "rgba(8, 12, 24, 0.80)";
+        ctx.fill();
+        ctx.strokeStyle = isCur ? "rgba(253, 224, 71, 0.95)" : "rgba(148, 163, 184, 0.28)";
+        ctx.lineWidth = isCur ? 1.5 : 1;
+        ctx.stroke();
+        ctx.font =
+          "600 11px -apple-system, BlinkMacSystemFont, 'PingFang SC', ui-monospace, sans-serif";
+        ctx.fillStyle = isCur ? "#fef9c3" : "#cbd5e1";
+        ctx.textAlign = "center";
+        ctx.fillText(sp.label, rect.x + rect.w * 0.5, rect.y + rect.h * 0.5);
+      });
+      ctx.textAlign = "left";
+    }
+
+    // 1B) Bottom-Center Chapter / Tactic Quick-Switch Bar (visible whenever active demo exposes `:tactic`)
+    this.tacticRects = [];
+    const tacticParamIdx =
+      this.handle && Array.isArray(this.handle.paramsSpec)
+        ? this.handle.paramsSpec.findIndex((p) => p.key === "tactic")
+        : -1;
+    if (tacticParamIdx >= 0) {
+      const tacticCatalog = {
+        "xianxia-sword-array-vr": [
+          { value: 0, label: "0: 自动演武" },
+          { value: 1, label: "1: 游鱼盘旋" },
+          { value: 2, label: "2: 导弹齐射" },
+          { value: 3, label: "3: 莲花合围" },
+          { value: 4, label: "4: 螺旋分光" },
+          { value: 5, label: "5: 远距分光" },
+          { value: 6, label: "6: 百剑巨剑" },
+          { value: 7, label: "7: 连珠剑雨" },
+          { value: 8, label: "8: 霍夫剑阵" },
+        ],
+        "celestial-star-palace-vr": [
+          { value: 0, label: "0: 自动巡礼" },
+          { value: 1, label: "1: 山门远眺" },
+          { value: 2, label: "2: 天街穿行" },
+          { value: 3, label: "3: 浑天星枢" },
+          { value: 4, label: "4: 星宿齐鸣" },
+          { value: 5, label: "5: 云海俯瞰" },
+        ],
+        "oneill-ringworld-dock-vr": [
+          { value: 0, label: "0: 自动航行" },
+          { value: 1, label: "1: 巨构全貌" },
+          { value: 2, label: "2: 主轴航道" },
+          { value: 3, label: "3: 环形泊位" },
+          { value: 4, label: "4: 跃迁编队" },
+          { value: 5, label: "5: 行星视窗" },
+        ],
+        "hyper-knot-geodesics-vr": [
+          { value: 0, label: "0: 自动拓扑" },
+          { value: 1, label: "1: 环面纽结" },
+          { value: 2, label: "2: 博罗梅奥" },
+          { value: 3, label: "3: 六百胞体" },
+          { value: 4, label: "4: 赛弗特叶" },
+          { value: 5, label: "5: 八字辛流" },
+        ],
+      };
+      const tacticModes = tacticCatalog[this.activeTab] || tacticCatalog["xianxia-sword-array-vr"];
+      const curTactic = Math.round(this.handle.getParamValues()[tacticParamIdx] || 0);
+      const availW = Math.max(320, window.innerWidth - 24);
+      const gap = 4;
+      const pillW = Math.min(108, Math.max(70, Math.floor((availW - (tacticModes.length - 1) * gap) / tacticModes.length)));
+      const pillH = 30;
+      const totalW = tacticModes.length * pillW + (tacticModes.length - 1) * gap;
+      const startX = Math.max(14, (window.innerWidth - totalW) * 0.5);
+      const barY = window.innerHeight - 46;
+
+      tacticModes.forEach((m, idx) => {
+        const rx = startX + idx * (pillW + gap);
+        const rect = { x: rx, y: barY, w: pillW, h: pillH };
+        this.tacticRects.push({ rect, paramIdx: tacticParamIdx, value: m.value, label: m.label });
+        const active = curTactic === m.value;
+
+        roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 8);
+        ctx.fillStyle = active ? "rgba(14, 116, 144, 0.88)" : "rgba(8, 12, 24, 0.80)";
+        ctx.fill();
+        ctx.strokeStyle = active ? "rgba(103, 232, 249, 0.95)" : "rgba(148, 163, 184, 0.28)";
+        ctx.lineWidth = active ? 1.5 : 1;
+        ctx.stroke();
+
+        ctx.font =
+          "600 11px -apple-system, BlinkMacSystemFont, 'PingFang SC', ui-monospace, sans-serif";
+        ctx.fillStyle = active ? "#ecfeff" : "#cbd5e1";
+        ctx.textAlign = "center";
+        ctx.fillText(m.label, rect.x + rect.w * 0.5, rect.y + rect.h * 0.5);
+        ctx.textAlign = "left";
+      });
+    }
 
     if (!this.open) {
       ctx.restore();
