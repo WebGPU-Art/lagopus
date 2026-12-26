@@ -1214,24 +1214,56 @@ export class LagopusCanvasUI {
     ctx.font = "500 10px ui-monospace, SFMono-Regular, Menlo, monospace";
     ctx.fillText("M / START", pr.x + pr.w - 64, pr.y + pr.h * 0.5);
 
-    // 1A) Top-Center Multi-Chapter Prototype Switcher Bar
+    // 1A) Top-Center Multi-Chapter Prototype Switcher Bar (filtered to registered tabs & responsive on narrow viewports)
     this.protoRects = [];
+    const registeredTabIds = new Set((this.tabsList || []).map((t) => t.id));
     const showcaseProtos = [
       { tabId: "xianxia-sword-array-vr", label: "七十二飞剑" },
       { tabId: "celestial-star-palace-vr", label: "云海天宫·星阵" },
       { tabId: "oneill-ringworld-dock-vr", label: "奥尼尔星环船坞" },
       { tabId: "hyper-knot-geodesics-vr", label: "四维纽结·600胞" },
-    ];
-    if (showcaseProtos.some((p) => p.tabId === this.activeTab)) {
+    ].filter((p) => registeredTabIds.size === 0 || registeredTabIds.has(p.tabId));
+
+    if (showcaseProtos.length > 1 && showcaseProtos.some((p) => p.tabId === this.activeTab)) {
       const pGap = 6;
-      const pW = 122;
       const pH = 30;
-      const totalPW = showcaseProtos.length * pW + (showcaseProtos.length - 1) * pGap;
-      const pStartX = Math.max(pr.x + pr.w + 16, (window.innerWidth - totalPW) * 0.5);
-      const pY = 15;
-      showcaseProtos.forEach((sp, idx) => {
-        const rect = { x: pStartX + idx * (pW + pGap), y: pY, w: pW, h: pH };
-        this.protoRects.push({ rect, tabId: sp.tabId, label: sp.label });
+      const inlineAvailW = w - (pr.x + pr.w + 16) - 14;
+      const canFitInline = inlineAvailW >= showcaseProtos.length * 104 + (showcaseProtos.length - 1) * pGap;
+
+      if (canFitInline) {
+        const pW = Math.min(
+          122,
+          Math.floor((inlineAvailW - (showcaseProtos.length - 1) * pGap) / showcaseProtos.length)
+        );
+        const totalPW = showcaseProtos.length * pW + (showcaseProtos.length - 1) * pGap;
+        const pStartX = Math.max(pr.x + pr.w + 16, Math.min(w - 14 - totalPW, (w - totalPW) * 0.5));
+        const pY = 15;
+        showcaseProtos.forEach((sp, idx) => {
+          this.protoRects.push({
+            rect: { x: pStartX + idx * (pW + pGap), y: pY, w: pW, h: pH },
+            tabId: sp.tabId,
+            label: sp.label,
+          });
+        });
+      } else if (!this.open) {
+        // Narrow viewport fallback: wrap cleanly into rows below the top-left menu pill so every button stays inside [14, w - 14]
+        const rowAvailW = Math.max(160, w - 28);
+        const pCols = Math.max(1, Math.min(showcaseProtos.length, Math.floor((rowAvailW + pGap) / (96 + pGap))));
+        const pW = Math.floor((rowAvailW - (pCols - 1) * pGap) / pCols);
+        const basePY = pr.y + pr.h + 8;
+        showcaseProtos.forEach((sp, idx) => {
+          const col = idx % pCols;
+          const row = Math.floor(idx / pCols);
+          this.protoRects.push({
+            rect: { x: 14 + col * (pW + pGap), y: basePY + row * (pH + pGap), w: pW, h: pH },
+            tabId: sp.tabId,
+            label: sp.label,
+          });
+        });
+      }
+
+      for (const sp of this.protoRects) {
+        const { rect } = sp;
         const isCur = this.activeTab === sp.tabId;
         roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 8);
         ctx.fillStyle = isCur ? "rgba(180, 83, 9, 0.88)" : "rgba(8, 12, 24, 0.80)";
@@ -1244,11 +1276,11 @@ export class LagopusCanvasUI {
         ctx.fillStyle = isCur ? "#fef9c3" : "#cbd5e1";
         ctx.textAlign = "center";
         ctx.fillText(sp.label, rect.x + rect.w * 0.5, rect.y + rect.h * 0.5);
-      });
+      }
       ctx.textAlign = "left";
     }
 
-    // 1B) Bottom-Center Chapter / Tactic Quick-Switch Bar (visible whenever active demo exposes `:tactic`)
+    // 1B) Bottom-Center Chapter / Tactic Quick-Switch Bar (auto-wraps rows on narrow viewports so all modes stay touchable)
     this.tacticRects = [];
     const tacticParamIdx =
       this.handle && Array.isArray(this.handle.paramsSpec)
@@ -1294,17 +1326,25 @@ export class LagopusCanvasUI {
       };
       const tacticModes = tacticCatalog[this.activeTab] || tacticCatalog["xianxia-sword-array-vr"];
       const curTactic = Math.round(this.handle.getParamValues()[tacticParamIdx] || 0);
-      const availW = Math.max(320, window.innerWidth - 24);
+      const availW = Math.max(160, w - 28);
       const gap = 4;
-      const pillW = Math.min(108, Math.max(70, Math.floor((availW - (tacticModes.length - 1) * gap) / tacticModes.length)));
+      const minPillW = 70;
+      const maxCols = Math.max(1, Math.min(tacticModes.length, Math.floor((availW + gap) / (minPillW + gap))));
+      const rowCount = Math.ceil(tacticModes.length / maxCols);
+      const cols = Math.ceil(tacticModes.length / rowCount);
+      const pillW = Math.min(108, Math.floor((availW - (cols - 1) * gap) / cols));
       const pillH = 30;
-      const totalW = tacticModes.length * pillW + (tacticModes.length - 1) * gap;
-      const startX = Math.max(14, (window.innerWidth - totalW) * 0.5);
-      const barY = window.innerHeight - 46;
+      const baseBarY = h - 16 - rowCount * pillH - (rowCount - 1) * gap;
 
       tacticModes.forEach((m, idx) => {
-        const rx = startX + idx * (pillW + gap);
-        const rect = { x: rx, y: barY, w: pillW, h: pillH };
+        const row = Math.floor(idx / cols);
+        const col = idx % cols;
+        const itemsInRow = Math.min(cols, tacticModes.length - row * cols);
+        const rowW = itemsInRow * pillW + (itemsInRow - 1) * gap;
+        const rowStartX = Math.max(14, (w - rowW) * 0.5);
+        const rx = rowStartX + col * (pillW + gap);
+        const ry = baseBarY + row * (pillH + gap);
+        const rect = { x: rx, y: ry, w: pillW, h: pillH };
         this.tacticRects.push({ rect, paramIdx: tacticParamIdx, value: m.value, label: m.label });
         const active = curTactic === m.value;
 

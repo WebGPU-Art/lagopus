@@ -708,8 +708,8 @@ fn compute_palace_camera(ps: PalaceState, is_spherical_vr: bool) -> CameraPose {
   let pos2 = vec3f(sin(2.0 * OMEGA * u) * 1.4, 4.6 + arch2, z2);
   let tgt2 = vec3f(0.0, 25.0, -45.0);
 
-  // 3: 浑天星枢 (Inside the 180m Golden Armillary Rings!)
-  let az3 = 1.0 * OMEGA * u * 0.65;
+  // 3: 浑天星枢 (Inside the 180m Golden Armillary Rings — exact 1-revolution periodic orbit closing at u = 60 -> 0!)
+  let az3 = 1.0 * OMEGA * u;
   let pos3 = ARMILLARY_CENTER + vec3f(sin(az3) * 38.0, -6.0 + 4.0 * sin(2.0 * OMEGA * u), cos(az3) * 38.0);
   let tgt3 = ARMILLARY_CENTER + vec3f(0.0, 2.0, 0.0);
 

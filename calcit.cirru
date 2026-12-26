@@ -2381,6 +2381,10 @@
           :code $ quote $ def wgsl-cathedral-glass-vr (inline-shader |demo-cathedral-glass-vr)
           :examples $ []
           :schema $ quote String
+        'wgsl-celestial-star-palace-vr $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-celestial-star-palace-vr (inline-shader |demo-celestial-star-palace-vr)
+          :examples $ []
+          :schema $ quote String
         'wgsl-christmas-plaza-202m-vr $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-christmas-plaza-202m-vr (inline-shader |demo-christmas-plaza-202m-vr)
           :examples $ []
@@ -2437,6 +2441,10 @@
           :code $ quote $ def wgsl-hopf-fibration (inline-shader |demo-hopf-fibration)
           :examples $ []
           :schema $ quote String
+        'wgsl-hyper-knot-geodesics-vr $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-hyper-knot-geodesics-vr (inline-shader |demo-hyper-knot-geodesics-vr)
+          :examples $ []
+          :schema $ quote String
         'wgsl-hyperbolic-4d-honeycomb $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-hyperbolic-4d-honeycomb (inline-shader |demo-hyperbolic-4d-honeycomb)
           :examples $ []
@@ -2483,6 +2491,10 @@
           :schema $ quote String
         'wgsl-nebula-flight $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-nebula-flight (inline-shader |demo-nebula-flight)
+          :examples $ []
+          :schema $ quote String
+        'wgsl-oneill-ringworld-dock-vr $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ def wgsl-oneill-ringworld-dock-vr (inline-shader |demo-oneill-ringworld-dock-vr)
           :examples $ []
           :schema $ quote String
         'wgsl-polytope-120cell $ %{} 'CodeEntry (:doc |)
@@ -2539,18 +2551,6 @@
           :schema $ quote String
         'wgsl-xianxia-sword-array-vr $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def wgsl-xianxia-sword-array-vr (inline-shader |demo-xianxia-sword-array-vr)
-          :examples $ []
-          :schema $ quote String
-        'wgsl-celestial-star-palace-vr $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ def wgsl-celestial-star-palace-vr (inline-shader |demo-celestial-star-palace-vr)
-          :examples $ []
-          :schema $ quote String
-        'wgsl-oneill-ringworld-dock-vr $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ def wgsl-oneill-ringworld-dock-vr (inline-shader |demo-oneill-ringworld-dock-vr)
-          :examples $ []
-          :schema $ quote String
-        'wgsl-hyper-knot-geodesics-vr $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ def wgsl-hyper-knot-geodesics-vr (inline-shader |demo-hyper-knot-geodesics-vr)
           :examples $ []
           :schema $ quote String
       :ns $ %{} 'NsEntry (:doc |)

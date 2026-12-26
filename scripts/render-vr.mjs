@@ -142,35 +142,67 @@ export function ensureRustNativeBinary({ allowBuild = true } = {}) {
   return nativeReleaseBin;
 }
 
-function spawnAsync(cmd, cmdArgs, opts = {}) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(cmd, cmdArgs, { stdio: "inherit", ...opts });
+export function ensureFrontendBundle() {
+  const distIndex = path.join(distDir, "index.html");
+  const distMtime = fs.existsSync(distIndex) ? fs.statSync(distIndex).mtimeMs : 0;
+  const srcMtime = Math.max(
+    newestMtimeMs(path.join(repoRoot, "runtime")),
+    newestMtimeMs(path.join(repoRoot, "shaders")),
+    newestMtimeMs(path.join(repoRoot, "calcit.cirru"))
+  );
+  if (!distMtime || distMtime < srcMtime) {
+    console.log("dist/ is missing or older than runtime/shaders — running yarn build...");
+    const b = spawnSync("yarn", ["build"], { cwd: repoRoot, stdio: "inherit" });
+    if (b.status !== 0) {
+      throw new Error(`yarn build failed with exit code ${b.status ?? 1}`);
+    }
+  }
+}
+
+function parseCamPosTriplet(raw) {
+  if (!raw) return null;
+  const parts = String(raw)
+    .split(",")
+    .map((s) => Number(s.trim()));
+  if (parts.length !== 3 || !parts.every((n) => Number.isFinite(n))) {
+    throw new Error(`Invalid --cam-pos "${raw}". Expected three finite numbers x,y,z.`);
+  }
+  return parts;
+}
+
+function spawnManagedChild(cmd, cmdArgs, opts = {}) {
+  const child = spawn(cmd, cmdArgs, { stdio: "inherit", ...opts });
+  const done = new Promise((resolve, reject) => {
     child.on("error", reject);
     child.on("exit", (code, sig) => {
       if (code === 0) resolve();
       else reject(new Error(`${path.basename(cmd)} exited with ${code ?? sig}`));
     });
   });
+  return { child, done };
+}
+
+function spawnAsync(cmd, cmdArgs, opts = {}) {
+  return spawnManagedChild(cmd, cmdArgs, opts).done;
 }
 
 function computeGopAlignedShards(totalFrames, shardCount, gopUnit) {
-  const n = Math.max(1, Math.min(shardCount, totalFrames));
-  if (n === 1) {
+  // Always split strictly on whole GOP boundaries so stream-copy concatenation preserves the published 5s keyframe cadence!
+  const wholeGops = Math.floor(totalFrames / Math.max(1, gopUnit));
+  const n = Math.max(1, Math.min(shardCount, wholeGops));
+  if (n <= 1) {
     return [{ startFrame: 0, frameCount: totalFrames }];
   }
-  const unit = totalFrames >= n * gopUnit ? gopUnit : 1;
-  const totalUnits = Math.floor(totalFrames / unit);
   const ranges = [];
   let cursor = 0;
   for (let s = 0; s < n; s++) {
     let count;
     if (s === n - 1) {
       count = totalFrames - cursor;
-    } else if (unit > 1) {
-      const unitsForShard = Math.max(1, Math.round((totalUnits - Math.floor(cursor / unit)) / (n - s)));
-      count = Math.min(totalFrames - cursor - (n - 1 - s), unitsForShard * unit);
     } else {
-      count = Math.max(1, Math.round((totalFrames - cursor) / (n - s)));
+      const remUnits = wholeGops - Math.floor(cursor / gopUnit);
+      const unitsForShard = Math.max(1, Math.round(remUnits / (n - s)));
+      count = unitsForShard * gopUnit;
     }
     ranges.push({ startFrame: cursor, frameCount: count });
     cursor += count;
@@ -271,19 +303,41 @@ async function runRustEncodePass({
   );
   const ext = path.extname(outFile) || ".mp4";
   const shardFiles = ranges.map((_, idx) => path.join(tempDir, `shard-${idx}${ext}`));
-  await Promise.all(
-    ranges.map((r, idx) =>
-      spawnAsync(
-        rustBin,
-        buildWorkerArgs({
-          startFrame: r.startFrame,
-          frameCount: r.frameCount,
-          targetPath: shardFiles[idx],
-          withAudio: false,
-        })
-      )
+  const workers = ranges.map((r, idx) =>
+    spawnManagedChild(
+      rustBin,
+      buildWorkerArgs({
+        startFrame: r.startFrame,
+        frameCount: r.frameCount,
+        targetPath: shardFiles[idx],
+        withAudio: false,
+      })
     )
   );
+  try {
+    await Promise.all(workers.map((w) => w.done));
+  } catch (err) {
+    for (const w of workers) {
+      if (w.child.exitCode === null && w.child.signalCode === null) {
+        try {
+          w.child.kill("SIGTERM");
+        } catch (_e) {}
+      }
+    }
+    await Promise.race([
+      Promise.allSettled(workers.map((w) => w.done)),
+      new Promise((r) => setTimeout(r, 2500)),
+    ]);
+    for (const w of workers) {
+      if (w.child.exitCode === null && w.child.signalCode === null) {
+        try {
+          w.child.kill("SIGKILL");
+        } catch (_e) {}
+      }
+    }
+    await Promise.allSettled(workers.map((w) => w.done));
+    throw err;
+  }
 
   const concatListPath = path.join(tempDir, "shards-concat.txt");
   const concatBody = shardFiles
@@ -1010,8 +1064,13 @@ async function main() {
       throw new Error("Rust native renderer is unavailable; install cargo to run --list-demos.");
     }
     const r = spawnSync(rustBin, ["--repo", repoRoot, "--list-demos"], { stdio: "inherit" });
-    process.exit(r.status || 0);
+    if (r.error) {
+      throw new Error(`Failed to start native catalog binary: ${r.error.message}`);
+    }
+    process.exit(r.status ?? 1);
   }
+
+  const parsedCamPos = parseCamPosTriplet(camPos);
 
   let platform = null;
   if (platformName) {
@@ -1035,6 +1094,14 @@ async function main() {
 
   if (!["vr180", "vr360", "spatial", "2d", "portrait"].includes(mode)) {
     throw new Error(`Unsupported --mode "${mode}". Use vr180, vr360, spatial, 2d, or portrait.`);
+  }
+  if (
+    (mode === "vr180" || mode === "vr360" || mode === "spatial") &&
+    !["moonplayer", "mvhevc", "both"].includes(formatMode)
+  ) {
+    throw new Error(
+      `Unsupported --format "${formatMode}" for --mode ${mode}. Expected moonplayer, mvhevc, or both.`
+    );
   }
   if (
     hdr &&
@@ -1116,18 +1183,7 @@ async function main() {
   }
 
   // Legacy Headless Chrome WebGPU + WebCodecs Fallback (`--backend chrome`)
-  const distIndex = path.join(distDir, "index.html");
-  const distMtime = fs.existsSync(distIndex) ? fs.statSync(distIndex).mtimeMs : 0;
-  const srcMtime = Math.max(
-    newestMtimeMs(path.join(repoRoot, "runtime")),
-    newestMtimeMs(path.join(repoRoot, "shaders")),
-    newestMtimeMs(path.join(repoRoot, "calcit.cirru"))
-  );
-  if (!distMtime || distMtime < srcMtime) {
-    console.log("dist/ is missing or older than runtime/shaders — running yarn build...");
-    const b = spawnSync("yarn", ["build"], { cwd: repoRoot, stdio: "inherit" });
-    if (b.status !== 0) process.exit(b.status || 1);
-  }
+  ensureFrontendBundle();
 
   const profileDir = path.join(tempRoot, "chrome-profile");
   const downloadDir = path.join(tempRoot, "downloads");
@@ -1160,9 +1216,10 @@ async function main() {
 
     await cdp.send("Page.enable", {}, sessionId);
     await cdp.send("Runtime.enable", {}, sessionId);
+    const camQuery = parsedCamPos ? `&cam=${encodeURIComponent(parsedCamPos.join(","))}` : "";
     await cdp.send(
       "Page.navigate",
-      { url: `http://127.0.0.1:${port}/?tab=${encodeURIComponent(demo)}` },
+      { url: `http://127.0.0.1:${port}/?tab=${encodeURIComponent(demo)}${camQuery}` },
       sessionId
     );
 
@@ -1207,6 +1264,16 @@ async function main() {
     }
     if (readyRes.exceptionDetails) {
       throw new Error(readyRes.exceptionDetails.text || "Init failed");
+    }
+    if (parsedCamPos) {
+      await cdp.send(
+        "Runtime.evaluate",
+        {
+          expression: `window.__lagopusSetCamPos && window.__lagopusSetCamPos(${parsedCamPos[0]}, ${parsedCamPos[1]}, ${parsedCamPos[2]})`,
+          returnByValue: true,
+        },
+        sessionId
+      );
     }
 
     const hdrTag = hdr ? "HLG-HDR10bit" : `${bitDepth}bit-SDR`;

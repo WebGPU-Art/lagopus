@@ -416,6 +416,10 @@ Task {
       }
     }
 
+    if lastVideoEndPts > .zero {
+      writer.endSession(atSourceTime: lastVideoEndPts)
+    }
+
     await writer.finishWriting()
     if writer.status != .completed {
       fail("AVAssetWriter did not complete: \(writer.error?.localizedDescription ?? "unknown")")

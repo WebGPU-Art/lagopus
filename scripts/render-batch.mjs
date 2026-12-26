@@ -10,8 +10,19 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ensureRustNativeBinary } from "./render-vr.mjs";
+import { ensureFrontendBundle, ensureRustNativeBinary } from "./render-vr.mjs";
 import { injectSpatialMetadataFile, inspectSpatialMetadataFile } from "./spatial-metadata.mjs";
+
+function probeMediaDurationSec(filePath) {
+  const res = spawnSync(
+    "ffprobe",
+    ["-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", filePath],
+    { encoding: "utf8" }
+  );
+  if (res.status !== 0) return null;
+  const v = parseFloat(String(res.stdout || "").trim());
+  return Number.isFinite(v) ? v : null;
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
@@ -265,9 +276,27 @@ Usage: node scripts/render-batch.mjs [--group all|all-vr|fractal-vr180|vr180|ori
     `\n=== Lagopus Batch 8K Level-6.0 Smooth Render (${jobs.length} jobs, group=${group}, backend=${backend}, jobs=${concurrency}) ===\n`
   );
 
-  // Build native Rust binary once up front so parallel workers never race on `cargo build`!
-  if (backend !== "chrome") {
-    ensureRustNativeBinary({ allowBuild: true });
+  // Build native Rust binary once up front; if `auto` fails to compile, fall back cleanly to Chrome and prebuild `dist/` once!
+  let effectiveBackend = backend;
+  if (effectiveBackend !== "chrome") {
+    try {
+      const rustBin = ensureRustNativeBinary({ allowBuild: true });
+      if (!rustBin) {
+        if (effectiveBackend === "rust") {
+          throw new Error("Rust native binary could not be built (is cargo installed?).");
+        }
+        effectiveBackend = "chrome";
+      } else {
+        effectiveBackend = "rust";
+      }
+    } catch (err) {
+      if (effectiveBackend === "rust") throw err;
+      console.warn(`[render-batch] Rust prebuild failed (${err.message}); falling back to Chrome.`);
+      effectiveBackend = "chrome";
+    }
+  }
+  if (effectiveBackend === "chrome") {
+    ensureFrontendBundle();
   }
 
   let completed = 0;
@@ -295,6 +324,8 @@ Usage: node scripts/render-batch.mjs [--group all|all-vr|fractal-vr180|vr180|ori
         skipExisting &&
         targets.every((t) => {
           if (!fs.existsSync(t) || fs.statSync(t).size <= 1024 * 100) return false;
+          const probedDur = probeMediaDurationSec(t);
+          if (probedDur === null || Math.abs(probedDur - dur) > 0.45) return false;
           if ((item.mode === "vr180" || item.mode === "vr360") && t.toLowerCase().endsWith(".mp4")) {
             const meta = inspectSpatialMetadataFile(t);
             if (!meta.hasSt3d || !meta.hasSv3d) {
@@ -304,7 +335,7 @@ Usage: node scripts/render-batch.mjs [--group all|all-vr|fractal-vr180|vr180|ori
           return true;
         })
       ) {
-        console.log(`[${idx + 1}/${jobs.length}] SKIP (exists): ${targets.map((t) => path.basename(t)).join(", ")}`);
+        console.log(`[${idx + 1}/${jobs.length}] SKIP (exists, ${dur}s verified): ${targets.map((t) => path.basename(t)).join(", ")}`);
         skipped++;
         continue;
       }
@@ -315,7 +346,7 @@ Usage: node scripts/render-batch.mjs [--group all|all-vr|fractal-vr180|vr180|ori
       const cmdArgs = [
         renderScript,
         "--backend",
-        backend,
+        effectiveBackend,
         "--demo",
         item.demo,
         "--mode",

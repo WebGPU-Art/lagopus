@@ -43,3 +43,23 @@ test("single-source Rust native renderer discovers all calcit.cirru demos when c
     );
   }
 });
+
+test("render-vr.mjs validates --format and --cam-pos upfront before dispatching renders", () => {
+  const renderVrScript = path.join(repoRoot, "scripts", "render-vr.mjs");
+
+  const badFmt = spawnSync(
+    process.execPath,
+    [renderVrScript, "--mode", "vr180", "--format", "invalid_fmt", "--duration", "1"],
+    { encoding: "utf8" }
+  );
+  assert.notEqual(badFmt.status, 0, "expected invalid --format to fail fast");
+  assert.match(badFmt.stderr, /Unsupported --format/i);
+
+  const badCam = spawnSync(
+    process.execPath,
+    [renderVrScript, "--mode", "vr180", "--cam-pos", "0,NaN", "--duration", "1"],
+    { encoding: "utf8" }
+  );
+  assert.notEqual(badCam.status, 0, "expected invalid --cam-pos triplet to fail fast");
+  assert.match(badCam.stderr, /Invalid --cam-pos/i);
+});

@@ -1099,7 +1099,8 @@ fn map_demon_core(p: vec3f, cs: CombatState) -> HitInfo {
     let shock_r = mix(2.8, 22.0, cs.shock_amt);
     let d_shock = sd_torus_xz(dc, shock_r, mix(0.32, 0.08, cs.shock_amt));
     if (d_shock < best.d) {
-      best = HitInfo(d_shock, 5.0, 99.0);
+      // Negative `aux = -99.0` is strictly disjoint from all valid blade IDs (`0..719`), preserving blade 99's sword normal!
+      best = HitInfo(d_shock, 5.0, -99.0);
     }
   }
   return best;
@@ -1453,7 +1454,8 @@ fn optics_frag(in: FullscreenOut) -> @location(0) vec4f {
 
   if (hit) {
     let p = ro + rd * dist;
-    let is_sword_mat = info.mat < 5.5 && abs(info.aux - 99.0) > 0.5;
+    let is_shockwave = info.aux < -1.0;
+    let is_sword_mat = info.mat < 5.5 && !is_shockwave;
     let n = select(calc_env_normal(p, cs, dist), calc_sword_normal(p, dist), is_sword_mat);
     let ao = select(1.0, calc_ao(p, n, cs), !is_sword_mat && dist < 130.0 && info.mat < 7.5);
     let v_cyc = normalize(cam.pos - p);
@@ -1481,11 +1483,15 @@ fn optics_frag(in: FullscreenOut) -> @location(0) vec4f {
       let tail_glow = mix(0.56, 0.16, tail_u);
       col = sword_hue * tail_glow * p_qi_glow() + sword_hue * fres * 0.18;
     } else if (info.mat < 5.5) {
-      // 5. Crisp Self-Luminous Split Sword-Light (`剑影分光` — pure razor-sharp luminous blade without blurry halo!)
-      let bid_f = floor(info.aux + 1e-4);
-      let ph_col = eval_blade_palette(bid_f, true);
-      let bevel_shade = 0.76 + 0.24 * abs(dot(n, l_sky));
-      col = (ph_col * (bevel_shade + 0.42 * fres) + mix(ph_col, vec3f(1.0), 0.60) * 0.28) * p_qi_glow();
+      if (is_shockwave) {
+        col = (vec3f(1.28, 0.92, 0.36) * (0.85 + 0.45 * fres) + vec3f(0.25)) * p_qi_glow();
+      } else {
+        // 5. Crisp Self-Luminous Split Sword-Light (`剑影分光` — pure razor-sharp luminous blade without blurry halo!)
+        let bid_f = floor(info.aux + 1e-4);
+        let ph_col = eval_blade_palette(bid_f, true);
+        let bevel_shade = 0.76 + 0.24 * abs(dot(n, l_sky));
+        col = (ph_col * (bevel_shade + 0.42 * fres) + mix(ph_col, vec3f(1.0), 0.60) * 0.28) * p_qi_glow();
+      }
     } else if (info.mat < 6.5) {
       let r_plat = length(p.xz);
       let a_plat = atan2(p.z, p.x);

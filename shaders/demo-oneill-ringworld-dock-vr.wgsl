@@ -375,13 +375,23 @@ fn map_oneill_cylinder(p: vec3f, ds: DockState) -> HitInfo {
   // Base cylinder inner wall (`r = 138m`, thickness `5m`) with open polar portals at `z = ±250m`!
   let d_wall = max(abs(r_xy - CYL_RADIUS) - 4.0, abs(p.z) - CYL_HALF_Z);
 
-  // Tiered Habitat & Hangar Megablocks protruding inward (`up to 12m` tall!) on the 6 land sectors (`sec6 > -0.35`)
-  let cell_a = floor((ang + PI) / (TAU / 48.0));
-  let cell_z = floor((p.z + 250.0) / 16.0);
+  // Tiered Habitat & Hangar Megablocks protruding inward (`up to 12.5m` tall!) on the 6 land sectors (`sec6 > -0.35`)
+  let sec_a = TAU / 48.0;
+  let u_a = (ang + PI) / sec_a;
+  let u_z = (p.z + 250.0) / 16.0;
+  let cell_a = floor(u_a);
+  let cell_z = floor(u_z);
   let bh = hash11(cell_a * 37.1 + cell_z * 13.7);
   let land_mask = smoothstep(-0.45, -0.10, sec6);
   let bldg_h = (3.0 + 9.5 * bh * bh) * land_mask;
-  let d_city = max((CYL_RADIUS - bldg_h - r_xy) * 0.75, abs(p.z) - (CYL_HALF_Z - 12.0));
+  let d_city_cell = max(CYL_RADIUS - bldg_h - r_xy, abs(p.z) - (CYL_HALF_Z - 12.0));
+  // Conservative distance bound to angular & longitudinal cell seams so taller neighboring buildings are never skipped!
+  let frac_a = fract(u_a);
+  let frac_z = fract(u_z);
+  let d_seam_a = min(frac_a, 1.0 - frac_a) * sec_a * r_xy;
+  let d_seam_z = min(frac_z, 1.0 - frac_z) * 16.0;
+  let d_neighbor_cap = max(CYL_RADIUS - 12.5 - r_xy, min(d_seam_a, d_seam_z) + 0.25);
+  let d_city = min(d_city_cell, d_neighbor_cap);
 
   // Massive Circumferential Structural Ring-Ribs every `50m` along `Z` (`r in [126 .. 142]`)!
   let z_rib = abs(fract((p.z + 25.0) / 50.0) - 0.5) * 50.0;
@@ -568,8 +578,8 @@ fn compute_dock_camera(ds: DockState, is_spherical_vr: bool) -> CameraPose {
   let pos2 = vec3f(46.0 + 4.0 * sin(2.0 * OMEGA * u), -18.0 + 4.0 * cos(1.0 * OMEGA * u), mix(135.0, -95.0, 0.5 - 0.5 * cos(1.0 * OMEGA * u)));
   let tgt2 = vec3f(12.0, 4.0, pos2.z - 85.0);
 
-  // 3: 环形泊位 (Close-up inspection of the rotating gantry cradles & 144m Capital Explorer)
-  let az3 = 1.0 * OMEGA * u * 0.8 + 0.4;
+  // 3: 环形泊位 (Close-up inspection of the rotating gantry cradles & 144m Capital Explorer — exact 60s closed orbit!)
+  let az3 = 1.0 * OMEGA * u + 0.4;
   let pos3 = vec3f(cos(az3) * 44.0, sin(az3) * 28.0 + 8.0, 42.0 + 22.0 * cos(1.0 * OMEGA * u));
   let tgt3 = vec3f(0.0, 0.0, -12.0);
 

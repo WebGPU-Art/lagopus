@@ -1383,6 +1383,19 @@ export function createOpticalSceneV2(options) {
   } else {
     setAutopilotEnabled(false);
   }
+  const urlCam = readUrlFloatList("cam");
+  if (urlCam && urlCam.length === 3) {
+    setAutopilotEnabled(false);
+    applyCameraState({ pos: [urlCam[0], urlCam[1], urlCam[2]] });
+  }
+  if (typeof window !== "undefined") {
+    window.__lagopusSetCamPos = (x, y, z) => {
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
+      setAutopilotEnabled(false);
+      applyCameraState({ pos: [Number(x), Number(y), Number(z)] });
+      paintLagopusTree();
+    };
+  }
 
   return {
     type: "object",

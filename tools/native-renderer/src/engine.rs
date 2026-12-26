@@ -1579,20 +1579,37 @@ pub fn render_video(
         device.poll(wgpu::Maintain::WaitForSubmissionIndex(sub));
     }
 
+    // Shared subframe uniform builder so warm-up (`s = 0`) and normal rendering (`s in 0..ssaa_count`)
+    // supply bit-identical timestamps and Halton jitter to `frame_pool[0]`!
+    let prepare_subframe_left = |cam: &CameraRig, step_idx: u32, s: usize| -> [f32; 28] {
+        let base_time = (step_idx as f32) * dt_sec;
+        let sub_time = if ssaa_count > 1 {
+            (base_time + (((s as f32 + 0.5) / (ssaa_count as f32)) - 0.5) * dt_sec * cfg.shutter)
+                .max(0.0)
+        } else {
+            base_time
+        };
+        let halton_idx = ((step_idx as usize) % 16) * ssaa_count + s + 1;
+        let jx = if ssaa_count > 1 { halton(halton_idx, 2) - 0.5 } else { 0.0 };
+        let jy = if ssaa_count > 1 { halton(halton_idx, 3) - 0.5 } else { 0.0 };
+        let jx_ndc = (jx * 2.0) / (width as f32);
+        let jy_ndc = (jy * 2.0) / (height as f32);
+        build_frame_uniforms(
+            cam,
+            sub_time,
+            step_idx,
+            cfg.mode.vr180_mode_left(),
+            jx_ndc,
+            jy_ndc,
+            s,
+        )
+    };
+
     // Fast compute-only warm-up for `--start-frame > 0` (shards have bit-exact particle & spline continuity!)
     if cfg.start_frame > 0 {
         for step in 0..cfg.start_frame {
-            let t = (step as f32) * dt_sec;
             camera.tick(dt_sec);
-            let fu = build_frame_uniforms(
-                &camera,
-                t,
-                step,
-                cfg.mode.vr180_mode_left(),
-                0.0,
-                0.0,
-                0,
-            );
+            let fu = prepare_subframe_left(&camera, step, 0);
             queue.write_buffer(&frame_pool[0], 0, bytemuck::cast_slice(&fu));
             let ping = (step as usize) % 2;
             let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1631,27 +1648,7 @@ pub fn render_video(
         camera.tick(dt_sec);
 
         for s in 0..ssaa_count {
-            let sub_time = if ssaa_count > 1 {
-                (time_sec + (((s as f32 + 0.5) / (ssaa_count as f32)) - 0.5) * dt_sec * cfg.shutter)
-                    .max(0.0)
-            } else {
-                time_sec
-            };
-            let halton_idx = ((step_index as usize) % 16) * ssaa_count + s + 1;
-            let jx = if ssaa_count > 1 { halton(halton_idx, 2) - 0.5 } else { 0.0 };
-            let jy = if ssaa_count > 1 { halton(halton_idx, 3) - 0.5 } else { 0.0 };
-            let jx_ndc = (jx * 2.0) / (width as f32);
-            let jy_ndc = (jy * 2.0) / (height as f32);
-
-            let fl = build_frame_uniforms(
-                &camera,
-                sub_time,
-                step_index,
-                cfg.mode.vr180_mode_left(),
-                jx_ndc,
-                jy_ndc,
-                s,
-            );
+            let fl = prepare_subframe_left(&camera, step_index, s);
             queue.write_buffer(&frame_pool[s], 0, bytemuck::cast_slice(&fl));
 
             if cfg.mode.is_stereo() {
