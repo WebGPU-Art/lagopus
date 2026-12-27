@@ -10,7 +10,7 @@
     "./scene-cards": "./runtime/scene-cards.mjs"
   },
   "dependencies": {
-    "@calcit/procs": "0.74.4",
+    "@calcit/procs": "0.80.6",
     "ismobilejs": "^1.1.1"
   },
   "devDependencies": {
@@ -21,10 +21,12 @@
   "packageManager": "yarn@4.18.0",
   "type": "module",
   "scripts": {
-    "compile": "calcit",
+    "compile": "calcit && calcit --entry webxr --emit-path js-out-webxr",
+    "compile:webxr": "calcit --entry webxr --emit-path js-out-webxr",
     "watch": "calcit -w",
     "dev": "yarn compile && vite",
     "build": "yarn compile && vite build",
+    "webxr:https": "yarn build && node scripts/serve-webxr.mjs",
     "test": "node --test"
   }
 }

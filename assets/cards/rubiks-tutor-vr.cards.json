@@ -1,0 +1,45 @@
+{
+  "width": 1408,
+  "height": 896,
+  "cards": [
+    {
+      "theme": "glass-dark",
+      "accent": "#60a5fa",
+      "eyebrow": "01/03 · 3×3 空间结构",
+      "tagRight": "6DoF X-Ray",
+      "title": "六轴十字与棱角双轨道",
+      "formulaText": "G₃×₃ ⊂ 1₆ × (S₁₂ ⋉ Z₂¹²) × (S₈ ⋉ Z₃⁸)",
+      "rows": [
+        { "badge": "1", "heading": "凌空炸开直视六轴铜芯", "meta": "Spider Core" },
+        { "badge": "2", "heading": "六轴十字焊死中心参照系", "meta": "6 Centers" },
+        { "badge": "3", "heading": "12 棱与 8 角双轨永不串门", "meta": "2 Orbits" }
+      ]
+    },
+    {
+      "theme": "blueprint",
+      "accent": "#38bdf8",
+      "eyebrow": "02/03 · 核心生成元",
+      "tagRight": "Order = 6",
+      "title": "四步黄金触发器与周期回归",
+      "tokens": ["R", "U", "R'", "U'"],
+      "rows": [
+        { "badge": "1", "heading": "右上推 · 顶左拨 · 拉回 · 拨回", "meta": "Trigger" },
+        { "badge": "2", "heading": "左后底座积木全程毫发无损", "meta": "Local" },
+        { "badge": "3", "heading": "连做 6 遍严格归零 (R U R' U')⁶ = I", "meta": "lcm(2,3)=6" }
+      ]
+    },
+    {
+      "theme": "glass-dark",
+      "accent": "#fbbf24",
+      "eyebrow": "03/03 · 群论手术刀",
+      "tagRight": "[A, B]",
+      "title": "换位子正反倒带自动修复",
+      "formulaText": "[A, B] = A · B · A⁻¹ · B⁻¹",
+      "rows": [
+        { "badge": "1", "heading": "A 动作微调右上单点手术椅", "meta": "Slot UFR" },
+        { "badge": "2", "heading": "B 只拨顶层换新积木入座", "meta": "Shift U" },
+        { "badge": "3", "heading": "A⁻¹ B⁻¹ 原路倒带底层 100% 自愈", "meta": "Self-Heal" }
+      ]
+    }
+  ]
+}

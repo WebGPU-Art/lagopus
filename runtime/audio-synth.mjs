@@ -112,6 +112,7 @@ const DEMO_MOOD_MAP = {
   // East-Asian Zen nature, Immortal Xianxia swords & Festive winter plaza
   "torii-lantern-vr": "zen-garden",
   "bamboo-mist-vr": "zen-garden",
+  "alpine-forest-vr": "zen-garden",
   "xianxia-sword-array-vr": "zen-garden",
   "celestial-star-palace-vr": "singing-bowl",
   "oneill-ringworld-dock-vr": "cosmic",

@@ -2,85 +2,74 @@
 {}
   :about "|Machine-generated snapshot. Do not edit directly — changes will be overwritten. Use `calcit query` to inspect and `calcit edit`/`calcit tree` to modify. Run `calcit docs agents --contract` before mutations; use `--full` for first orientation or changed contract digest. Manual edits must follow format and schema conventions, then run `calcit edit format`."
   :package |lagopus
-  :entries $ {} $ :default
-    {} (:description |) (:init-fn 'lagopus.main/main!) (:mode :js) (:reload-fn 'lagopus.main/reload!) (:target :browser)
-      :feature-policy $ {}
-      :modules $ [] |quaternion/ |js-ffi/ |webgpu-ffi.calcit/
-      :type-slots $ {}
+  :entries $ {}
+    :default $ {} (:init-fn 'lagopus.main/main!) (:reload-fn 'lagopus.main/reload!) (:target :browser)
+      :modules $ []
+    :webxr $ {}
+      :description "|Standalone WebXR 6DoF Spatial Rubik's & Retina Cards Player"
+      :init-fn 'lagopus.webxr.main/main!
+      :reload-fn 'lagopus.webxr.main/reload!
+      :target :browser
+      :modules $ []
   :files $ {}
     'lagopus.alias $ %{} 'FileEntry
       :defs $ {}
-        '*object-cache $ %{} 'CodeEntry (:doc |)
+        '*object-cache $ %{} 'CodeEntry
           :code $ quote $ defref *object-cache ({})
-          :examples $ []
           :schema $ quote $ Ref
             Map Number $ Result JsObject String
-        'AttrShorthand $ %{} 'CodeEntry (:doc |)
+        'AttrShorthand $ %{} 'CodeEntry
           :code $ quote $ defenum AttrShorthand (:float32 Tag) (:float32x2 Tag) (:float32x3 Tag) (:float32x4 Tag) (:uint32 Tag) (:sint32 Tag)
-          :examples $ []
           :schema $ quote EnumDef
-        'AttrSourceValue $ %{} 'CodeEntry (:doc |)
+        'AttrSourceValue $ %{} 'CodeEntry
           :code $ quote $ defunion AttrSourceValue String Tag Number Bool
-          :examples $ []
           :schema $ quote UnionDef
-        'AttributeLayout $ %{} 'CodeEntry (:doc |)
+        'AttributeLayout $ %{} 'CodeEntry
           :code $ quote $ defstruct AttributeLayout (:format String)
             :source $ Map Tag AttrSourceValue
-          :examples $ []
           :schema $ quote StructDef
-        'IndexChunk $ %{} 'CodeEntry (:doc |)
+        'IndexChunk $ %{} 'CodeEntry
           :code $ quote $ defenum IndexChunk (:index Number)
             :children $ List IndexValue
-          :examples $ []
           :schema $ quote EnumDef
         'IndexValue $ %{} 'CodeEntry
           :doc "|A numeric index or a nested list of index values."
           :code $ quote $ defunion IndexValue Number (List IndexValue)
-          :examples $ []
           :schema $ quote UnionDef
-        'IndexedMesh $ %{} 'CodeEntry (:doc |)
+        'IndexedMesh $ %{} 'CodeEntry
           :code $ quote $ defunion IndexedMesh IndexedVertex (List IndexedMesh)
-          :examples $ []
           :schema $ quote UnionDef
-        'IndexedVertex $ %{} 'CodeEntry (:doc |)
+        'IndexedVertex $ %{} 'CodeEntry
           :code $ quote $ defenum IndexedVertex (:vertex quaternion.vector/V3 Number)
-          :examples $ []
           :schema $ quote EnumDef
-        'NumberArray $ %{} 'CodeEntry (:doc |)
+        'NumberArray $ %{} 'CodeEntry
           :code $ quote $ deftrait NumberArray
             .push $ Fn NumberArray Number $ -> Number
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'NumberBuffer $ %{} 'CodeEntry (:doc |)
+        'NumberBuffer $ %{} 'CodeEntry
           :code $ quote $ deftrait NumberBuffer (:length 'Number)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'OptionValue $ %{} 'CodeEntry (:doc |)
+        'OptionValue $ %{} 'CodeEntry
           :code $ quote $ defunion OptionValue Bool Number String Tag quaternion.vector/V3 quaternion.complex/Complex lagopus.gpu/Texture AttrShorthand IndexedVertex VertexRow JsValue
             Fn (-> JsValue) (:features :js-ffi)
             List OptionValue
             Map Tag OptionValue
-          :examples $ []
           :schema $ quote UnionDef
-        'VertexAttribute $ %{} 'CodeEntry (:doc |)
+        'VertexAttribute $ %{} 'CodeEntry
           :code $ quote $ defunion VertexAttribute Number quaternion.vector/V3 (List Number)
-          :examples $ []
           :schema $ quote UnionDef
-        'VertexFormat $ %{} 'CodeEntry (:doc |)
+        'VertexFormat $ %{} 'CodeEntry
           :code $ quote $ defunion VertexFormat Tag String
-          :examples $ []
           :schema $ quote UnionDef
-        'VertexRow $ %{} 'CodeEntry (:doc |)
+        'VertexRow $ %{} 'CodeEntry
           :code $ quote $ defenum VertexRow (:v1 VertexAttribute) (:v2 VertexAttribute VertexAttribute) (:v3 VertexAttribute VertexAttribute VertexAttribute) (:v6 VertexAttribute VertexAttribute VertexAttribute VertexAttribute VertexAttribute VertexAttribute) (:v7 VertexAttribute VertexAttribute VertexAttribute VertexAttribute VertexAttribute VertexAttribute VertexAttribute)
-          :examples $ []
           :schema $ quote EnumDef
-        'attr-source $ %{} 'CodeEntry (:doc |)
+        'attr-source $ %{} 'CodeEntry
           :code $ quote $ defn attr-source (v) v
-          :examples $ []
           :schema $ quote $ Fn AttrSourceValue (-> AttrSourceValue)
-        'buffer-format $ %{} 'CodeEntry (:doc |)
+        'buffer-format $ %{} 'CodeEntry
           :code $ quote $ defn buffer-format (format)
             match (try-decode-map-as format lagopus.alias/VertexFormat)
               (:ok decoded)
@@ -91,32 +80,28 @@
                       _ $ do (eprintln "|Unknown format" format) |float32
               (:err _invalid)
                 do (eprintln "|Unknown format" format) |float32
-          :examples $ []
           :schema $ quote $ Fn Input (-> String) (:generics Input) (:features :io)
-        'checked-cached-object $ %{} 'CodeEntry (:doc |)
+        'checked-cached-object $ %{} 'CodeEntry
           :code $ quote $ defn checked-cached-object (value)
             match
               js-value:as-object $ js-value:from value
               (:some obj) (Result :ok obj)
               (:none) (Result :err "|Expected a cached renderer host object")
-          :examples $ []
           :schema $ quote $ Fn Input
             -> $ Result JsObject String
             :generics Input
             :features :js-ffi
-        'clear-object-cache! $ %{} 'CodeEntry (:doc |)
+        'clear-object-cache! $ %{} 'CodeEntry
           :code $ quote $ defn clear-object-cache! ()
             reset! *object-cache $ {}
             , &unit
-          :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :state)
-        'collect-array! $ %{} 'CodeEntry (:doc |)
+        'collect-array! $ %{} 'CodeEntry
           :code $ quote $ defn collect-array! (chunk collect!)
             match chunk
               (:index index) (collect! index)
               (:children children) (collect-index-values! children collect!)
             , &unit
-          :examples $ []
           :schema $ quote $ Fn IndexChunk
             Fn Number $ -> Unit
             -> Unit
@@ -134,7 +119,7 @@
               collect-array! (decode-index-chunk 7) collect!
               assert= ([] 0 2 1 2 3 7) @output
             :tags $ #{} :unit
-        'collect-from-records! $ %{} 'CodeEntry (:doc |)
+        'collect-from-records! $ %{} 'CodeEntry
           :code $ quote $ defn collect-from-records! (data field idx write!)
             cond
                 list? data
@@ -189,33 +174,30 @@
                     , write!
               true $ raise "|unknown data"
             , &unit
-          :examples $ []
           :schema $ quote $ Fn Input Tag Number
             Fn Number $ -> Unit
             -> Unit
             :generics Input
             :features :io
             :open :decode
-        'collect-index-values! $ %{} 'CodeEntry (:doc |)
+        'collect-index-values! $ %{} 'CodeEntry
           :code $ quote $ defn collect-index-values! (values collect!)
             &doseq (value values)
               match value
                 (Number index) (collect! index)
                 (List children) (collect-index-values! children collect!)
             , &unit
-          :examples $ []
           :schema $ quote $ Fn (List IndexValue)
             Fn Number $ -> Unit
             -> Unit
-        'count-recursive $ %{} 'CodeEntry (:doc |)
+        'count-recursive $ %{} 'CodeEntry
           :code $ quote $ defn count-recursive (xs)
             if (list? xs)
               reduce xs 0 $ fn (acc y)
                 + acc $ count-recursive y
               , 1
-          :examples $ []
           :schema $ quote $ Fn T (-> Number) (:generics T) (:open :reflect)
-        'create-object! $ %{} 'CodeEntry (:doc |)
+        'create-object! $ %{} 'CodeEntry
           :code $ quote $ defn create-object! (options attrs-list vertices-size buffers)
             let
                 indices $ get options :indices
@@ -267,17 +249,15 @@
                 :computeOptions $ match (get options :compute-options)
                   (:some value) (js-value:from value)
                   (:none) (js-value:from js/null)
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (Map Tag OptionValue)
             List $ Map Tag AttrSourceValue
             , Number (List NumberBuffer) (-> JsObject) (:features :js-ffi :state)
-        'decode-index-chunk $ %{} 'CodeEntry (:doc |)
+        'decode-index-chunk $ %{} 'CodeEntry
           :code $ quote $ defn decode-index-chunk (value)
             if (list? value)
               IndexChunk :children $ decode-map-as value $ List IndexValue
               IndexChunk :index $ decode-map-as value Number
-          :examples $ []
           :schema $ quote $ Fn T (-> IndexChunk) (:generics T) (:open :decode)
           :tests $ [] $ %{} 'TestEntry (:name |rejects-invalid-nested-index)
             :code $ quote $ assert= true
@@ -289,7 +269,7 @@
                   fn-type $ Fn String $ -> Bool
                   , true
             :tags $ #{} :unit
-        'decode-vertex-attribute $ %{} 'CodeEntry (:doc |)
+        'decode-vertex-attribute $ %{} 'CodeEntry
           :code $ quote $ defn decode-vertex-attribute (value)
             cond
                 enum? value
@@ -300,15 +280,13 @@
               (list? value)
                 decode-map-as value $ List Number
               true $ decode-map-as value Number
-          :examples $ []
           :schema $ quote $ Fn Input (-> VertexAttribute) (:generics Input) (:open :decode)
-        'empty-options $ %{} 'CodeEntry (:doc |)
+        'empty-options $ %{} 'CodeEntry
           :code $ quote $ defn empty-options ()
             assert-type ({}) (Map Tag OptionValue)
-          :examples $ []
           :schema $ quote $ Fn
             -> $ Map Tag OptionValue
-        'expand-attr $ %{} 'CodeEntry (:doc |)
+        'expand-attr $ %{} 'CodeEntry
           :code $ quote $ defn expand-attr (x)
             if (enum? x)
               match x
@@ -338,21 +316,19 @@
                     :format $ attr-source :sint32
                 _ $ raise "|Unknown attribute shorthand"
               decode-map-as x $ Map Tag AttrSourceValue
-          :examples $ []
           :schema $ quote $ Fn Input
             -> $ Map Tag AttrSourceValue
             :generics Input
             :open :decode
-        'group $ %{} 'CodeEntry (:doc |)
+        'group $ %{} 'CodeEntry
           :code $ quote $ defmacro group (a & children)
             quasiquote $ group-list ~a $ [] ~@children
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Macro (Expr Options)
             & $ Expr $ JsNullish JsObject
             -> $ Expr JsObject
             :generics Options
-        'group-list $ %{} 'CodeEntry (:doc |)
+        'group-list $ %{} 'CodeEntry
           :code $ quote $ defn group-list (a children)
             if
               not $ or
@@ -361,22 +337,19 @@
               eprintln "|group options is not used at current" a
             js-object (:type |group)
               :children $ calcit.js/js-array & children
-          :examples $ []
           :schema $ quote $ Fn Options
             List $ JsNullish JsObject
             -> JsObject
             :generics Options
             :features :io :js-ffi
-        'inject-shader-snippets $ %{} 'CodeEntry (:doc |)
+        'inject-shader-snippets $ %{} 'CodeEntry
           :code $ quote $ defn inject-shader-snippets (code)
             -> code (browser/replace-first "|#import lagopus::simplex" wgsl-simplex) (browser/replace-first "|#import lagopus::perspective" wgsl-perspective) (browser/replace-first "|#import lagopus::colors" wgsl-colors) (browser/replace-first "|#import lagopus::rand" wgsl-rand) (browser/replace-first "|#import lagopus::rotation" wgsl-rotation) (browser/replace-first "|#import lagopus::hsluv" wgsl-hsluv)
-          :examples $ []
           :schema $ quote $ Fn String (-> String)
-        'invoke-legacy-writer! $ %{} 'CodeEntry (:doc |)
+        'invoke-legacy-writer! $ %{} 'CodeEntry
           :code $ quote $ defn invoke-legacy-writer! (writer collect!)
             if (fn? writer) (writer collect!) (raise "|Expected object writer function")
             , &unit
-          :examples $ []
           :schema $ quote $ Fn Input
             Fn (List Vertex) (-> Unit)
             -> Unit
@@ -389,7 +362,6 @@
               fn (_idx)
                 fn-type $ Fn Number (-> JsObject) (:features :js-ffi)
                 calcit.js/js-array
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn Number (-> JsObject) (:features :js-ffi)
         'memo-object $ %{} 'CodeEntry
@@ -398,7 +370,6 @@
             match (memo-object-result f)
               (:ok obj) obj
               (:err msg) (raise msg)
-          :examples $ []
           :schema $ quote $ Fn
             Fn (-> R) (:features :io :state)
             -> JsObject
@@ -409,7 +380,7 @@
                 calls $ ref 0
                 make! $ fn () (swap! calls inc) 42
               memo-object make!
-        'memo-object-result $ %{} 'CodeEntry (:doc |)
+        'memo-object-result $ %{} 'CodeEntry
           :code $ quote $ defn memo-object-result (f)
             let
                 key $ &hash f
@@ -421,13 +392,12 @@
                       res $ checked-cached-object $ f
                     reset! *object-cache $ assoc @*object-cache key res
                     , res
-          :examples $ []
           :schema $ quote $ Fn
             Fn (-> R) (:features :io :state)
             -> $ Result JsObject String
             :generics R
             :features :io :js-ffi :state
-        'object $ %{} 'CodeEntry (:doc |)
+        'object $ %{} 'CodeEntry
           :code $ quote $ defn object (options)
             let
                 attrs-raw $ match
@@ -461,10 +431,9 @@
               create-object! options
                 map attrs-list $ fn (attr) (attr :source)
                 , vertices-size buffers
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (Map Tag OptionValue) (-> JsObject) (:features :io :js-ffi :state)
-        'object-writer $ %{} 'CodeEntry (:doc |)
+        'object-writer $ %{} 'CodeEntry
           :code $ quote $ defn object-writer (options)
             object-writer-with options
               fn (collect!)
@@ -488,10 +457,9 @@
                         eprintln "|expected :vertex tag" record
                     _ $ eprintln "|expected :vertex tag" record
                   decode-vertex-attribute data
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (Map Tag OptionValue) (-> JsObject) (:features :io :js-ffi :state)
-        'object-writer-with $ %{} 'CodeEntry (:doc |)
+        'object-writer-with $ %{} 'CodeEntry
           :code $ quote $ defn object-writer-with (options writer attribute-at)
             let
                 attrs-raw $ match
@@ -531,7 +499,6 @@
                 create-object! options
                   map attrs-list $ fn (attr) (attr :source)
                   , @*counter buffers
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (Map Tag OptionValue)
             Fn
@@ -541,11 +508,10 @@
             -> JsObject
             :generics Vertex
             :features :io :js-ffi :state
-        'opt $ %{} 'CodeEntry (:doc |)
+        'opt $ %{} 'CodeEntry
           :code $ quote $ defn opt (value) value
-          :examples $ []
           :schema $ quote $ Fn OptionValue (-> OptionValue)
-        'pack-vertex-attribute! $ %{} 'CodeEntry (:doc |)
+        'pack-vertex-attribute! $ %{} 'CodeEntry
           :code $ quote $ defn pack-vertex-attribute! (attribute write!)
             match attribute
               (Number value) (write! value)
@@ -556,17 +522,15 @@
               (List values)
                 &doseq (value values) (write! value)
             , &unit
-          :examples $ []
           :schema $ quote $ Fn VertexAttribute
             Fn Number $ -> Unit
             -> Unit
-        'present-option $ %{} 'CodeEntry (:doc |)
+        'present-option $ %{} 'CodeEntry
           :code $ quote $ defn present-option (value)
             match value
               (:none) None
               (:some item)
                 if (nil? item) None $ Some item
-          :examples $ []
           :schema $ quote $ Fn (Option T)
             -> $ Option T
             :generics T
@@ -578,14 +542,13 @@
                 present-option $ Some false
               assert= (Some 0)
                 present-option $ Some 0
-        'read-attribute-layout $ %{} 'CodeEntry (:doc |)
+        'read-attribute-layout $ %{} 'CodeEntry
           :code $ quote $ defn read-attribute-layout (raw)
             let
                 source $ expand-attr raw
               AttributeLayout :format
                 buffer-format $ .unwrap $ get source :format
                 , :source source
-          :examples $ []
           :schema $ quote $ Fn Input (-> AttributeLayout) (:generics Input) (:features :io)
           :tests $ [] $ %{} 'TestEntry (:name |preserves-shorthand-and-extra-fields)
             :code $ quote $ let
@@ -599,34 +562,27 @@
                 {} (:field :position) (:format :float32x3)
                 shorthand :source
             :tags $ #{} :unit
-        'wgsl-colors $ %{} 'CodeEntry (:doc |)
+        'wgsl-colors $ %{} 'CodeEntry
           :code $ quote $ def wgsl-colors (inline-shader |lagopus-colors)
-          :examples $ []
           :schema $ quote String
-        'wgsl-hsluv $ %{} 'CodeEntry (:doc |)
+        'wgsl-hsluv $ %{} 'CodeEntry
           :code $ quote $ def wgsl-hsluv (inline-shader |lagopus-hsluv)
-          :examples $ []
           :schema $ quote String
-        'wgsl-perspective $ %{} 'CodeEntry (:doc |)
+        'wgsl-perspective $ %{} 'CodeEntry
           :code $ quote $ def wgsl-perspective (inline-shader |lagopus-perspective)
-          :examples $ []
           :schema $ quote String
-        'wgsl-rand $ %{} 'CodeEntry (:doc |)
+        'wgsl-rand $ %{} 'CodeEntry
           :code $ quote $ def wgsl-rand (inline-shader |lagopus-rand)
-          :examples $ []
           :schema $ quote String
-        'wgsl-rotation $ %{} 'CodeEntry (:doc |)
+        'wgsl-rotation $ %{} 'CodeEntry
           :code $ quote $ def wgsl-rotation (inline-shader |lagopus-rotation)
-          :examples $ []
           :schema $ quote String
-        'wgsl-simplex $ %{} 'CodeEntry (:doc |)
+        'wgsl-simplex $ %{} 'CodeEntry
           :code $ quote $ def wgsl-simplex (inline-shader |lagopus-simplex)
-          :examples $ []
           :schema $ quote String
-        'write-attribute! $ %{} 'CodeEntry (:doc |)
+        'write-attribute! $ %{} 'CodeEntry
           :code $ quote $ defn write-attribute! (xs write!)
             pack-vertex-attribute! (decode-vertex-attribute xs) write!
-          :examples $ []
           :schema $ quote $ Fn Input
             Fn Number $ -> Unit
             -> Unit
@@ -646,46 +602,39 @@
                 [] 1 2 3 4 5 6 7 8 9
                 , @values
             :tags $ #{} :unit
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.alias
-          :require (lagopus.core.gpu :as core-gpu)
-            lagopus.config :refer $ inline-shader
-            lagopus.browser :as browser
-            lagopus.gpu :refer $ Texture
-            js-ffi.contract :as contract
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.alias $ :require (lagopus.core.gpu :as core-gpu)
+          lagopus.config :refer $ inline-shader
+          lagopus.browser :as browser
+          lagopus.gpu :refer $ Texture
+          js-ffi.contract :as contract
     'lagopus.app $ %{} 'FileEntry
       :defs $ {}
-        '*gallery-cache $ %{} 'CodeEntry (:doc |)
+        '*gallery-cache $ %{} 'CodeEntry
           :code $ quote $ defref *gallery-cache ({})
-          :examples $ []
           :schema $ quote $ Ref (Map Tag JsObject)
-        '*gallery-demos $ %{} 'CodeEntry (:doc |)
+        '*gallery-demos $ %{} 'CodeEntry
           :code $ quote $ defref *gallery-demos ([])
-          :examples $ []
           :schema $ quote $ Ref (List OpticalDemoSpec)
-        '*gallery-tab $ %{} 'CodeEntry (:doc |)
+        '*gallery-tab $ %{} 'CodeEntry
           :code $ quote $ defref *gallery-tab :default
-          :examples $ []
           :schema $ quote $ Ref Tag
-        'GalleryConfig $ %{} 'CodeEntry (:doc |)
+        'GalleryConfig $ %{} 'CodeEntry
           :code $ quote $ defstruct GalleryConfig
             :demos $ List OpticalDemoSpec
             :default-tab Tag
-          :examples $ []
           :schema $ quote StructDef
-        'gallery-config $ %{} 'CodeEntry (:doc |)
+        'gallery-config $ %{} 'CodeEntry
           :code $ quote $ defn gallery-config (demos default-tab) (GalleryConfig :demos demos :default-tab default-tab)
-          :examples $ []
           :schema $ quote $ Fn (List OpticalDemoSpec) Tag (-> GalleryConfig)
-        'gallery-hud-tabs $ %{} 'CodeEntry (:doc |)
+        'gallery-hud-tabs $ %{} 'CodeEntry
           :code $ quote $ defn gallery-hud-tabs (demos)
             map demos $ fn (spec)
               fn-type $ Fn OpticalDemoSpec $ -> HudTabItem
               hud-tab (:id spec) (:title spec) (:group spec)
-          :examples $ []
           :schema $ quote $ Fn (List OpticalDemoSpec)
             -> $ List HudTabItem
-        'mount-optics-gallery! $ %{} 'CodeEntry (:doc |)
+        'mount-optics-gallery! $ %{} 'CodeEntry
           :code $ quote $ defn mount-optics-gallery! (config)
             let
                 demos $ :demos config
@@ -715,17 +664,15 @@
               runtime/paint!
               if remote-control? $ runtime/setup-remote!
               , &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn GalleryConfig (-> Unit) (:features :io :js-ffi :state) (:async)
-        'reload-optics-gallery! $ %{} 'CodeEntry (:doc |)
+        'reload-optics-gallery! $ %{} 'CodeEntry
           :code $ quote $ defn reload-optics-gallery! () (clear-object-cache!) (dispose-all-scenes!)
             reset! *gallery-cache $ {}
             render-gallery!
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
-        'render-gallery! $ %{} 'CodeEntry (:doc |)
+        'render-gallery! $ %{} 'CodeEntry
           :code $ quote $ defn render-gallery! ()
             let
                 demos @*gallery-demos
@@ -760,65 +707,56 @@
                 fn-type $ Fn Tag (-> Unit) (:features :io :state)
                 reset! *gallery-tab next-tab
                 render-gallery!
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.app
-          :require
-            lagopus.optics :refer $ OpticalDemoSpec HudTabItem hud-tab find-demo create-optical-demo! start-animation! stop-animation! dispose-all-scenes! read-url-tab! sync-showcase-hud!
-            lagopus.runtime :as runtime
-            lagopus.gpu :as gpu
-            lagopus.browser :as browser
-            lagopus.config :refer $ dev? mobile-info bloom? bg-color remote-control?
-            lagopus.util :refer $ handle-compilation reset-clear-color!
-            lagopus.alias :refer $ group clear-object-cache!
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.app $ :require
+          lagopus.optics :refer $ OpticalDemoSpec HudTabItem hud-tab find-demo create-optical-demo! start-animation! stop-animation! dispose-all-scenes! read-url-tab! sync-showcase-hud!
+          lagopus.runtime :as runtime
+          lagopus.gpu :as gpu
+          lagopus.browser :as browser
+          lagopus.config :refer $ dev? mobile-info bloom? bg-color remote-control?
+          lagopus.util :refer $ handle-compilation reset-clear-color!
+          lagopus.alias :refer $ group clear-object-cache!
     'lagopus.browser $ %{} 'FileEntry
       :defs $ {}
-        'Canvas $ %{} 'CodeEntry (:doc |)
+        'Canvas $ %{} 'CodeEntry
           :code $ quote $ deftrait Canvas (:width 'Number) (:height 'Number)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'Document $ %{} 'CodeEntry (:doc |)
+        'Document $ %{} 'CodeEntry
           :code $ quote $ deftrait Document
             .query-selector $ Fn lagopus.browser/Document String $ -> (JsNullish lagopus.browser/Canvas)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'MobileInfo $ %{} 'CodeEntry (:doc |)
+        'MobileInfo $ %{} 'CodeEntry
           :code $ quote $ deftrait MobileInfo (:any 'Bool)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'TextHost $ %{} 'CodeEntry (:doc |)
+        'TextHost $ %{} 'CodeEntry
           :code $ quote $ deftrait TextHost
             .replace $ Fn TextHost String String $ -> String
             .slice $ Fn TextHost Number $ -> String
             .pad-start $ Fn TextHost Number String $ -> String
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'Window $ %{} 'CodeEntry (:doc |)
+        'Window $ %{} 'CodeEntry
           :code $ quote $ deftrait Window
             :onresize $ Fn JsObject (-> Unit) (:features :state)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
             :writable $ #{} :onresize
           :schema $ quote Trait
-        'atan2 $ %{} 'CodeEntry (:doc |)
+        'atan2 $ %{} 'CodeEntry
           :code $ quote $ defn atan2 (y x)
             contract/expect-number |Math.atan2 $ js/Math.atan2 y x
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn Number Number (-> Number) (:features :js-ffi)
-        'parse-color-channel $ %{} 'CodeEntry (:doc |)
+        'parse-color-channel $ %{} 'CodeEntry
           :code $ quote $ defn parse-color-channel (text)
             contract/expect-number |parseFloat $ js/parseFloat text
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn String (-> Number) (:features :js-ffi)
-        'query-canvas! $ %{} 'CodeEntry (:doc |)
+        'query-canvas! $ %{} 'CodeEntry
           :code $ quote $ defn query-canvas! ()
             let
                 document-host $ js-cast js/document Document
@@ -826,99 +764,84 @@
                 js-nullish->option $ document-host .query-selector |canvas
                 (:some canvas) canvas
                 (:none) (raise "|Missing canvas element")
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> Canvas) (:features :js-ffi)
-        'rand $ %{} 'CodeEntry (:doc |)
+        'rand $ %{} 'CodeEntry
           :code $ quote $ defn rand (n)
             * (host/random) n
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn Number (-> Number) (:features :js-ffi)
-        'rand-shift $ %{} 'CodeEntry (:doc |)
+        'rand-shift $ %{} 'CodeEntry
           :code $ quote $ defn rand-shift (n dn)
             + (- n dn)
               * 2 dn $ host/random
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn Number Number (-> Number) (:features :js-ffi)
-        'read-mobile-info! $ %{} 'CodeEntry (:doc |)
+        'read-mobile-info! $ %{} 'CodeEntry
           :code $ quote $ defn read-mobile-info! ()
             let
                 detect $ js-cast ismobile $ Fn JsObject (-> MobileInfo)
               detect $ contract/expect-object |navigator js/window.navigator
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> MobileInfo) (:features :js-ffi)
-        'replace-first $ %{} 'CodeEntry (:doc |)
+        'replace-first $ %{} 'CodeEntry
           :code $ quote $ defn replace-first (text pattern replacement)
             contract/expect-string |String.replace $ js/String.prototype.replace.call text pattern replacement
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn String String String (-> String) (:features :js-ffi)
-        'set-resize-handler! $ %{} 'CodeEntry (:doc |)
+        'set-resize-handler! $ %{} 'CodeEntry
           :code $ quote $ defn set-resize-handler! (handler)
             let
                 window-host $ js-cast js/window Window
               calcit.js/js-set window-host :onresize handler
               , &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn
             Fn JsObject (-> Unit) (:features :state)
             -> Unit
             :features :js-ffi
-        'stitch-pattern $ %{} 'CodeEntry (:doc |)
+        'stitch-pattern $ %{} 'CodeEntry
           :code $ quote $ defn stitch-pattern (value)
             let
                 binary $ &number:display-by value 2
                 digits $ .slice binary 2 None
               .pad-left digits 32 |0
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn Number (-> String) (:features :js-ffi)
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.browser
-          :require (|ismobilejs :default ismobile) (js-ffi.browser :as host) (js-ffi.contract :as contract)
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.browser $ :require (|ismobilejs :default ismobile) (js-ffi.browser :as host) (js-ffi.contract :as contract)
     'lagopus.camera-rig $ %{} 'FileEntry
       :defs $ {}
-        '*autopilot-enabled $ %{} 'CodeEntry (:doc |)
+        '*autopilot-enabled $ %{} 'CodeEntry
           :code $ quote $ defref *autopilot-enabled false
-          :examples $ []
           :schema $ quote $ Ref Bool
-        '*autopilot-mode $ %{} 'CodeEntry (:doc |)
+        '*autopilot-mode $ %{} 'CodeEntry
           :code $ quote $ defref *autopilot-mode :manual
-          :examples $ []
           :schema $ quote $ Ref Tag
-        '*autopilot-phase $ %{} 'CodeEntry (:doc |)
+        '*autopilot-phase $ %{} 'CodeEntry
           :code $ quote $ defref *autopilot-phase 0
-          :examples $ []
           :schema $ quote $ Ref Number
-        '*autopilot-speed $ %{} 'CodeEntry (:doc |)
+        '*autopilot-speed $ %{} 'CodeEntry
           :code $ quote $ defref *autopilot-speed 0.08
-          :examples $ []
           :schema $ quote $ Ref Number
-        '*keyframes $ %{} 'CodeEntry (:doc |)
+        '*keyframes $ %{} 'CodeEntry
           :code $ quote $ defref *keyframes
             assert-type ([]) (List CameraKeyframe)
-          :examples $ []
           :schema $ quote $ Ref (List CameraKeyframe)
-        'CameraKeyframe $ %{} 'CodeEntry (:doc |)
+        'CameraKeyframe $ %{} 'CodeEntry
           :code $ quote $ defstruct CameraKeyframe
             :pos $ List Number
             :fwd $ List Number
             :target $ List Number
             :up $ List Number
             :scale Number
-          :examples $ []
           :schema $ quote StructDef
-        'NavigatorGamepadHost $ %{} 'CodeEntry (:doc |)
+        'NavigatorGamepadHost $ %{} 'CodeEntry
           :code $ quote $ deftrait NavigatorGamepadHost
             .get-gamepads $ Fn NavigatorGamepadHost $ -> JsValue
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'apply-camera-state-js! $ %{} 'CodeEntry (:doc |)
+        'apply-camera-state-js! $ %{} 'CodeEntry
           :code $ quote $ defn apply-camera-state-js! (state)
             if (js-nullish? state) &unit $ let
                 pos $ raw-prop state |pos
@@ -953,14 +876,12 @@
                   if (> n 0.05) (persp/set-viewer-scale! n) &unit
                 , &unit
               , &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsValue (-> Unit) (:features :js-ffi :state) (:open :decode)
-        'autopilot-enabled? $ %{} 'CodeEntry (:doc |)
+        'autopilot-enabled? $ %{} 'CodeEntry
           :code $ quote $ defn autopilot-enabled? () @*autopilot-enabled
-          :examples $ []
           :schema $ quote $ Fn (-> Bool) (:features :state)
-        'capture-camera-bookmark! $ %{} 'CodeEntry (:doc |)
+        'capture-camera-bookmark! $ %{} 'CodeEntry
           :code $ quote $ defn capture-camera-bookmark! ()
             let
                 pos @persp/*viewer-position
@@ -971,9 +892,8 @@
                 next $ conj @*keyframes $ CameraKeyframe :pos pos :fwd fwd :target target :up up :scale scale
               reset! *keyframes next
               .len next
-          :examples $ []
           :schema $ quote $ Fn (-> Number) (:features :state)
-        'catmull-rom $ %{} 'CodeEntry (:doc |)
+        'catmull-rom $ %{} 'CodeEntry
           :code $ quote $ defn catmull-rom (p0 p1 p2 p3 t)
             let
                 t2 $ * t t
@@ -986,25 +906,22 @@
                 *
                   + (- 0 p0) (* 3 p1) (* -3 p2) p3
                   , t3
-          :examples $ []
           :schema $ quote $ Fn Number Number Number Number Number (-> Number)
-        'catmull-rom-v3 $ %{} 'CodeEntry (:doc |)
+        'catmull-rom-v3 $ %{} 'CodeEntry
           :code $ quote $ defn catmull-rom-v3 (a b c d t)
             []
               catmull-rom (persp/v-at a 0) (persp/v-at b 0) (persp/v-at c 0) (persp/v-at d 0) t
               catmull-rom (persp/v-at a 1) (persp/v-at b 1) (persp/v-at c 1) (persp/v-at d 1) t
               catmull-rom (persp/v-at a 2) (persp/v-at b 2) (persp/v-at c 2) (persp/v-at d 2) t
-          :examples $ []
           :schema $ quote $ Fn (List Number) (List Number) (List Number) (List Number) Number
             -> $ List Number
-        'clear-camera-bookmarks! $ %{} 'CodeEntry (:doc |)
+        'clear-camera-bookmarks! $ %{} 'CodeEntry
           :code $ quote $ defn clear-camera-bookmarks! ()
             reset! *keyframes $ assert-type ([]) (List CameraKeyframe)
             reset! *autopilot-enabled false
             , &unit
-          :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :state)
-        'find-connected-gamepad $ %{} 'CodeEntry (:doc |)
+        'find-connected-gamepad $ %{} 'CodeEntry
           :code $ quote $ defn find-connected-gamepad ()
             let
                 nav $ raw-prop (js-value:from js/globalThis) |navigator
@@ -1029,31 +946,27 @@
                                   , Bool
                               , p $ recur $ inc idx
                           js-value:from js/null
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> JsValue) (:features :js-ffi) (:open :decode)
-        'get-camera-bookmark-count $ %{} 'CodeEntry (:doc |)
+        'get-camera-bookmark-count $ %{} 'CodeEntry
           :code $ quote $ defn get-camera-bookmark-count () (.len @*keyframes)
-          :examples $ []
           :schema $ quote $ Fn (-> Number) (:features :state)
-        'get-camera-state-js $ %{} 'CodeEntry (:doc |)
+        'get-camera-state-js $ %{} 'CodeEntry
           :code $ quote $ defn get-camera-state-js ()
             js-object
               :pos $ persp/get-viewer-position-js
               :fwd $ persp/get-viewer-forward-js
               :up $ persp/get-viewer-upward-js
               :scale @persp/*viewer-scale
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> JsObject) (:features :js-ffi :state)
-        'make-target-kf $ %{} 'CodeEntry (:doc |)
+        'make-target-kf $ %{} 'CodeEntry
           :code $ quote $ defn make-target-kf (pos target up scale)
             CameraKeyframe :pos pos :fwd
               persp/v-normalize $ persp/v-sub target pos
               , :target target :up up :scale scale
-          :examples $ []
           :schema $ quote $ Fn (List Number) (List Number) (List Number) Number (-> CameraKeyframe)
-        'poll-camera-gamepad! $ %{} 'CodeEntry (:doc |)
+        'poll-camera-gamepad! $ %{} 'CodeEntry
           :code $ quote $ defn poll-camera-gamepad! (menu-open?)
             if menu-open? &unit $ let
                 pad $ find-connected-gamepad
@@ -1115,28 +1028,25 @@
                 if moved
                   do (reset! *autopilot-enabled false) (core-gpu/paint-lagopus-tree!)
                   , &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn Bool (-> Unit) (:features :js-ffi :state) (:open :decode)
-        'read-gamepad-axis $ %{} 'CodeEntry (:doc |)
+        'read-gamepad-axis $ %{} 'CodeEntry
           :code $ quote $ defn read-gamepad-axis (axes idx)
             if (js-nullish? axes) 0 $ let
                 v $ js-value:from $ calcit.js/aget axes idx
               if (js-nullish? v) 0 $ decode-map-as (calcit.js/to-calcit-data v) Number
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsValue Number (-> Number) (:features :js-ffi) (:open :decode)
-        'read-gamepad-btn $ %{} 'CodeEntry (:doc |)
+        'read-gamepad-btn $ %{} 'CodeEntry
           :code $ quote $ defn read-gamepad-btn (buttons idx)
             if (js-nullish? buttons) 0 $ let
                 b $ js-value:from $ calcit.js/aget buttons idx
               if (js-nullish? b) 0 $ let
                   v $ raw-prop b |value
                 if (js-nullish? v) 0 $ decode-map-as (calcit.js/to-calcit-data v) Number
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsValue Number (-> Number) (:features :js-ffi) (:open :decode)
-        'sample-spline-pos $ %{} 'CodeEntry (:doc |)
+        'sample-spline-pos $ %{} 'CodeEntry
           :code $ quote $ defn sample-spline-pos (kfs phase)
             let
                 n $ .len kfs
@@ -1151,10 +1061,9 @@
                 k2 $ .unwrap $ nth kfs i2
                 k3 $ .unwrap $ nth kfs i3
               catmull-rom-v3 (:pos k0) (:pos k1) (:pos k2) (:pos k3) t
-          :examples $ []
           :schema $ quote $ Fn (List CameraKeyframe) Number
             -> $ List Number
-        'set-autopilot-enabled! $ %{} 'CodeEntry (:doc |)
+        'set-autopilot-enabled! $ %{} 'CodeEntry
           :code $ quote $ defn set-autopilot-enabled! (enabled) (reset! *autopilot-enabled enabled)
             if
               and enabled $ < (.len @*keyframes) 2
@@ -1180,9 +1089,8 @@
                       , 1.08
                 , enabled
               , enabled
-          :examples $ []
           :schema $ quote $ Fn Bool (-> Bool) (:features :state)
-        'start-lorenz-flythrough! $ %{} 'CodeEntry (:doc |)
+        'start-lorenz-flythrough! $ %{} 'CodeEntry
           :code $ quote $ defn start-lorenz-flythrough! ()
             reset! *keyframes $ []
               make-target-kf ([] -440 50 1180) ([] -240 70 -80) ([] 0 1 0) 1.0
@@ -1201,9 +1109,8 @@
             reset! *autopilot-enabled true
             tick-camera-autopilot! 0
             , true
-          :examples $ []
           :schema $ quote $ Fn (-> Bool) (:features :state)
-        'tick-camera-autopilot! $ %{} 'CodeEntry (:doc |)
+        'tick-camera-autopilot! $ %{} 'CodeEntry
           :code $ quote $ defn tick-camera-autopilot! (dt-sec)
             let
                 kfs @*keyframes
@@ -1242,35 +1149,30 @@
                   reset! persp/*viewer-forward fwd
                   reset! persp/*viewer-upward up
                   persp/set-viewer-scale! scale
-          :examples $ []
           :schema $ quote $ Fn Number (-> Unit) (:features :state)
-        'wrap-index $ %{} 'CodeEntry (:doc |)
+        'wrap-index $ %{} 'CodeEntry
           :code $ quote $ defn wrap-index (i n)
             let
                 m $ .rem i n
               if (< m 0) (+ m n) m
-          :examples $ []
           :schema $ quote $ Fn Number Number (-> Number)
-        'wrap-phase $ %{} 'CodeEntry (:doc |)
+        'wrap-phase $ %{} 'CodeEntry
           :code $ quote $ defn wrap-phase (p n)
             let
                 q $ floor $ / p n
               - p $ * q n
-          :examples $ []
           :schema $ quote $ Fn Number Number (-> Number)
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.camera-rig
-          :require (lagopus.core.state :as state) (lagopus.core.perspective :as persp) (lagopus.core.gpu :as core-gpu)
-            lagopus.core.gpu :refer $ raw-arr-len raw-prop
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.camera-rig $ :require (lagopus.core.state :as state) (lagopus.core.perspective :as persp) (lagopus.core.gpu :as core-gpu)
+          lagopus.core.gpu :refer $ raw-arr-len raw-prop
     'lagopus.comp.button $ %{} 'FileEntry
       :defs $ {}
-        'Motion $ %{} 'CodeEntry (:doc |)
+        'Motion $ %{} 'CodeEntry
           :code $ quote $ deftrait Motion
             .at $ Fn lagopus.comp.button/Motion Number $ -> (JsNullish Number)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'comp-button $ %{} 'CodeEntry (:doc |)
+        'comp-button $ %{} 'CodeEntry
           :code $ quote $ defn comp-button (props on-click)
             let
                 position $ match
@@ -1278,7 +1180,6 @@
                   (:v3 x y z) ([] x y z)
                 host-props $ contract/expect-object |button-props $ calcit.js/to-js-data (assoc props :position position)
               widgets/comp-button host-props $ js-value:from on-click
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue)
             Fn JsObject
@@ -1287,7 +1188,7 @@
             -> JsObject
             :generics Op
             :features :js-ffi :state
-        'comp-drag-point $ %{} 'CodeEntry (:doc |)
+        'comp-drag-point $ %{} 'CodeEntry
           :code $ quote $ defn comp-drag-point (props on-drag)
             let
                 color $ get props :color
@@ -1321,7 +1222,6 @@
                       js-nullish->option $ move .at 2
                       , 0
                   , d!
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue)
             Fn quaternion.vector/V3
@@ -1331,7 +1231,7 @@
             :generics Op
             :features :io :js-ffi :state
             :open :decode
-        'comp-flat-button $ %{} 'CodeEntry (:doc |)
+        'comp-flat-button $ %{} 'CodeEntry
           :code $ quote $ defn comp-flat-button (props on-click)
             let
                 position $ match
@@ -1339,7 +1239,6 @@
                   (:v3 x y z) ([] x y z)
                 host-props $ contract/expect-object |flat-button-props $ calcit.js/to-js-data (assoc props :position position)
               widgets/comp-flat-button host-props $ js-value:from on-click
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue)
             Fn JsObject
@@ -1348,7 +1247,7 @@
             -> JsObject
             :generics Op
             :features :js-ffi :state
-        'comp-slider $ %{} 'CodeEntry (:doc |)
+        'comp-slider $ %{} 'CodeEntry
           :code $ quote $ defn comp-slider (props on-slide)
             widgets/comp-slider
               contract/expect-object |slider-props $ calcit.js/to-js-data props
@@ -1362,7 +1261,6 @@
                     .unwrap $ js-nullish->option $ move .at 0
                     .unwrap $ js-nullish->option $ move .at 1
                   , d!
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue)
             Fn quaternion.complex/Complex
@@ -1371,23 +1269,21 @@
             -> JsObject
             :generics Op
             :features :js-ffi :state
-        'v3-js $ %{} 'CodeEntry (:doc |)
+        'v3-js $ %{} 'CodeEntry
           :code $ quote $ defn v3-js (position)
             match position $
               :v3 x y z
               calcit.js/js-array x y z
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn quaternion.vector/V3 (-> JsObject) (:features :js-ffi)
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.comp.button
-          :require (lagopus.core.widgets :as widgets)
-            quaternion.vector :refer $ v3
-            quaternion.complex :refer $ complex
-            js-ffi.contract :as contract
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.comp.button $ :require (lagopus.core.widgets :as widgets)
+          quaternion.vector :refer $ v3
+          quaternion.complex :refer $ complex
+          js-ffi.contract :as contract
     'lagopus.comp.container $ %{} 'FileEntry
       :defs $ {}
-        'comp-container $ %{} 'CodeEntry (:doc |)
+        'comp-container $ %{} 'CodeEntry
           :code $ quote $ defn comp-container (store)
             let
                 empty-states $ assert-type ({}) (Map Tag lagopus.cursor/StateValue)
@@ -1411,9 +1307,8 @@
                     match tab
                       :control $ comp-control-demo $ >> states :control
                       _ $ group $ {}
-          :examples $ []
           :schema $ quote $ Fn (Map Tag lagopus.cursor/StateValue) (-> JsObject) (:features :io :js-ffi :state) (:open :decode)
-        'comp-control-demo $ %{} 'CodeEntry (:doc |)
+        'comp-control-demo $ %{} 'CodeEntry
           :code $ quote $ defn comp-control-demo (states)
             let
                 cursor $ decode-map-as
@@ -1461,19 +1356,17 @@
                       Fn lagopus.main/DemoOp $ -> Unit
                       -> Unit
                     println |CLICKED
-          :examples $ []
           :schema $ quote $ Fn (Map Tag lagopus.cursor/StateValue) (-> JsObject) (:features :io :state) (:open :decode)
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.comp.container
-          :require
-            lagopus.alias :refer $ group present-option
-            lagopus.comp.button :refer $ comp-slider comp-drag-point comp-flat-button
-            quaternion.vector :refer $ v3
-            lagopus.cursor :refer $ >>
-            lagopus.comp.optics-demos :refer $ get-or-create-optical-scene!
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.comp.container $ :require
+          lagopus.alias :refer $ group present-option
+          lagopus.comp.button :refer $ comp-slider comp-drag-point comp-flat-button
+          quaternion.vector :refer $ v3
+          lagopus.cursor :refer $ >>
+          lagopus.comp.optics-demos :refer $ get-or-create-optical-scene!
     'lagopus.comp.cube $ %{} 'FileEntry
       :defs $ {}
-        'comp-cube $ %{} 'CodeEntry (:doc |)
+        'comp-cube $ %{} 'CodeEntry
           :code $ quote $ defn comp-cube (options)
             let
                 base $ lagopus.math/require-v3 $ match
@@ -1516,115 +1409,93 @@
                     &v+ base $ v-scale (v3 1 -1 1) radius
                     v3 1 -1 1
                 :indices $ lagopus.alias/opt $ [] ([] 0 1 2 0 2 3) ([] 0 1 5 0 4 5) ([] 1 2 6 1 6 5) ([] 2 3 6 3 6 7) ([] 0 3 4 3 4 7) ([] 4 5 6 4 6 7)
-          :examples $ []
           :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue) (-> JsObject) (:features :io :state) (:open :decode)
-        'wgsl-cube $ %{} 'CodeEntry (:doc |)
+        'wgsl-cube $ %{} 'CodeEntry
           :code $ quote $ def wgsl-cube (inline-shader |cube)
-          :examples $ []
           :schema $ quote String
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.comp.cube
-          :require
-            lagopus.config :refer $ inline-shader
-            lagopus.alias :refer $ object present-option
-            quaternion.vector :refer $ &v+ v-cross v-scale v-dot &v- v+ v3
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.comp.cube $ :require
+          lagopus.config :refer $ inline-shader
+          lagopus.alias :refer $ object present-option
+          quaternion.vector :refer $ &v+ v-cross v-scale v-dot &v- v+ v3
     'lagopus.comp.curves $ %{} 'FileEntry
       :defs $ {}
-        'AxisStrokeInput $ %{} 'CodeEntry (:doc |)
+        'AxisStrokeInput $ %{} 'CodeEntry
           :code $ quote $ defunion AxisStrokeInput AxisStrokePoint PolylineBreak
-          :examples $ []
           :schema $ quote UnionDef
-        'AxisStrokePoint $ %{} 'CodeEntry (:doc |)
+        'AxisStrokePoint $ %{} 'CodeEntry
           :code $ quote $ defenum AxisStrokePoint (:vertex quaternion.vector/V3 Number Number)
-          :examples $ []
           :schema $ quote EnumDef
-        'CurvePoint $ %{} 'CodeEntry (:doc |)
+        'CurvePoint $ %{} 'CodeEntry
           :code $ quote $ defstruct CurvePoint (:position quaternion.vector/V3) (:width Number) (:enum-source? Bool)
-          :examples $ []
           :schema $ quote StructDef
-        'CurveVertex $ %{} 'CodeEntry (:doc |)
+        'CurveVertex $ %{} 'CodeEntry
           :code $ quote $ defenum CurveVertex (:vertex quaternion.vector/V3 Number quaternion.vector/V3 Number Number Number)
-          :examples $ []
           :schema $ quote EnumDef
-        'MarkedPolylineChunk $ %{} 'CodeEntry (:doc |)
+        'MarkedPolylineChunk $ %{} 'CodeEntry
           :code $ quote $ defunion MarkedPolylineChunk AxisStrokePoint PolylineBreak (List MarkedPolylineChunk)
-          :examples $ []
           :schema $ quote UnionDef
-        'MarkedPolylineInput $ %{} 'CodeEntry (:doc |)
+        'MarkedPolylineInput $ %{} 'CodeEntry
           :code $ quote $ defunion MarkedPolylineInput PolylineBreak (Tuple quaternion.vector/V3 Number Number)
-          :examples $ []
           :schema $ quote UnionDef
-        'MarkedPolylineOptionValue $ %{} 'CodeEntry (:doc |)
+        'MarkedPolylineOptionValue $ %{} 'CodeEntry
           :code $ quote $ defunion MarkedPolylineOptionValue Bool Number String Tag JsValue
             Fn
               Fn MarkedPolylineChunk $ -> Unit
               -> Unit
             List MarkedPolylineOptionValue
             Map Tag MarkedPolylineOptionValue
-          :examples $ []
           :schema $ quote UnionDef
-        'MarkedPolylinePrevious $ %{} 'CodeEntry (:doc |)
+        'MarkedPolylinePrevious $ %{} 'CodeEntry
           :code $ quote $ defstruct MarkedPolylinePrevious (:position quaternion.vector/V3)
             :older $ Option quaternion.vector/V3
             :width Number
             :mark Number
-          :examples $ []
           :schema $ quote StructDef
-        'MarkedPolylineVertex $ %{} 'CodeEntry (:doc |)
+        'MarkedPolylineVertex $ %{} 'CodeEntry
           :code $ quote $ defenum MarkedPolylineVertex (:vertex quaternion.vector/V3 Number quaternion.vector/V3 Number Number)
-          :examples $ []
           :schema $ quote EnumDef
-        'PointPosition $ %{} 'CodeEntry (:doc |)
+        'PointPosition $ %{} 'CodeEntry
           :code $ quote $ defunion PointPosition quaternion.vector/V3 (List Number)
-          :examples $ []
           :schema $ quote UnionDef
-        'PolylineBreak $ %{} 'CodeEntry (:doc |)
+        'PolylineBreak $ %{} 'CodeEntry
           :code $ quote $ defenum PolylineBreak (:break)
-          :examples $ []
           :schema $ quote EnumDef
-        'PolylineChunk $ %{} 'CodeEntry (:doc |)
+        'PolylineChunk $ %{} 'CodeEntry
           :code $ quote $ defunion PolylineChunk PolylinePoint PolylineBreak (List PolylineChunk)
-          :examples $ []
           :schema $ quote UnionDef
-        'PolylineInput $ %{} 'CodeEntry (:doc |)
+        'PolylineInput $ %{} 'CodeEntry
           :code $ quote $ defunion PolylineInput PolylineBreak (Tuple quaternion.vector/V3 Number)
-          :examples $ []
           :schema $ quote UnionDef
-        'PolylineOptionValue $ %{} 'CodeEntry (:doc |)
+        'PolylineOptionValue $ %{} 'CodeEntry
           :code $ quote $ defunion PolylineOptionValue Bool Number String Tag JsValue
             Fn
               Fn PolylineChunk $ -> Unit
               -> Unit
             List PolylineOptionValue
             Map Tag PolylineOptionValue
-          :examples $ []
           :schema $ quote UnionDef
-        'PolylinePoint $ %{} 'CodeEntry (:doc |)
+        'PolylinePoint $ %{} 'CodeEntry
           :code $ quote $ defenum PolylinePoint (:vertex quaternion.vector/V3 Number)
-          :examples $ []
           :schema $ quote EnumDef
-        'PolylinePrevious $ %{} 'CodeEntry (:doc |)
+        'PolylinePrevious $ %{} 'CodeEntry
           :code $ quote $ defstruct PolylinePrevious (:position quaternion.vector/V3)
             :older $ Option quaternion.vector/V3
             :width Number
-          :examples $ []
           :schema $ quote StructDef
-        'PolylineVertex $ %{} 'CodeEntry (:doc |)
+        'PolylineVertex $ %{} 'CodeEntry
           :code $ quote $ defenum PolylineVertex (:vertex quaternion.vector/V3 Number quaternion.vector/V3 Number)
-          :examples $ []
           :schema $ quote EnumDef
-        'break-mark $ %{} 'CodeEntry (:doc |)
+        'break-mark $ %{} 'CodeEntry
           :code $ quote $ def break-mark (lagopus.comp.curves/PolylineBreak :break)
-          :examples $ []
           :schema $ quote PolylineBreak
-        'build-curve-points $ %{} 'CodeEntry (:doc |)
+        'build-curve-points $ %{} 'CodeEntry
           :code $ quote $ defn build-curve-points (points curve-ratio)
             build-curve-vertices (normalize-curve points) curve-ratio
-          :examples $ []
           :schema $ quote $ Fn (List T) Number
             -> $ List $ List CurveVertex
             :generics T
-        'build-curve-vertices $ %{} 'CodeEntry (:doc |)
+        'build-curve-vertices $ %{} 'CodeEntry
           :code $ quote $ defn build-curve-vertices (decoded curve-ratio)
             map
               range $ if
@@ -1649,7 +1520,6 @@
                     p-width $ :width first-point
                     q-width $ :width second-point
                   [] (lagopus.comp.curves/CurveVertex :vertex p 0 direction curve-ratio idx p-width) (lagopus.comp.curves/CurveVertex :vertex q 0 direction2 curve-ratio idx+1 q-width) (lagopus.comp.curves/CurveVertex :vertex p 1 direction2 curve-ratio idx p-width) (lagopus.comp.curves/CurveVertex :vertex q 0 direction2 curve-ratio idx+1 p-width) (lagopus.comp.curves/CurveVertex :vertex q 1 direction2 curve-ratio idx+1 q-width) (lagopus.comp.curves/CurveVertex :vertex p 1 direction curve-ratio idx p-width)
-          :examples $ []
           :schema $ quote $ Fn (List CurvePoint) Number
             -> $ List $ List CurveVertex
           :tests $ [] $ %{} 'TestEntry (:name |legacy-map-and-enum-points)
@@ -1676,10 +1546,9 @@
                   , 0
               assert= ([])
                 build-curve-vertices ([]) 0
-        'build-polyline-points $ %{} 'CodeEntry (:doc |)
+        'build-polyline-points $ %{} 'CodeEntry
           :code $ quote $ defn build-polyline-points (*prev p write!)
             emit-polyline-points *prev (decode-polyline-input p) write!
-          :examples $ []
           :schema $ quote $ Fn
             Ref $ Option PolylinePrevious
             , T
@@ -1720,10 +1589,9 @@
                 Some $ PolylinePrevious :position p1 :older None :width 6
                 , @previous
             :tags $ #{} :unit
-        'build-polyline-points-marked $ %{} 'CodeEntry (:doc |)
+        'build-polyline-points-marked $ %{} 'CodeEntry
           :code $ quote $ defn build-polyline-points-marked (*prev p write!)
             emit-polyline-points-marked *prev (decode-marked-polyline-input p) write!
-          :examples $ []
           :schema $ quote $ Fn
             Ref $ Option MarkedPolylinePrevious
             , T
@@ -1767,34 +1635,31 @@
                 Some $ MarkedPolylinePrevious :position p1 :older None :width 6 :mark 7
                 , @previous
             :tags $ #{} :unit
-        'char-x $ %{} 'CodeEntry (:doc |)
+        'char-x $ %{} 'CodeEntry
           :code $ quote $ def char-x
             count-hex $ reverse $ concat
               [] true false true false false false false true
               [] false false true false true true false false
               [] false false false true true false true false
               [] false true false false false false true false
-          :examples $ []
           :schema $ quote Number
-        'char-y $ %{} 'CodeEntry (:doc |)
+        'char-y $ %{} 'CodeEntry
           :code $ quote $ def char-y
             count-hex $ reverse $ concat
               [] true false true false false false false true
               [] false false true false true true false false
               [] false false false false true true false false
               [] false false false false true true false false
-          :examples $ []
           :schema $ quote Number
-        'char-z $ %{} 'CodeEntry (:doc |)
+        'char-z $ %{} 'CodeEntry
           :code $ quote $ def char-z
             count-hex $ reverse $ concat
               [] true false true false true true false true
               [] false false false false false true false false
               [] false false false true false false false false
               [] false true true true true true true true true
-          :examples $ []
           :schema $ quote Number
-        'comp-axis $ %{} 'CodeEntry (:doc |)
+        'comp-axis $ %{} 'CodeEntry
           :code $ quote $ defn comp-axis (options)
             let
                 settings $ .unwrap-or options $ lagopus.alias/empty-options
@@ -1838,13 +1703,12 @@
                         v3 0 0 $ * idx unit
                         , w 2
                     write! break-mark
-          :examples $ []
           :schema $ quote $ Fn
             Option $ Map Tag lagopus.alias/OptionValue
             -> JsObject
             :features :io :state
             :open :decode
-        'comp-curves $ %{} 'CodeEntry (:doc |)
+        'comp-curves $ %{} 'CodeEntry
           :code $ quote $ defn comp-curves (options)
             let
                 raw-curves $ match
@@ -1880,9 +1744,8 @@
                           match v $
                             :vertex p b d r ci w
                             lagopus.alias/VertexRow :v6 p b d r ci w
-          :examples $ []
           :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue) (-> JsObject) (:features :io :state) (:open :decode)
-        'comp-polylines $ %{} 'CodeEntry (:doc |)
+        'comp-polylines $ %{} 'CodeEntry
           :code $ quote $ defn comp-polylines (options)
             let
                 chunk-writer! $ get options :writer
@@ -1938,9 +1801,8 @@
                           _ $ raise "|Expected polylines writer function"
                   , &unit
                 , polylines-attribute
-          :examples $ []
           :schema $ quote $ Fn (Map Tag PolylineOptionValue) (-> JsObject) (:features :io :state) (:open :decode)
-        'comp-polylines-marked $ %{} 'CodeEntry (:doc |)
+        'comp-polylines-marked $ %{} 'CodeEntry
           :code $ quote $ defn comp-polylines-marked (options)
             let
                 chunk-writer! $ get options :writer
@@ -1996,17 +1858,15 @@
                           _ $ raise "|Expected polylines writer function"
                   , &unit
                 , polylines-marked-attribute
-          :examples $ []
           :schema $ quote $ Fn (Map Tag MarkedPolylineOptionValue) (-> JsObject) (:features :io :state) (:open :decode)
-        'count-hex $ %{} 'CodeEntry (:doc |)
+        'count-hex $ %{} 'CodeEntry
           :code $ quote $ defn count-hex (xs)
             -> xs
               map-indexed $ fn (idx v)
                 * (if v 1 0) (pow 2 idx)
               reduce 0 &+
-          :examples $ []
           :schema $ quote $ Fn (List Bool) (-> Number)
-        'curve-position $ %{} 'CodeEntry (:doc |)
+        'curve-position $ %{} 'CodeEntry
           :code $ quote $ defn curve-position (point)
             if (enum? point)
               if
@@ -2020,9 +1880,8 @@
               point-v3 $ .unwrap $ get
                 decode-map-as point $ Map Tag lagopus.alias/VertexAttribute
                 , :position
-          :examples $ []
           :schema $ quote $ Fn T (-> quaternion.vector/V3) (:generics T) (:open :decode)
-        'curve-width $ %{} 'CodeEntry (:doc |)
+        'curve-width $ %{} 'CodeEntry
           :code $ quote $ defn curve-width (point)
             if (enum? point)
               if
@@ -2045,9 +1904,8 @@
                   match width
                     (Number n) n
                     _ 1
-          :examples $ []
           :schema $ quote $ Fn T (-> Number) (:generics T) (:open :decode)
-        'decode-marked-polyline-input $ %{} 'CodeEntry (:doc |)
+        'decode-marked-polyline-input $ %{} 'CodeEntry
           :code $ quote $ defn decode-marked-polyline-input (raw)
             if (enum? raw)
               match raw
@@ -2056,9 +1914,8 @@
                   [] (point-v3 position-raw) (decode-map-as width-raw 'Number) (decode-map-as mark-raw 'Number)
                 _ $ raise "|Expected polyline vertex or break Enum"
               raise "|Expected polyline vertex or break Enum"
-          :examples $ []
           :schema $ quote $ Fn T (-> MarkedPolylineInput) (:generics T) (:open :decode)
-        'decode-polyline-input $ %{} 'CodeEntry (:doc |)
+        'decode-polyline-input $ %{} 'CodeEntry
           :code $ quote $ defn decode-polyline-input (raw)
             if (enum? raw)
               match raw
@@ -2067,7 +1924,6 @@
                   [] (point-v3 position-raw) (decode-map-as width-raw 'Number)
                 _ $ raise "|Expected polyline vertex or break Enum"
               raise "|Expected polyline vertex or break Enum"
-          :examples $ []
           :schema $ quote $ Fn T (-> PolylineInput) (:generics T) (:open :decode)
         'emit-polyline-points $ %{} 'CodeEntry (:doc "|Emit geometry from a decoded point or break.")
           :code $ quote $ defn emit-polyline-points (*prev p write!)
@@ -2092,7 +1948,6 @@
                       reset! *prev $ Some $ PolylinePrevious :position position :older older :width p-width
                       write! $ [] (lagopus.comp.curves/PolylineVertex :vertex q 0 direction p-width) (lagopus.comp.curves/PolylineVertex :vertex q2 0 direction2 q-width) (lagopus.comp.curves/PolylineVertex :vertex q 1 direction2 p-width) (lagopus.comp.curves/PolylineVertex :vertex q2 0 direction2 p-width) (lagopus.comp.curves/PolylineVertex :vertex q2 1 direction2 q-width) (lagopus.comp.curves/PolylineVertex :vertex q 1 direction p-width)
             identity &unit
-          :examples $ []
           :schema $ quote $ Fn
             Ref $ Option PolylinePrevious
             , PolylineInput
@@ -2122,37 +1977,32 @@
                       reset! *prev $ Some $ MarkedPolylinePrevious :position position :older older :width p-width :mark mark
                       write! $ [] (lagopus.comp.curves/MarkedPolylineVertex :vertex q 0 direction p-width prev-mark) (lagopus.comp.curves/MarkedPolylineVertex :vertex q2 0 direction2 q-width mark) (lagopus.comp.curves/MarkedPolylineVertex :vertex q 1 direction2 p-width prev-mark) (lagopus.comp.curves/MarkedPolylineVertex :vertex q2 0 direction2 p-width mark) (lagopus.comp.curves/MarkedPolylineVertex :vertex q2 1 direction2 q-width mark) (lagopus.comp.curves/MarkedPolylineVertex :vertex q 1 direction p-width prev-mark)
             identity &unit
-          :examples $ []
           :schema $ quote $ Fn
             Ref $ Option MarkedPolylinePrevious
             , MarkedPolylineInput
               Fn (List MarkedPolylineVertex) (-> Unit)
               -> Unit
               :features :state
-        'marked-chunk $ %{} 'CodeEntry (:doc |)
+        'marked-chunk $ %{} 'CodeEntry
           :code $ quote $ defn marked-chunk (v) v
-          :examples $ []
           :schema $ quote $ Fn MarkedPolylineChunk (-> MarkedPolylineChunk)
-        'marked-polyline-opt $ %{} 'CodeEntry (:doc |)
+        'marked-polyline-opt $ %{} 'CodeEntry
           :code $ quote $ defn marked-polyline-opt (v) v
-          :examples $ []
           :schema $ quote $ Fn MarkedPolylineOptionValue (-> MarkedPolylineOptionValue)
-        'normalize-curve $ %{} 'CodeEntry (:doc |)
+        'normalize-curve $ %{} 'CodeEntry
           :code $ quote $ defn normalize-curve (points)
             if
               <= (.len points) 1
               []
               .map points read-curve-point
-          :examples $ []
           :schema $ quote $ Fn (List T)
             -> $ List CurvePoint
             :generics T
-        'point-v3 $ %{} 'CodeEntry (:doc |)
+        'point-v3 $ %{} 'CodeEntry
           :code $ quote $ defn point-v3 (point)
             if (list? point)
               position->v3 $ decode-map-as point $ List Number
               position->v3 $ lagopus.math/require-v3 point
-          :examples $ []
           :schema $ quote $ Fn T (-> quaternion.vector/V3) (:generics T) (:open :decode)
           :tests $ [] $ %{} 'TestEntry (:name |checks-legacy-coordinate-lists)
             :code $ quote $ do
@@ -2166,17 +2016,15 @@
                   , :accepted
                 fn (_) :rejected
             :tags $ #{} :unit
-        'polyline-opt $ %{} 'CodeEntry (:doc |)
+        'polyline-opt $ %{} 'CodeEntry
           :code $ quote $ defn polyline-opt (v) v
-          :examples $ []
           :schema $ quote $ Fn PolylineOptionValue (-> PolylineOptionValue)
-        'polylines-attribute $ %{} 'CodeEntry (:doc |)
+        'polylines-attribute $ %{} 'CodeEntry
           :code $ quote $ defn polylines-attribute (vertex idx)
             match vertex $
               :vertex position brush direction width
               match idx (0 position) (1 brush) (2 direction) (3 width)
                 _ $ raise "|Invalid polyline attribute index"
-          :examples $ []
           :schema $ quote $ Fn PolylineVertex Number (-> lagopus.alias/VertexAttribute)
           :tests $ [] $ %{} 'TestEntry (:name |keeps-position-and-direction-buffer-slots)
             :code $ quote $ let
@@ -2190,15 +2038,14 @@
               assert= direction $ polylines-marked-attribute marked 2
               assert= 9 $ polylines-marked-attribute marked 4
             :tags $ #{} :unit
-        'polylines-marked-attribute $ %{} 'CodeEntry (:doc |)
+        'polylines-marked-attribute $ %{} 'CodeEntry
           :code $ quote $ defn polylines-marked-attribute (vertex idx)
             match vertex $
               :vertex position brush direction width mark
               match idx (0 position) (1 brush) (2 direction) (3 width) (4 mark)
                 _ $ raise "|Invalid polyline attribute index"
-          :examples $ []
           :schema $ quote $ Fn MarkedPolylineVertex Number (-> lagopus.alias/VertexAttribute)
-        'position->v3 $ %{} 'CodeEntry (:doc |)
+        'position->v3 $ %{} 'CodeEntry
           :code $ quote $ defn position->v3 (position)
             match position
               (V3 point) point
@@ -2207,39 +2054,32 @@
                   .unwrap $ nth values 0
                   .unwrap $ nth values 1
                   .unwrap $ nth values 2
-          :examples $ []
           :schema $ quote $ Fn PointPosition (-> quaternion.vector/V3)
-        'read-curve-point $ %{} 'CodeEntry (:doc |)
+        'read-curve-point $ %{} 'CodeEntry
           :code $ quote $ defn read-curve-point (raw)
             CurvePoint :position (curve-position raw) :width (curve-width raw) :enum-source? $ enum? raw
-          :examples $ []
           :schema $ quote $ Fn T (-> CurvePoint) (:generics T) (:open :decode)
-        'wgsl-curves $ %{} 'CodeEntry (:doc |)
+        'wgsl-curves $ %{} 'CodeEntry
           :code $ quote $ def wgsl-curves (inline-shader |curves)
-          :examples $ []
           :schema $ quote String
-        'wgsl-polylines $ %{} 'CodeEntry (:doc |)
+        'wgsl-polylines $ %{} 'CodeEntry
           :code $ quote $ def wgsl-polylines (inline-shader |polylines)
-          :examples $ []
           :schema $ quote String
-        'wgsl-polylines-marked $ %{} 'CodeEntry (:doc |)
+        'wgsl-polylines-marked $ %{} 'CodeEntry
           :code $ quote $ def wgsl-polylines-marked (inline-shader |polylines-marked)
-          :examples $ []
           :schema $ quote String
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.comp.curves
-          :require
-            lagopus.config :refer $ inline-shader
-            lagopus.alias :refer $ object group object-writer-with present-option
-            quaternion.vector :refer $ &v+ v-cross v-scale v-dot &v- v3
-            lagopus.comp.stitch :refer $ comp-stitch
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.comp.curves $ :require
+          lagopus.config :refer $ inline-shader
+          lagopus.alias :refer $ object group object-writer-with present-option
+          quaternion.vector :refer $ &v+ v-cross v-scale v-dot &v- v3
+          lagopus.comp.stitch :refer $ comp-stitch
     'lagopus.comp.optics-demos $ %{} 'FileEntry
       :defs $ {}
-        '*scene-cache $ %{} 'CodeEntry (:doc |)
+        '*scene-cache $ %{} 'CodeEntry
           :code $ quote $ defref *scene-cache ({})
-          :examples $ []
           :schema $ quote $ Ref (Map Tag JsObject)
-        'all-hud-tabs $ %{} 'CodeEntry (:doc |)
+        'all-hud-tabs $ %{} 'CodeEntry
           :code $ quote $ def all-hud-tabs
             concat
               map optical-demos $ fn (spec)
@@ -2248,32 +2088,27 @@
               map classic-tab-ids $ fn (t)
                 fn-type $ Fn Tag $ -> HudTabItem
                 hud-tab t (to-string t) :classic
-          :examples $ []
           :schema $ quote $ List HudTabItem
-        'all-valid-tab-ids $ %{} 'CodeEntry (:doc |)
+        'all-valid-tab-ids $ %{} 'CodeEntry
           :code $ quote $ def all-valid-tab-ids
             map all-hud-tabs $ fn (item)
               fn-type $ Fn HudTabItem $ -> Tag
               :id item
-          :examples $ []
           :schema $ quote $ List Tag
-        'classic-tab-ids $ %{} 'CodeEntry (:doc |)
+        'classic-tab-ids $ %{} 'CodeEntry
           :code $ quote $ def classic-tab-ids ([] :control)
-          :examples $ []
           :schema $ quote $ List Tag
-        'clear-optical-cache! $ %{} 'CodeEntry (:doc |)
+        'clear-optical-cache! $ %{} 'CodeEntry
           :code $ quote $ defn clear-optical-cache! () (dispose-all-scenes!)
             reset! *scene-cache $ {}
             , &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
-        'find-optical-demo $ %{} 'CodeEntry (:doc |)
+        'find-optical-demo $ %{} 'CodeEntry
           :code $ quote $ defn find-optical-demo (tab) (find-demo optical-demos tab)
-          :examples $ []
           :schema $ quote $ Fn Tag
             -> $ Option OpticalDemoSpec
-        'get-or-create-optical-scene! $ %{} 'CodeEntry (:doc |)
+        'get-or-create-optical-scene! $ %{} 'CodeEntry
           :code $ quote $ defn get-or-create-optical-scene! (tab)
             match (get @*scene-cache tab)
               (:some cached) (Some cached)
@@ -2285,12 +2120,11 @@
                         scene $ create-optical-demo! spec
                       swap! *scene-cache assoc tab scene
                       Some scene
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn Tag
             -> $ Option JsObject
             :features :io :js-ffi :state
-        'optical-demos $ %{} 'CodeEntry (:doc |)
+        'optical-demos $ %{} 'CodeEntry
           :code $ quote $ def optical-demos
             []
               optical-demo :water-scatter "|散射水面" wgsl-water-scatter 32768 $ [] (param-spec :wave_amp "|波幅" 18.0 4.0 42.0 0.5) (param-spec :dispersion "|色散" 1.25 0.0 2.8 0.05) (param-spec :speed "|流速" 1.0 0.0 2.5 0.05) (param-spec :caustics "|焦散" 1.15 0.0 2.5 0.05)
@@ -2338,6 +2172,8 @@
               demo-spec :celestial-star-palace-vr "|云海天宫·周天星斗大阵 VR" :orig-180 wgsl-celestial-star-palace-vr 1536 false 135.0 $ [] (param-spec :tactic "|巡礼分镜" 0.0 0.0 5.0 1.0) (param-spec :star_glow "|星辉亮度" 1.05 0.3 2.2 0.05) (param-spec :beat_pulse "|音律脉动" 1.0 0.0 2.0 0.05) (param-spec :ring_scale "|浑天尺度" 1.0 0.6 1.5 0.05) (param-spec :speed "|演化速度" 1.0 0.0 2.5 0.05)
               demo-spec :oneill-ringworld-dock-vr "|星环船坞·奥尼尔深空巨构 VR" :orig-180 wgsl-oneill-ringworld-dock-vr 1536 false 135.0 $ [] (param-spec :tactic "|航段分镜" 0.0 0.0 5.0 1.0) (param-spec :fleet_glow "|舰灯亮度" 1.05 0.3 2.2 0.05) (param-spec :beat_pulse "|信标节拍" 1.0 0.0 2.0 0.05) (param-spec :spin_rate "|巨构自转" 1.0 0.2 2.2 0.05) (param-spec :speed "|航行速度" 1.0 0.0 2.5 0.05)
               demo-spec :spatial-cards-showcase-vr "|空间魔方与多态公式卡片工坊 VR" :orig-180 wgsl-spatial-cards-showcase-vr 64 false 135.0 $ [] (param-spec :card_mode "|卡片布局主题" 0.0 0.0 3.0 1.0) (param-spec :card_scale "|卡片尺寸" 1.0 0.6 1.5 0.05) (param-spec :glass_opacity "|毛玻璃不透明度" 0.88 0.35 1.0 0.05) (param-spec :leader_glow "|三维引线亮度" 1.0 0.0 1.5 0.05) (param-spec :speed "|公式演示速度" 1.0 0.0 2.5 0.05)
+              demo-spec :rubiks-tutor-vr "|三维魔方空间数学 VR 讲堂" :orig-180 wgsl-rubiks-tutor-vr 256 false 135.0 $ [] (param-spec :xray "|半透明透视" 1.0 0.0 1.8 0.05) (param-spec :explode_boost "|拆解间距" 0.0 0.0 1.0 0.02) (param-spec :mirror_gain "|背视镜显示" 1.0 0.0 1.2 0.05) (param-spec :sheet_tilt "|讲义倾角" 1.0 0.3 1.6 0.05) (param-spec :time_offset "|章节跳转秒" 0.0 0.0 1230.0 5.0)
+              demo-spec :alpine-forest-vr "|万顷林海光追穿行 VR" :orig-180 wgsl-alpine-forest-vr 2048 false 135.0 $ [] (param-spec :flight_mode "|飞行航线章节" 0.0 0.0 2.0 1.0) (param-spec :wind_speed "|风场强度 w" 0.48 0.0 1.5 0.05) (param-spec :veil_mist "|Veil 丁达尔雾" 1.05 0.0 2.0 0.05) (param-spec :foliage_density "|林冠与针叶密度" 1.0 0.55 1.45 0.05) (param-spec :speed "|巡航飞行速度" 1.0 0.0 2.5 0.05)
               demo-spec :hyper-knot-geodesics-vr "|四维六百胞体·纽结流光阵 VR" :highdim wgsl-hyper-knot-geodesics-vr 1536 false 135.0 $ [] (param-spec :tactic "|拓扑流形" 0.0 0.0 5.0 1.0) (param-spec :shuttle_glow "|晶梭亮度" 1.05 0.3 2.2 0.05) (param-spec :beat_pulse "|节拍共振" 1.0 0.0 2.0 0.05) (param-spec :knot_scale "|流形尺度" 1.0 0.6 1.5 0.05) (param-spec :speed "|测地流速" 1.0 0.0 2.5 0.05)
               demo-spec :calabi-yau-quintic "|六维卡拉比-丘流形" :highdim wgsl-calabi-yau-quintic 32768 false 135.0 $ [] (param-spec :degree "|流形阶数" 5.0 3.0 7.0 1.0) (param-spec :rot6d "|六维旋速" 1.0 0.0 2.5 0.05) (param-spec :filigree "|全纯镂空" 0.85 0.0 2.0 0.05) (param-spec :glow "|金脉辉光" 1.2 0.3 2.5 0.05) (param-spec :speed "|演化速度" 0.85 0.0 2.5 0.05)
               demo-spec :polytope-120cell "|四维正一百二十胞体" :highdim wgsl-polytope-120cell 32768 false 135.0 $ [] (param-spec :tube "|棱架粗细" 1.0 0.4 2.2 0.05) (param-spec :membrane "|胞膜虹彩" 0.65 0.0 1.5 0.05) (param-spec :rot4d "|四维等倾旋" 1.0 0.0 2.5 0.05) (param-spec :glow "|晶顶辉光" 1.2 0.3 2.5 0.05) (param-spec :speed "|演化速度" 0.85 0.0 2.5 0.05)
@@ -2345,235 +2181,186 @@
               demo-spec :clifford-duoprism "|四维克利福德双环" :highdim wgsl-clifford-duoprism 32768 false 135.0 $ [] (param-spec :shells "|嵌套层数" 3.0 2.0 5.0 1.0) (param-spec :filigree "|斜航镂空" 1.0 0.2 1.8 0.05) (param-spec :rot4d "|四维翻转" 1.0 0.0 2.5 0.05) (param-spec :glow "|釉面辉光" 1.15 0.3 2.5 0.05) (param-spec :speed "|演化速度" 0.85 0.0 2.5 0.05)
               demo-spec :hyperbolic-4d-honeycomb "|闵氏四维双曲蜂巢" :highdim wgsl-hyperbolic-4d-honeycomb 24576 false 135.0 $ [] (param-spec :aperture "|穹拱柱宽" 1.0 0.5 1.8 0.05) (param-spec :curvature "|洛伦兹曲率" 1.0 0.88 1.18 0.01) (param-spec :glow "|视界辉光" 1.2 0.3 2.5 0.05) (param-spec :speed "|推进速度" 0.85 0.0 2.5 0.05)
               demo-spec :riemann-minimal-helicoid "|四维极小曲面花萼" :highdim wgsl-riemann-minimal-helicoid 32768 false 135.0 $ [] (param-spec :bonnet "|Bonnet相变" 1.0 0.0 2.5 0.05) (param-spec :genus "|亏格密度" 1.0 0.6 1.7 0.05) (param-spec :iridescence "|琉璃虹彩" 1.15 0.0 2.2 0.05) (param-spec :glow "|玉质透光" 1.15 0.3 2.5 0.05) (param-spec :speed "|演化速度" 0.85 0.0 2.5 0.05)
-          :examples $ []
           :schema $ quote $ List OpticalDemoSpec
-        'optical-tab? $ %{} 'CodeEntry (:doc |)
+        'optical-tab? $ %{} 'CodeEntry
           :code $ quote $ defn optical-tab? (tab)
             match (find-optical-demo tab)
               (:some _) true
               (:none) false
-          :examples $ []
           :schema $ quote $ Fn Tag (-> Bool)
-        'wgsl-apollonian-cathedral $ %{} 'CodeEntry (:doc |)
+        'wgsl-alpine-forest-vr $ %{} 'CodeEntry
+          :code $ quote $ def wgsl-alpine-forest-vr (inline-shader |demo-alpine-forest-vr)
+          :schema $ quote String
+        'wgsl-apollonian-cathedral $ %{} 'CodeEntry
           :code $ quote $ def wgsl-apollonian-cathedral (inline-shader |demo-apollonian-cathedral)
-          :examples $ []
           :schema $ quote String
-        'wgsl-apollonian-twist $ %{} 'CodeEntry (:doc |)
+        'wgsl-apollonian-twist $ %{} 'CodeEntry
           :code $ quote $ def wgsl-apollonian-twist (inline-shader |demo-apollonian-twist)
-          :examples $ []
           :schema $ quote String
-        'wgsl-bamboo-mist-vr $ %{} 'CodeEntry (:doc |)
+        'wgsl-bamboo-mist-vr $ %{} 'CodeEntry
           :code $ quote $ def wgsl-bamboo-mist-vr (inline-shader |demo-bamboo-mist-vr)
-          :examples $ []
           :schema $ quote String
-        'wgsl-biolum-abyss-360 $ %{} 'CodeEntry (:doc |)
+        'wgsl-biolum-abyss-360 $ %{} 'CodeEntry
           :code $ quote $ def wgsl-biolum-abyss-360 (inline-shader |demo-biolum-abyss-360)
-          :examples $ []
           :schema $ quote String
-        'wgsl-blackhole-lens $ %{} 'CodeEntry (:doc |)
+        'wgsl-blackhole-lens $ %{} 'CodeEntry
           :code $ quote $ def wgsl-blackhole-lens (inline-shader |demo-blackhole-lens)
-          :examples $ []
           :schema $ quote String
-        'wgsl-calabi-yau-quintic $ %{} 'CodeEntry (:doc |)
+        'wgsl-calabi-yau-quintic $ %{} 'CodeEntry
           :code $ quote $ def wgsl-calabi-yau-quintic (inline-shader |demo-calabi-yau-quintic)
-          :examples $ []
           :schema $ quote String
-        'wgsl-cathedral-glass-vr $ %{} 'CodeEntry (:doc |)
+        'wgsl-cathedral-glass-vr $ %{} 'CodeEntry
           :code $ quote $ def wgsl-cathedral-glass-vr (inline-shader |demo-cathedral-glass-vr)
-          :examples $ []
           :schema $ quote String
-        'wgsl-celestial-star-palace-vr $ %{} 'CodeEntry (:doc |)
+        'wgsl-celestial-star-palace-vr $ %{} 'CodeEntry
           :code $ quote $ def wgsl-celestial-star-palace-vr (inline-shader |demo-celestial-star-palace-vr)
-          :examples $ []
           :schema $ quote String
-        'wgsl-christmas-plaza-202m-vr $ %{} 'CodeEntry (:doc |)
+        'wgsl-christmas-plaza-202m-vr $ %{} 'CodeEntry
           :code $ quote $ def wgsl-christmas-plaza-202m-vr (inline-shader |demo-christmas-plaza-202m-vr)
-          :examples $ []
           :schema $ quote String
-        'wgsl-christmas-plaza-vr $ %{} 'CodeEntry (:doc |)
+        'wgsl-christmas-plaza-vr $ %{} 'CodeEntry
           :code $ quote $ def wgsl-christmas-plaza-vr (inline-shader |demo-christmas-plaza-vr)
-          :examples $ []
           :schema $ quote String
-        'wgsl-circuit-trench $ %{} 'CodeEntry (:doc |)
+        'wgsl-circuit-trench $ %{} 'CodeEntry
           :code $ quote $ def wgsl-circuit-trench (inline-shader |demo-circuit-trench)
-          :examples $ []
           :schema $ quote String
-        'wgsl-clifford-duoprism $ %{} 'CodeEntry (:doc |)
+        'wgsl-clifford-duoprism $ %{} 'CodeEntry
           :code $ quote $ def wgsl-clifford-duoprism (inline-shader |demo-clifford-duoprism)
-          :examples $ []
           :schema $ quote String
-        'wgsl-crystal-sculpture $ %{} 'CodeEntry (:doc |)
+        'wgsl-crystal-sculpture $ %{} 'CodeEntry
           :code $ quote $ def wgsl-crystal-sculpture (inline-shader |demo-crystal-sculpture)
-          :examples $ []
           :schema $ quote String
-        'wgsl-curl-aurora $ %{} 'CodeEntry (:doc |)
+        'wgsl-curl-aurora $ %{} 'CodeEntry
           :code $ quote $ def wgsl-curl-aurora (inline-shader |demo-curl-aurora)
-          :examples $ []
           :schema $ quote String
-        'wgsl-cyclone-sphere $ %{} 'CodeEntry (:doc |)
+        'wgsl-cyclone-sphere $ %{} 'CodeEntry
           :code $ quote $ def wgsl-cyclone-sphere (inline-shader |demo-cyclone-sphere)
-          :examples $ []
           :schema $ quote String
-        'wgsl-dyson-orb-360 $ %{} 'CodeEntry (:doc |)
+        'wgsl-dyson-orb-360 $ %{} 'CodeEntry
           :code $ quote $ def wgsl-dyson-orb-360 (inline-shader |demo-dyson-orb-360)
-          :examples $ []
           :schema $ quote String
-        'wgsl-e8-gosset-lattice $ %{} 'CodeEntry (:doc |)
+        'wgsl-e8-gosset-lattice $ %{} 'CodeEntry
           :code $ quote $ def wgsl-e8-gosset-lattice (inline-shader |demo-e8-gosset-lattice)
-          :examples $ []
           :schema $ quote String
-        'wgsl-escher-lattice $ %{} 'CodeEntry (:doc |)
+        'wgsl-escher-lattice $ %{} 'CodeEntry
           :code $ quote $ def wgsl-escher-lattice (inline-shader |demo-escher-lattice)
-          :examples $ []
           :schema $ quote String
-        'wgsl-fractal-zoom $ %{} 'CodeEntry (:doc |)
+        'wgsl-fractal-zoom $ %{} 'CodeEntry
           :code $ quote $ def wgsl-fractal-zoom (inline-shader |demo-fractal-zoom)
-          :examples $ []
           :schema $ quote String
-        'wgsl-gyroid-cathedral $ %{} 'CodeEntry (:doc |)
+        'wgsl-gyroid-cathedral $ %{} 'CodeEntry
           :code $ quote $ def wgsl-gyroid-cathedral (inline-shader |demo-gyroid-cathedral)
-          :examples $ []
           :schema $ quote String
-        'wgsl-gyroid-reef $ %{} 'CodeEntry (:doc |)
+        'wgsl-gyroid-reef $ %{} 'CodeEntry
           :code $ quote $ def wgsl-gyroid-reef (inline-shader |demo-gyroid-reef)
-          :examples $ []
           :schema $ quote String
-        'wgsl-hopf-fibration $ %{} 'CodeEntry (:doc |)
+        'wgsl-hopf-fibration $ %{} 'CodeEntry
           :code $ quote $ def wgsl-hopf-fibration (inline-shader |demo-hopf-fibration)
-          :examples $ []
           :schema $ quote String
-        'wgsl-hyper-knot-geodesics-vr $ %{} 'CodeEntry (:doc |)
+        'wgsl-hyper-knot-geodesics-vr $ %{} 'CodeEntry
           :code $ quote $ def wgsl-hyper-knot-geodesics-vr (inline-shader |demo-hyper-knot-geodesics-vr)
-          :examples $ []
           :schema $ quote String
-        'wgsl-hyperbolic-4d-honeycomb $ %{} 'CodeEntry (:doc |)
+        'wgsl-hyperbolic-4d-honeycomb $ %{} 'CodeEntry
           :code $ quote $ def wgsl-hyperbolic-4d-honeycomb (inline-shader |demo-hyperbolic-4d-honeycomb)
-          :examples $ []
           :schema $ quote String
-        'wgsl-hyperbolic-dome $ %{} 'CodeEntry (:doc |)
+        'wgsl-hyperbolic-dome $ %{} 'CodeEntry
           :code $ quote $ def wgsl-hyperbolic-dome (inline-shader |demo-hyperbolic-dome)
-          :examples $ []
           :schema $ quote String
-        'wgsl-jellyfish-bloom-vr $ %{} 'CodeEntry (:doc |)
+        'wgsl-jellyfish-bloom-vr $ %{} 'CodeEntry
           :code $ quote $ def wgsl-jellyfish-bloom-vr (inline-shader |demo-jellyfish-bloom-vr)
-          :examples $ []
           :schema $ quote String
-        'wgsl-kaliset-sanctuary $ %{} 'CodeEntry (:doc |)
+        'wgsl-kaliset-sanctuary $ %{} 'CodeEntry
           :code $ quote $ def wgsl-kaliset-sanctuary (inline-shader |demo-kaliset-sanctuary)
-          :examples $ []
           :schema $ quote String
-        'wgsl-kinetic-orrery-vr $ %{} 'CodeEntry (:doc |)
+        'wgsl-kinetic-orrery-vr $ %{} 'CodeEntry
           :code $ quote $ def wgsl-kinetic-orrery-vr (inline-shader |demo-kinetic-orrery-vr)
-          :examples $ []
           :schema $ quote String
-        'wgsl-kleinian-limit $ %{} 'CodeEntry (:doc |)
+        'wgsl-kleinian-limit $ %{} 'CodeEntry
           :code $ quote $ def wgsl-kleinian-limit (inline-shader |demo-kleinian-limit)
-          :examples $ []
           :schema $ quote String
-        'wgsl-lorenz-attractor $ %{} 'CodeEntry (:doc |)
+        'wgsl-lorenz-attractor $ %{} 'CodeEntry
           :code $ quote $ def wgsl-lorenz-attractor (inline-shader |demo-lorenz-attractor)
-          :examples $ []
           :schema $ quote String
-        'wgsl-mandelbox-vault $ %{} 'CodeEntry (:doc |)
+        'wgsl-mandelbox-vault $ %{} 'CodeEntry
           :code $ quote $ def wgsl-mandelbox-vault (inline-shader |demo-mandelbox-vault)
-          :examples $ []
           :schema $ quote String
-        'wgsl-menger-tunnel $ %{} 'CodeEntry (:doc |)
+        'wgsl-menger-tunnel $ %{} 'CodeEntry
           :code $ quote $ def wgsl-menger-tunnel (inline-shader |demo-menger-tunnel)
-          :examples $ []
           :schema $ quote String
-        'wgsl-mesh-nebula $ %{} 'CodeEntry (:doc |)
+        'wgsl-mesh-nebula $ %{} 'CodeEntry
           :code $ quote $ def wgsl-mesh-nebula (inline-shader |demo-mesh-nebula)
-          :examples $ []
           :schema $ quote String
-        'wgsl-mirror-lattice-360 $ %{} 'CodeEntry (:doc |)
+        'wgsl-mirror-lattice-360 $ %{} 'CodeEntry
           :code $ quote $ def wgsl-mirror-lattice-360 (inline-shader |demo-mirror-lattice-360)
-          :examples $ []
           :schema $ quote String
-        'wgsl-nebula-flight $ %{} 'CodeEntry (:doc |)
+        'wgsl-nebula-flight $ %{} 'CodeEntry
           :code $ quote $ def wgsl-nebula-flight (inline-shader |demo-nebula-flight)
-          :examples $ []
           :schema $ quote String
-        'wgsl-oneill-ringworld-dock-vr $ %{} 'CodeEntry (:doc |)
+        'wgsl-oneill-ringworld-dock-vr $ %{} 'CodeEntry
           :code $ quote $ def wgsl-oneill-ringworld-dock-vr (inline-shader |demo-oneill-ringworld-dock-vr)
-          :examples $ []
           :schema $ quote String
-        'wgsl-polytope-120cell $ %{} 'CodeEntry (:doc |)
+        'wgsl-polytope-120cell $ %{} 'CodeEntry
           :code $ quote $ def wgsl-polytope-120cell (inline-shader |demo-polytope-120cell)
-          :examples $ []
           :schema $ quote String
-        'wgsl-prism-chamber $ %{} 'CodeEntry (:doc |)
+        'wgsl-prism-chamber $ %{} 'CodeEntry
           :code $ quote $ def wgsl-prism-chamber (inline-shader |demo-prism-chamber)
-          :examples $ []
           :schema $ quote String
-        'wgsl-quantum-orbital $ %{} 'CodeEntry (:doc |)
+        'wgsl-quantum-orbital $ %{} 'CodeEntry
           :code $ quote $ def wgsl-quantum-orbital (inline-shader |demo-quantum-orbital)
-          :examples $ []
           :schema $ quote String
-        'wgsl-quaternion-julia $ %{} 'CodeEntry (:doc |)
+        'wgsl-quaternion-julia $ %{} 'CodeEntry
           :code $ quote $ def wgsl-quaternion-julia (inline-shader |demo-quaternion-julia)
-          :examples $ []
           :schema $ quote String
-        'wgsl-ribbon-prism $ %{} 'CodeEntry (:doc |)
+        'wgsl-ribbon-prism $ %{} 'CodeEntry
           :code $ quote $ def wgsl-ribbon-prism (inline-shader |demo-ribbon-prism)
-          :examples $ []
           :schema $ quote String
-        'wgsl-riemann-minimal-helicoid $ %{} 'CodeEntry (:doc |)
+        'wgsl-riemann-minimal-helicoid $ %{} 'CodeEntry
           :code $ quote $ def wgsl-riemann-minimal-helicoid (inline-shader |demo-riemann-minimal-helicoid)
-          :examples $ []
           :schema $ quote String
-        'wgsl-schottky-arch $ %{} 'CodeEntry (:doc |)
+        'wgsl-rubiks-tutor-vr $ %{} 'CodeEntry
+          :code $ quote $ def wgsl-rubiks-tutor-vr (inline-shader |demo-rubiks-tutor-vr)
+          :schema $ quote String
+        'wgsl-schottky-arch $ %{} 'CodeEntry
           :code $ quote $ def wgsl-schottky-arch (inline-shader |demo-schottky-arch)
-          :examples $ []
           :schema $ quote String
-        'wgsl-sierpinski-vault $ %{} 'CodeEntry (:doc |)
+        'wgsl-sierpinski-vault $ %{} 'CodeEntry
           :code $ quote $ def wgsl-sierpinski-vault (inline-shader |demo-sierpinski-vault)
-          :examples $ []
           :schema $ quote String
-        'wgsl-spatial-cards-showcase-vr $ %{} 'CodeEntry (:doc |)
+        'wgsl-spatial-cards-showcase-vr $ %{} 'CodeEntry
           :code $ quote $ def wgsl-spatial-cards-showcase-vr (inline-shader |demo-spatial-cards-showcase-vr)
-          :examples $ []
           :schema $ quote String
-        'wgsl-torii-lantern-vr $ %{} 'CodeEntry (:doc |)
+        'wgsl-torii-lantern-vr $ %{} 'CodeEntry
           :code $ quote $ def wgsl-torii-lantern-vr (inline-shader |demo-torii-lantern-vr)
-          :examples $ []
           :schema $ quote String
-        'wgsl-truchet-tubes $ %{} 'CodeEntry (:doc |)
+        'wgsl-truchet-tubes $ %{} 'CodeEntry
           :code $ quote $ def wgsl-truchet-tubes (inline-shader |demo-truchet-tubes)
-          :examples $ []
           :schema $ quote String
-        'wgsl-tyndall-beams $ %{} 'CodeEntry (:doc |)
+        'wgsl-tyndall-beams $ %{} 'CodeEntry
           :code $ quote $ def wgsl-tyndall-beams (inline-shader |demo-tyndall-beams)
-          :examples $ []
           :schema $ quote String
-        'wgsl-voronoi-cavern $ %{} 'CodeEntry (:doc |)
+        'wgsl-voronoi-cavern $ %{} 'CodeEntry
           :code $ quote $ def wgsl-voronoi-cavern (inline-shader |demo-voronoi-cavern)
-          :examples $ []
           :schema $ quote String
-        'wgsl-water-scatter $ %{} 'CodeEntry (:doc |)
+        'wgsl-water-scatter $ %{} 'CodeEntry
           :code $ quote $ def wgsl-water-scatter (inline-shader |demo-water-scatter)
-          :examples $ []
           :schema $ quote String
-        'wgsl-xianxia-sword-array-vr $ %{} 'CodeEntry (:doc |)
+        'wgsl-xianxia-sword-array-vr $ %{} 'CodeEntry
           :code $ quote $ def wgsl-xianxia-sword-array-vr (inline-shader |demo-xianxia-sword-array-vr)
-          :examples $ []
           :schema $ quote String
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.comp.optics-demos
-          :require
-            lagopus.config :refer $ inline-shader
-            lagopus.optics :refer $ ParamSpec OpticalDemoSpec HudTabItem param-spec demo-spec optical-demo mesh-demo hud-tab find-demo create-optical-demo! dispose-all-scenes!
-            lagopus.dsl :refer $ recipe dsl-demo
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.comp.optics-demos $ :require
+          lagopus.config :refer $ inline-shader
+          lagopus.optics :refer $ ParamSpec OpticalDemoSpec HudTabItem param-spec demo-spec optical-demo mesh-demo hud-tab find-demo create-optical-demo! dispose-all-scenes!
+          lagopus.dsl :refer $ recipe dsl-demo
     'lagopus.comp.plate $ %{} 'FileEntry
       :defs $ {}
-        'PlateOptionValue $ %{} 'CodeEntry (:doc |)
+        'PlateOptionValue $ %{} 'CodeEntry
           :code $ quote $ defunion PlateOptionValue Bool Number String Tag quaternion.vector/V3
             Fn quaternion.vector/V3 $ -> quaternion.vector/V3
             List PlateOptionValue
             Map Tag PlateOptionValue
-          :examples $ []
           :schema $ quote UnionDef
-        'calc-ratio $ %{} 'CodeEntry (:doc |)
+        'calc-ratio $ %{} 'CodeEntry
           :code $ quote $ defn calc-ratio (p)
             let
                 x $ .unwrap $ nth p 0
@@ -2583,9 +2370,8 @@
                 radian $ browser/atan2 py px
               * 0.5 $ * sqrt-3 $ cos
                 - radian $ / &PI 6
-          :examples $ []
           :schema $ quote $ Fn (List Number) (-> Number)
-        'comp-plate $ %{} 'CodeEntry (:doc |)
+        'comp-plate $ %{} 'CodeEntry
           :code $ quote $ defn comp-plate (options)
             let
                 base $ lagopus.math/require-v3 $ match
@@ -2700,27 +2486,22 @@
                 :get-params $ lagopus.alias/opt $ fn ()
                   fn-type $ Fn (-> JsValue) (:features :js-ffi)
                   js-value:from $ calcit.js/to-js-data $ .append color chromatism
-          :examples $ []
           :schema $ quote $ Fn (Map Tag PlateOptionValue) (-> JsObject) (:features :io :js-ffi :state) (:open :decode)
-        'plate-opt $ %{} 'CodeEntry (:doc |)
+        'plate-opt $ %{} 'CodeEntry
           :code $ quote $ defn plate-opt (v) v
-          :examples $ []
           :schema $ quote $ Fn PlateOptionValue (-> PlateOptionValue)
-        'sqrt-3 $ %{} 'CodeEntry (:doc |)
+        'sqrt-3 $ %{} 'CodeEntry
           :code $ quote $ def sqrt-3 (sqrt 3)
-          :examples $ []
           :schema $ quote Number
-        'wgsl-plate $ %{} 'CodeEntry (:doc |)
+        'wgsl-plate $ %{} 'CodeEntry
           :code $ quote $ def wgsl-plate (inline-shader |plate)
-          :examples $ []
           :schema $ quote String
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.comp.plate
-          :require
-            lagopus.config :refer $ inline-shader
-            lagopus.alias :refer $ object present-option
-            quaternion.vector :refer $ &v+ v-cross v-scale v-dot &v- v-length v3 v+
-            lagopus.browser :as browser
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.comp.plate $ :require
+          lagopus.config :refer $ inline-shader
+          lagopus.alias :refer $ object present-option
+          quaternion.vector :refer $ &v+ v-cross v-scale v-dot &v- v-length v3 v+
+          lagopus.browser :as browser
     'lagopus.comp.sphere $ %{} 'FileEntry
       :defs $ {}
         'build-sphere-triangles $ %{} 'CodeEntry
@@ -2749,7 +2530,6 @@
                   build-sphere-triangles base radius (dec depth) *counter p1 p01 p12
                   build-sphere-triangles base radius (dec depth) *counter p2 p02 p12
                   build-sphere-triangles base radius (dec depth) *counter p01 p12 p02
-          :examples $ []
           :schema $ quote $ Fn quaternion.vector/V3 Number Number (Ref Number) quaternion.vector/V3 quaternion.vector/V3 quaternion.vector/V3
             -> $ List lagopus.alias/IndexedMesh
             :features :state
@@ -2779,7 +2559,7 @@
                 [] 1 1 1 2 2 2 3 3 3 4 4 4
                 , @indices
               assert= 5 @counter
-        'comp-sphere $ %{} 'CodeEntry (:doc |)
+        'comp-sphere $ %{} 'CodeEntry
           :code $ quote $ defn comp-sphere (options)
             let
                 base $ lagopus.math/require-v3 $ match
@@ -2824,9 +2604,8 @@
                 :get-params $ lagopus.alias/opt $ fn ()
                   fn-type $ Fn (-> JsValue) (:features :js-ffi)
                   js-value:from $ calcit.js/to-js-data $ .append color 1
-          :examples $ []
           :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue) (-> JsObject) (:features :io :js-ffi :state)
-        'pick-radian-middle $ %{} 'CodeEntry (:doc |)
+        'pick-radian-middle $ %{} 'CodeEntry
           :code $ quote $ defn pick-radian-middle (p0 p1)
             let
                 p-mid $ v-scale (&v+ p0 p1) 0.5
@@ -2834,9 +2613,8 @@
                 ratio $ &/ 1 l
                 p-mid-unit $ v-scale p-mid ratio
               , p-mid-unit
-          :examples $ []
           :schema $ quote $ Fn quaternion.vector/V3 quaternion.vector/V3 (-> quaternion.vector/V3)
-        'unit-triangles $ %{} 'CodeEntry (:doc |)
+        'unit-triangles $ %{} 'CodeEntry
           :code $ quote $ def unit-triangles
             []
               [] (v3 1 0 0) (v3 0 1 0) (v3 0 0 1)
@@ -2847,39 +2625,33 @@
               [] (v3 -1 0 0) (v3 0 1 0) (v3 0 0 -1)
               [] (v3 -1 0 0) (v3 0 -1 0) (v3 0 0 1)
               [] (v3 -1 0 0) (v3 0 -1 0) (v3 0 0 -1)
-          :examples $ []
           :schema $ quote $ List (List quaternion.vector/V3)
-        'wgsl-sphere $ %{} 'CodeEntry (:doc |)
+        'wgsl-sphere $ %{} 'CodeEntry
           :code $ quote $ def wgsl-sphere (inline-shader |sphere)
-          :examples $ []
           :schema $ quote String
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.comp.sphere
-          :require
-            lagopus.config :refer $ inline-shader
-            lagopus.alias :refer $ object present-option
-            quaternion.vector :refer $ &v+ v-cross v-scale v-dot &v- v-length v3
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.comp.sphere $ :require
+          lagopus.config :refer $ inline-shader
+          lagopus.alias :refer $ object present-option
+          quaternion.vector :refer $ &v+ v-cross v-scale v-dot &v- v-length v3
     'lagopus.comp.spots $ %{} 'FileEntry
       :defs $ {}
-        'BubbleVertex $ %{} 'CodeEntry (:doc |)
+        'BubbleVertex $ %{} 'CodeEntry
           :code $ quote $ defstruct BubbleVertex
             :position $ List Number
             :arm $ List Number
             :radian Number
-          :examples $ []
           :schema $ quote StructDef
-        'SpotVertex $ %{} 'CodeEntry (:doc |)
+        'SpotVertex $ %{} 'CodeEntry
           :code $ quote $ defenum SpotVertex (:vertex lagopus.alias/VertexAttribute lagopus.alias/VertexAttribute Number Number Number Number Number)
-          :examples $ []
           :schema $ quote EnumDef
-        'bubble-attribute $ %{} 'CodeEntry (:doc |)
+        'bubble-attribute $ %{} 'CodeEntry
           :code $ quote $ defn bubble-attribute (vertex idx)
             match idx
               0 $ :position vertex
               1 $ :arm vertex
               2 $ :radian vertex
               _ $ raise "|Invalid bubble attribute index"
-          :examples $ []
           :schema $ quote $ Fn BubbleVertex Number (-> lagopus.alias/VertexAttribute)
           :tests $ []
             %{} 'TestEntry (:name |packs-position-arm-and-angle-in-buffer-order)
@@ -2917,14 +2689,13 @@
                 assert= radian $ match (bubble-attribute vertex 2)
                   (Number angle) angle
                   _ $ raise "|Expected numeric angle"
-        'bubble-vertex $ %{} 'CodeEntry (:doc |)
+        'bubble-vertex $ %{} 'CodeEntry
           :code $ quote $ defn bubble-vertex (position radius radian)
             BubbleVertex :position position :radian radian :arm $ []
               * radius $ cos radian
               * radius $ sin radian
-          :examples $ []
           :schema $ quote $ Fn (List Number) Number Number (-> BubbleVertex)
-        'comp-bubbles $ %{} 'CodeEntry (:doc |)
+        'comp-bubbles $ %{} 'CodeEntry
           :code $ quote $ defn comp-bubbles (options)
             let
                 bubbles $ decode-map-as
@@ -2957,9 +2728,8 @@
                           bubble-vertex position radius $ * step $ inc idx
                   , &unit
                 , bubble-attribute
-          :examples $ []
           :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue) (-> JsObject) (:features :io :state) (:open :decode)
-        'comp-spots $ %{} 'CodeEntry (:doc |)
+        'comp-spots $ %{} 'CodeEntry
           :code $ quote $ defn comp-spots (options)
             let
                 raw-points $ match
@@ -3013,30 +2783,25 @@
                           lagopus.alias/VertexRow :v7 base color radius vertex-count 0 shift spot-idx
                           lagopus.alias/VertexRow :v7 base color radius vertex-count (+ 1 angle-idx) shift spot-idx
                           lagopus.alias/VertexRow :v7 base color radius vertex-count (+ 2 angle-idx) shift spot-idx
-          :examples $ []
           :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue) (-> JsObject) (:features :io :state) (:open :decode)
-        'wgsl-bubbles $ %{} 'CodeEntry (:doc |)
+        'wgsl-bubbles $ %{} 'CodeEntry
           :code $ quote $ def wgsl-bubbles (inline-shader |bubbles)
-          :examples $ []
           :schema $ quote String
-        'wgsl-spots $ %{} 'CodeEntry (:doc |)
+        'wgsl-spots $ %{} 'CodeEntry
           :code $ quote $ def wgsl-spots (inline-shader |spots)
-          :examples $ []
           :schema $ quote String
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.comp.spots
-          :require
-            lagopus.config :refer $ inline-shader
-            lagopus.alias :refer $ object present-option
-            quaternion.vector :refer $ &v+ v+ v-cross v-scale v-dot &v- v3
-            quaternion.complex :refer $ complex
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.comp.spots $ :require
+          lagopus.config :refer $ inline-shader
+          lagopus.alias :refer $ object present-option
+          quaternion.vector :refer $ &v+ v+ v-cross v-scale v-dot &v- v3
+          quaternion.complex :refer $ complex
     'lagopus.comp.stitch $ %{} 'FileEntry
       :defs $ {}
-        'StitchField $ %{} 'CodeEntry (:doc |)
+        'StitchField $ %{} 'CodeEntry
           :code $ quote $ defunion StitchField Number quaternion.vector/V3
-          :examples $ []
           :schema $ quote UnionDef
-        'comp-stitch $ %{} 'CodeEntry (:doc |)
+        'comp-stitch $ %{} 'CodeEntry
           :code $ quote $ defn comp-stitch (props)
             let
                 chars $ decode-map-as
@@ -3099,9 +2864,8 @@
                               :value $ stitch-val $ if
                                 = |1 $ .unwrap $ get pattern data-idx
                                 , 1 0
-          :examples $ []
           :schema $ quote $ Fn (Map Tag lagopus.alias/OptionValue) (-> JsObject) (:features :io :state) (:open :decode)
-        'stitch-strokes $ %{} 'CodeEntry (:doc |)
+        'stitch-strokes $ %{} 'CodeEntry
           :code $ quote $ def stitch-strokes
             let
                 shift 0.2
@@ -3197,55 +2961,47 @@
                           stroke-point
                             &v+ base-bottom-left $ v3 -0.2 -0.2 0
                             , base-idx-next
-          :examples $ []
           :schema $ quote $ List (Map Tag StitchField)
-        'stitch-val $ %{} 'CodeEntry (:doc |)
+        'stitch-val $ %{} 'CodeEntry
           :code $ quote $ defn stitch-val (v) v
-          :examples $ []
           :schema $ quote $ Fn StitchField (-> StitchField)
-        'stroke-point $ %{} 'CodeEntry (:doc |)
+        'stroke-point $ %{} 'CodeEntry
           :code $ quote $ defn stroke-point (position data)
             {}
               :position $ stitch-val position
               :data $ stitch-val data
-          :examples $ []
           :schema $ quote $ Fn quaternion.vector/V3 Number
             -> $ Map Tag StitchField
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.comp.stitch
-          :require
-            lagopus.config :refer $ inline-shader
-            lagopus.alias :refer $ group object present-option
-            quaternion.vector :refer $ &v+ v-cross v-scale v-dot &v- v3
-            lagopus.browser :refer $ stitch-pattern
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.comp.stitch $ :require
+          lagopus.config :refer $ inline-shader
+          lagopus.alias :refer $ group object present-option
+          quaternion.vector :refer $ &v+ v-cross v-scale v-dot &v- v3
+          lagopus.browser :refer $ stitch-pattern
     'lagopus.config $ %{} 'FileEntry
       :defs $ {}
-        'ClearColor $ %{} 'CodeEntry (:doc |)
+        'ClearColor $ %{} 'CodeEntry
           :code $ quote $ defenum ClearColor (:rgba Number Number Number Number)
-          :examples $ []
           :schema $ quote EnumDef
-        'bg-color $ %{} 'CodeEntry (:doc |)
+        'bg-color $ %{} 'CodeEntry
           :code $ quote $ def bg-color
             match (get-env |bg-color)
               (:some value) (parse-bg-color value)
               (:none) None
-          :examples $ []
           :schema $ quote $ Option ClearColor
-        'bloom? $ %{} 'CodeEntry (:doc |)
+        'bloom? $ %{} 'CodeEntry
           :code $ quote $ def bloom?
             match (get-env |bloom)
               (:some value) (= value |true)
               (:none) false
-          :examples $ []
           :schema $ quote Bool
-        'dev? $ %{} 'CodeEntry (:doc |)
+        'dev? $ %{} 'CodeEntry
           :code $ quote $ def dev?
             match (get-env |mode)
               (:some value) (= value |dev)
               (:none) false
-          :examples $ []
           :schema $ quote Bool
-        'inline-shader $ %{} 'CodeEntry (:doc |)
+        'inline-shader $ %{} 'CodeEntry
           :code $ quote $ defmacro inline-shader (name)
             let
                 shader $ if (blank? calcit-dirname) (str |shaders/ name |.wgsl)
@@ -3253,14 +3009,12 @@
                       dir $ if (.ends-with? calcit-dirname |/) calcit-dirname $ str calcit-dirname |/
                     str dir |shaders/ name |.wgsl
               quasiquote $ include-text ~shader
-          :examples $ []
           :schema $ quote $ Macro (Expr String)
             -> $ Expr String
-        'mobile-info $ %{} 'CodeEntry (:doc |)
+        'mobile-info $ %{} 'CodeEntry
           :code $ quote $ def mobile-info (browser/read-mobile-info!)
-          :examples $ []
           :schema $ quote browser/MobileInfo
-        'parse-bg-color $ %{} 'CodeEntry (:doc |)
+        'parse-bg-color $ %{} 'CodeEntry
           :code $ quote $ defn parse-bg-color (bg)
             if (blank? bg) None $ let
                 items $ map (split bg |,) browser/parse-color-channel
@@ -3269,50 +3023,43 @@
                 .unwrap $ nth items 1
                 .unwrap $ nth items 2
                 .unwrap-or (nth items 3) 1
-          :examples $ []
           :schema $ quote $ Fn String
             -> $ Option ClearColor
-        'remote-control? $ %{} 'CodeEntry (:doc |)
+        'remote-control? $ %{} 'CodeEntry
           :code $ quote $ def remote-control?
             match (get-env |remote-control)
               (:some value) true
               (:none) false
-          :examples $ []
           :schema $ quote Bool
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.config
-          :require
-            lagopus.$meta :refer $ calcit-dirname
-            lagopus.browser :as browser
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.config $ :require
+          lagopus.$meta :refer $ calcit-dirname
+          lagopus.browser :as browser
     'lagopus.core.events $ %{} 'FileEntry
       :defs $ {}
-        'CanvasEventTarget $ %{} 'CodeEntry (:doc |)
+        'CanvasEventTarget $ %{} 'CodeEntry
           :code $ quote $ deftrait CanvasEventTarget
             :onclick $ Fn JsObject (-> Unit) (:features :js-ffi :state)
             :onpointerdown $ Fn JsObject (-> Unit) (:features :js-ffi :state)
             :onpointermove $ Fn JsObject (-> Unit) (:features :js-ffi :state)
             :onpointerup $ Fn JsObject (-> Unit) (:features :js-ffi :state)
             :onpointerleave $ Fn JsObject (-> Unit) (:features :js-ffi :state)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
             :writable $ #{} :onclick :onpointerdown :onpointerleave :onpointermove :onpointerup
           :schema $ quote Trait
-        'HitRegionHost $ %{} 'CodeEntry (:doc |)
+        'HitRegionHost $ %{} 'CodeEntry
           :code $ quote $ deftrait HitRegionHost (:position JsObject) (:radius Number)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'HitTreeNode $ %{} 'CodeEntry (:doc |)
+        'HitTreeNode $ %{} 'CodeEntry
           :code $ quote $ deftrait HitTreeNode (:type String)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'PointerEventHost $ %{} 'CodeEntry (:doc |)
+        'PointerEventHost $ %{} 'CodeEntry
           :code $ quote $ deftrait PointerEventHost (:client-x Number) (:client-y Number)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'handle-screen-click! $ %{} 'CodeEntry (:doc |)
+        'handle-screen-click! $ %{} 'CodeEntry
           :code $ quote $ defn handle-screen-click! (event)
             let
                 ev $ js-cast event PointerEventHost
@@ -3359,10 +3106,9 @@
                       cb! $ js-cast cb-val $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
                     cb! event $ state/get-proxied-dispatch
                 (:none) &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsObject (-> Unit) (:features :js-ffi :state)
-        'handle-screen-mousedown! $ %{} 'CodeEntry (:doc |)
+        'handle-screen-mousedown! $ %{} 'CodeEntry
           :code $ quote $ defn handle-screen-mousedown! (event)
             let
                 ev $ js-cast event PointerEventHost
@@ -3413,10 +3159,9 @@
                     swap! state/*mouse-holding-paths $ fn (ps) (conj ps @*best-coord)
                     , &unit
                 (:none) &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsObject (-> Unit) (:features :js-ffi :state)
-        'handle-screen-mousemove! $ %{} 'CodeEntry (:doc |)
+        'handle-screen-mousemove! $ %{} 'CodeEntry
           :code $ quote $ defn handle-screen-mousemove! (event)
             let
                 paths @state/*mouse-holding-paths
@@ -3436,10 +3181,9 @@
                             cb! event $ state/get-proxied-dispatch
                   , &unit
                 , &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsObject (-> Unit) (:features :js-ffi :state)
-        'handle-screen-mouseup! $ %{} 'CodeEntry (:doc |)
+        'handle-screen-mouseup! $ %{} 'CodeEntry
           :code $ quote $ defn handle-screen-mouseup! (event)
             let
                 paths @state/*mouse-holding-paths
@@ -3460,16 +3204,14 @@
                   reset! state/*mouse-holding-paths $ []
                   , &unit
                 , &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsObject (-> Unit) (:features :js-ffi :state)
-        'load-gamepad-control! $ %{} 'CodeEntry (:doc |)
+        'load-gamepad-control! $ %{} 'CodeEntry
           :code $ quote $ defn load-gamepad-control! ()
             ; Gamepad camera control is driven focus-aware by canvas-ui + camera-rig
             , &unit
-          :examples $ []
           :schema $ quote $ Fn (-> Unit)
-        'load-tree-node $ %{} 'CodeEntry (:doc |)
+        'load-tree-node $ %{} 'CodeEntry
           :code $ quote $ defn load-tree-node (tree path)
             if
               or (js-nullish? tree)
@@ -3487,17 +3229,15 @@
                     load-tree-node
                       js-value:from $ calcit.js/aget children-val idx
                       rest path
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsValue (List Number) (-> JsValue) (:features :js-ffi)
-        'register-shader-result! $ %{} 'CodeEntry (:doc |)
+        'register-shader-result! $ %{} 'CodeEntry
           :code $ quote $ defn register-shader-result! (handler)
             calcit.js/js-set js/globalThis |__lagopusHandleCompilationInfo $ js-value:from handler
             , &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsValue (-> Unit) (:features :js-ffi)
-        'setup-mouse-events! $ %{} 'CodeEntry (:doc |)
+        'setup-mouse-events! $ %{} 'CodeEntry
           :code $ quote $ defn setup-mouse-events! (canvas)
             let
                 el $ js-cast canvas CanvasEventTarget
@@ -3507,15 +3247,13 @@
               calcit.js/js-set el :onpointerup handle-screen-mouseup!
               calcit.js/js-set el :onpointerleave handle-screen-mouseup!
               , &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsObject (-> Unit) (:features :js-ffi :state)
-        'setup-remote-control! $ %{} 'CodeEntry (:doc |)
+        'setup-remote-control! $ %{} 'CodeEntry
           :code $ quote $ defn setup-remote-control! ()
             raise "|Remote control has been removed in pure Calcit Lagopus core; use Gamepad or mouse controls instead."
-          :examples $ []
           :schema $ quote $ Fn (-> Unit)
-        'traverse-hit-tree! $ %{} 'CodeEntry (:doc |)
+        'traverse-hit-tree! $ %{} 'CodeEntry
           :code $ quote $ defn traverse-hit-tree! (tree coord cb)
             if (js-nullish? tree) &unit $ let
                 node $ js-cast tree HitTreeNode
@@ -3539,61 +3277,51 @@
                             recur $ inc idx
                           , &unit
                   , &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsValue (List Number)
             Fn JsValue (List Number) (-> Unit) (:features :js-ffi :state)
             -> Unit
             :features :js-ffi :state
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.core.events
-          :require (lagopus.core.state :as state) (lagopus.core.perspective :as persp) (lagopus.core.gpu :as core-gpu) (js-ffi.contract :as contract) (js-ffi.shared :as js-shared)
-            webgpu-ffi.types :refer $ WindowHost
-            lagopus.core.gpu :refer $ raw-arr-len raw-prop
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.core.events $ :require (lagopus.core.state :as state) (lagopus.core.perspective :as persp) (lagopus.core.gpu :as core-gpu) (js-ffi.contract :as contract) (js-ffi.shared :as js-shared)
+          webgpu-ffi.types :refer $ WindowHost
+          lagopus.core.gpu :refer $ raw-arr-len raw-prop
     'lagopus.core.gpu $ %{} 'FileEntry
       :defs $ {}
-        'AttrHost $ %{} 'CodeEntry (:doc |)
+        'AttrHost $ %{} 'CodeEntry
           :code $ quote $ deftrait AttrHost (:format String)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'ComputeOptsHost $ %{} 'CodeEntry (:doc |)
+        'ComputeOptsHost $ %{} 'CodeEntry
           :code $ quote $ deftrait ComputeOptsHost (:initial-buffer JsObject) (:particle-count Number)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'ComputeStateHost $ %{} 'CodeEntry (:doc |)
+        'ComputeStateHost $ %{} 'CodeEntry
           :code $ quote $ deftrait ComputeStateHost (:pipeline 'webgpu-ffi.types/GpuComputePipeline) (:c-bg0 'webgpu-ffi.types/GpuBindGroup) (:c-bg1 'webgpu-ffi.types/GpuBindGroup) (:r-bg0 'webgpu-ffi.types/GpuBindGroup) (:r-bg1 'webgpu-ffi.types/GpuBindGroup) (:count Number)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'CopyableTypedArrayHost $ %{} 'CodeEntry (:doc |)
+        'CopyableTypedArrayHost $ %{} 'CodeEntry
           :code $ quote $ deftrait CopyableTypedArrayHost (:byte-length Number) (:length Number)
             .set $ Fn CopyableTypedArrayHost JsObject $ -> Unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'PainterInfoHost $ %{} 'CodeEntry (:doc |)
+        'PainterInfoHost $ %{} 'CodeEntry
           :code $ quote $ deftrait PainterInfoHost (:label String) (:topology String) (:shader-module JsObject) (:vertex-buffers-descriptors JsObject) (:vertex-buffers JsObject) (:vertices-length Number) (:indices JsValue) (:indices-count Number) (:get-params JsValue) (:textures JsValue) (:compute-options JsValue)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'RendererOptionsHost $ %{} 'CodeEntry (:doc |)
+        'RendererOptionsHost $ %{} 'CodeEntry
           :code $ quote $ deftrait RendererOptionsHost (:vertices JsObject) (:attrs-list JsObject) (:shader String) (:topology String) (:vertices-length Number)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'TextureSourceHost $ %{} 'CodeEntry (:doc |)
+        'TextureSourceHost $ %{} 'CodeEntry
           :code $ quote $ deftrait TextureSourceHost (:w Number) (:h Number)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'TreeNodeHost $ %{} 'CodeEntry (:doc |)
+        'TreeNodeHost $ %{} 'CodeEntry
           :code $ quote $ deftrait TreeNodeHost (:type String)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'call-tree-renderers! $ %{} 'CodeEntry (:doc |)
+        'call-tree-renderers! $ %{} 'CodeEntry
           :code $ quote $ defn call-tree-renderers! (loop-times command-encoder el)
             if (js-nullish? el) &unit $ let
                 node $ js-cast el TreeNodeHost
@@ -3615,10 +3343,9 @@
                           call-tree-renderers! loop-times command-encoder $ js-value:from $ calcit.js/aget children-val idx
                           recur $ inc idx
                         , &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn Number GpuCommandEncoder JsValue (-> Unit) (:features :js-ffi :state)
-        'clear-canvas! $ %{} 'CodeEntry (:doc |)
+        'clear-canvas! $ %{} 'CodeEntry
           :code $ quote $ defn clear-canvas! (command-encoder)
             let
                 ctx $ js-cast (state/get-context) GpuCanvasContext
@@ -3631,10 +3358,9 @@
                 pass $ command-encoder .begin-render-pass $ js-object
                   :colorAttachments $ calcit.js/js-array $ js-object (:view view) (:clearValue clear-color) (:loadOp |clear) (:storeOp |store)
               pass .end
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn GpuCommandEncoder (-> Unit) (:features :js-ffi :state)
-        'create-gpu-buffer $ %{} 'CodeEntry (:doc |)
+        'create-gpu-buffer $ %{} 'CodeEntry
           :code $ quote $ defn create-gpu-buffer (arr usage label is-u32?)
             let
                 dev $ js-cast (state/get-device) GpuDevice
@@ -3648,10 +3374,9 @@
               dst .set arr
               buf .unmap
               , buf
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsObject Number String Bool (-> GpuBuffer) (:features :js-ffi :state)
-        'create-renderer $ %{} 'CodeEntry (:doc |)
+        'create-renderer $ %{} 'CodeEntry
           :code $ quote $ defn create-renderer (options)
             let
                 opts $ js-cast options RendererOptionsHost
@@ -3726,10 +3451,9 @@
                   :textures $ raw-prop opts-val |textures
                   :label label-str
                   :computeOptions $ raw-prop opts-val |computeOptions
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsObject (-> JsObject) (:features :js-ffi :state)
-        'create-texture-from-source $ %{} 'CodeEntry (:doc |)
+        'create-texture-from-source $ %{} 'CodeEntry
           :code $ quote $ defn create-texture-from-source (device source)
             let
                 dev $ js-cast device GpuDevice
@@ -3745,14 +3469,12 @@
                 js-object $ :texture tex
                 js-object (:width w) (:height h)
               , tex
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsObject JsObject (-> GpuTexture) (:features :js-ffi)
-        'enable-bloom! $ %{} 'CodeEntry (:doc |)
+        'enable-bloom! $ %{} 'CodeEntry
           :code $ quote $ defn enable-bloom! () (state/set-bloom-enabled! true)
-          :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :state)
-        'initialize-canvas-textures! $ %{} 'CodeEntry (:doc |)
+        'initialize-canvas-textures! $ %{} 'CodeEntry
           :code $ quote $ defn initialize-canvas-textures! ()
             let
                 dev $ js-cast (state/get-device) GpuDevice
@@ -3773,10 +3495,9 @@
                   :usage 21
               state/set-depth-texture! $ js-value:from depth-tex
               state/set-canvas-texture! $ js-value:from canvas-tex
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> Unit) (:features :js-ffi :state)
-        'initialize-context! $ %{} 'CodeEntry (:doc |)
+        'initialize-context! $ %{} 'CodeEntry
           :code $ quote $ defn initialize-context! ()
             let
                 nav $ js-cast js/navigator NavigatorHost
@@ -3830,10 +3551,9 @@
                                         ctx .configure $ js-object (:device device) (:format fmt) (:usage 17) (:alphaMode |premultiplied)
                                         state/set-context! $ js-value:from ctx-obj
                                         js-value:from $ js-object $ :device device
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> JsValue) (:features :js-ffi :state) (:async)
-        'make-aligned-params-f32 $ %{} 'CodeEntry (:doc |)
+        'make-aligned-params-f32 $ %{} 'CodeEntry
           :code $ quote $ defn make-aligned-params-f32 (params-val)
             if (js-nullish? params-val) (calcit.js/new js/Float32Array 4)
               let
@@ -3854,10 +3574,9 @@
                         , 0
                       recur $ inc i
                     , out
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsValue (-> JsObject) (:features :js-ffi)
-        'make-painter $ %{} 'CodeEntry (:doc |)
+        'make-painter $ %{} 'CodeEntry
           :code $ quote $ defn make-painter (info)
             let
                 pinfo $ js-cast info PainterInfoHost
@@ -4130,12 +3849,11 @@
                               r-pass .draw-indexed indices-count
                             r-pass .draw v-len
                           r-pass .end
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsObject
             -> $ Fn Number GpuCommandEncoder (-> Unit) (:features :js-ffi :state)
             :features :js-ffi :state
-        'new-buffer-format-array $ %{} 'CodeEntry (:doc |)
+        'new-buffer-format-array $ %{} 'CodeEntry
           :code $ quote $ defn new-buffer-format-array (fmt data)
             contract/expect-object |typed-array $ cond
                 = fmt |uint32
@@ -4143,10 +3861,9 @@
               (or (= fmt |float32) (= fmt |float32x2) (= fmt |float32x3) (= fmt |float32x4))
                 js/Float32Array.from data
               true $ raise $ str "|unsupported format " fmt
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn String (JsNullish JsObject) (-> JsObject) (:features :js-ffi)
-        'new-buffer-format-length $ %{} 'CodeEntry (:doc |)
+        'new-buffer-format-length $ %{} 'CodeEntry
           :code $ quote $ defn new-buffer-format-length (fmt size)
             cond
                 = fmt |float32
@@ -4159,10 +3876,9 @@
                 calcit.js/new js/Float32Array $ * size 4
               (= fmt |uint32) (calcit.js/new js/Uint32Array size)
               true $ raise $ str "|unsupported format " fmt
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn String Number (-> JsObject) (:features :js-ffi)
-        'paint-lagopus-tree! $ %{} 'CodeEntry (:doc |)
+        'paint-lagopus-tree! $ %{} 'CodeEntry
           :code $ quote $ defn paint-lagopus-tree! ()
             let
                 dev-val $ state/get-device
@@ -4175,37 +3891,32 @@
                 call-tree-renderers! cnt enc $ state/get-lagopus-tree
                 if (state/get-buffer-need-clear) (clear-canvas! enc) &unit
                 queue .submit $ calcit.js/js-array $ enc .finish
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> Unit) (:features :js-ffi :state)
-        'raw-arr-len $ %{} 'CodeEntry (:doc |)
+        'raw-arr-len $ %{} 'CodeEntry
           :code $ quote $ defn raw-arr-len (arr)
             contract/expect-number |array.length $ raw-prop arr |length
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsValue (-> Number) (:features :js-ffi)
-        'raw-arr-push! $ %{} 'CodeEntry (:doc |)
+        'raw-arr-push! $ %{} 'CodeEntry
           :code $ quote $ defn raw-arr-push! (arr val)
             let
                 n $ raw-arr-len $ js-value:from arr
               calcit.js/aset arr n val
               , &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
-        'raw-prop $ %{} 'CodeEntry (:doc |)
+        'raw-prop $ %{} 'CodeEntry
           :code $ quote $ defn raw-prop (obj key)
             js-value:from $ calcit.js/js-get obj key
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsValue String (-> JsValue) (:features :js-ffi)
-        'render-lagopus-tree! $ %{} 'CodeEntry (:doc |)
+        'render-lagopus-tree! $ %{} 'CodeEntry
           :code $ quote $ defn render-lagopus-tree! (tree dispatch) (state/set-proxied-dispatch! dispatch)
             state/set-lagopus-tree! $ js-value:from tree
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsObject JsValue (-> Unit) (:features :js-ffi :state)
-        'reset-canvas-size! $ %{} 'CodeEntry (:doc |)
+        'reset-canvas-size! $ %{} 'CodeEntry
           :code $ quote $ defn reset-canvas-size! (canvas)
             let
                 el $ js-cast canvas CanvasElement
@@ -4221,47 +3932,39 @@
               calcit.js/js-set el :height $ floor $ * win-h dpr
               calcit.js/js-set el :width $ floor $ * win-w dpr
               , &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsObject (-> Unit) (:features :js-ffi)
-        'u32buffer $ %{} 'CodeEntry (:doc |)
+        'u32buffer $ %{} 'CodeEntry
           :code $ quote $ defn u32buffer (data)
             contract/expect-object |u32 $ js/Uint32Array.from data
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsObject (-> JsObject) (:features :js-ffi)
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.core.gpu
-          :require (lagopus.core.state :as state) (lagopus.core.perspective :as persp) (js-ffi.contract :as contract) (js-ffi.shared :as js-shared) (js-ffi.typed-arrays :as ta)
-            webgpu-ffi.types :refer $ CanvasElement DocumentHost GpuBindGroup GpuBuffer GpuCanvasContext GpuCommandEncoder GpuDevice GpuTexture NavigatorHost PromiseHost WindowHost
-            webgpu-ffi.constants :refer $ align-byte-size read-format-size
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.core.gpu $ :require (lagopus.core.state :as state) (lagopus.core.perspective :as persp) (js-ffi.contract :as contract) (js-ffi.shared :as js-shared) (js-ffi.typed-arrays :as ta)
+          webgpu-ffi.types :refer $ CanvasElement DocumentHost GpuBindGroup GpuBuffer GpuCanvasContext GpuCommandEncoder GpuDevice GpuTexture NavigatorHost PromiseHost WindowHost
+          webgpu-ffi.constants :refer $ align-byte-size read-format-size
     'lagopus.core.perspective $ %{} 'FileEntry
       :defs $ {}
-        '*viewer-forward $ %{} 'CodeEntry (:doc |)
+        '*viewer-forward $ %{} 'CodeEntry
           :code $ quote $ defref *viewer-forward ([] 0 0 -1)
-          :examples $ []
           :schema $ quote $ Ref (List Number)
-        '*viewer-position $ %{} 'CodeEntry (:doc |)
+        '*viewer-position $ %{} 'CodeEntry
           :code $ quote $ defref *viewer-position ([] 0 0 600)
-          :examples $ []
           :schema $ quote $ Ref (List Number)
-        '*viewer-scale $ %{} 'CodeEntry (:doc |)
+        '*viewer-scale $ %{} 'CodeEntry
           :code $ quote $ defref *viewer-scale 1
-          :examples $ []
           :schema $ quote $ Ref Number
-        '*viewer-upward $ %{} 'CodeEntry (:doc |)
+        '*viewer-upward $ %{} 'CodeEntry
           :code $ quote $ defref *viewer-upward ([] 0 1 0)
-          :examples $ []
           :schema $ quote $ Ref (List Number)
-        'c-distance $ %{} 'CodeEntry (:doc |)
+        'c-distance $ %{} 'CodeEntry
           :code $ quote $ defn c-distance (a b)
             let
                 dx $ - (v-at a 0) (v-at b 0)
                 dy $ - (v-at a 1) (v-at b 1)
               sqrt $ + (* dx dx) (* dy dy)
-          :examples $ []
           :schema $ quote $ Fn (List Number) (List Number) (-> Number)
-        'change-scale-by! $ %{} 'CodeEntry (:doc |)
+        'change-scale-by! $ %{} 'CodeEntry
           :code $ quote $ defn change-scale-by! (v)
             let
                 cur @*viewer-scale
@@ -4269,37 +3972,32 @@
               if (>= next 0.1)
                 do (reset! *viewer-scale next) &unit
                 , &unit
-          :examples $ []
           :schema $ quote $ Fn Number (-> Unit) (:features :state)
-        'get-viewer-forward-js $ %{} 'CodeEntry (:doc |)
+        'get-viewer-forward-js $ %{} 'CodeEntry
           :code $ quote $ defn get-viewer-forward-js ()
             let
                 v @*viewer-forward
               calcit.js/js-array (v-at v 0) (v-at v 1) (v-at v 2)
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> JsObject) (:features :js-ffi :state)
-        'get-viewer-position-js $ %{} 'CodeEntry (:doc |)
+        'get-viewer-position-js $ %{} 'CodeEntry
           :code $ quote $ defn get-viewer-position-js ()
             let
                 v @*viewer-position
               calcit.js/js-array (v-at v 0) (v-at v 1) (v-at v 2)
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> JsObject) (:features :js-ffi :state)
-        'get-viewer-scale $ %{} 'CodeEntry (:doc |)
+        'get-viewer-scale $ %{} 'CodeEntry
           :code $ quote $ defn get-viewer-scale () @*viewer-scale
-          :examples $ []
           :schema $ quote $ Fn (-> Number) (:features :state)
-        'get-viewer-upward-js $ %{} 'CodeEntry (:doc |)
+        'get-viewer-upward-js $ %{} 'CodeEntry
           :code $ quote $ defn get-viewer-upward-js ()
             let
                 v @*viewer-upward
               calcit.js/js-array (v-at v 0) (v-at v 1) (v-at v 2)
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> JsObject) (:features :js-ffi :state)
-        'move-viewer-by! $ %{} 'CodeEntry (:doc |)
+        'move-viewer-by! $ %{} 'CodeEntry
           :code $ quote $ defn move-viewer-by! (x0 y0 z0)
             let
                 move-ratio $ / 1 @*viewer-scale
@@ -4307,23 +4005,20 @@
                 pos @*viewer-position
               reset! *viewer-position $ v-add pos $ v-scale dv move-ratio
               , &unit
-          :examples $ []
           :schema $ quote $ Fn Number Number Number (-> Unit) (:features :state)
-        'new-lookat-point $ %{} 'CodeEntry (:doc |)
+        'new-lookat-point $ %{} 'CodeEntry
           :code $ quote $ defn new-lookat-point () (v-scale @*viewer-forward 600)
-          :examples $ []
           :schema $ quote $ Fn
             -> $ List Number
             :features :state
-        'new-lookat-point-js $ %{} 'CodeEntry (:doc |)
+        'new-lookat-point-js $ %{} 'CodeEntry
           :code $ quote $ defn new-lookat-point-js ()
             let
                 v $ new-lookat-point
               calcit.js/js-array (v-at v 0) (v-at v 1) (v-at v 2)
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> JsObject) (:features :js-ffi :state)
-        'rotate-glance-by! $ %{} 'CodeEntry (:doc |)
+        'rotate-glance-by! $ %{} 'CodeEntry
           :code $ quote $ defn rotate-glance-by! (x y)
             let
                 move-ratio $ / 1 @*viewer-scale
@@ -4351,34 +4046,29 @@
                     v-scale forward $ - 0 $ sin da
                   , &unit
                 , &unit
-          :examples $ []
           :schema $ quote $ Fn Number Number (-> Unit) (:features :state)
-        'set-viewer-forward-js! $ %{} 'CodeEntry (:doc |)
+        'set-viewer-forward-js! $ %{} 'CodeEntry
           :code $ quote $ defn set-viewer-forward-js! (arr)
             reset! *viewer-forward $ decode-map-as (calcit.js/to-calcit-data arr) (List Number)
             , &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsObject (-> Unit) (:features :js-ffi :state)
-        'set-viewer-position-js! $ %{} 'CodeEntry (:doc |)
+        'set-viewer-position-js! $ %{} 'CodeEntry
           :code $ quote $ defn set-viewer-position-js! (arr)
             reset! *viewer-position $ decode-map-as (calcit.js/to-calcit-data arr) (List Number)
             , &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsObject (-> Unit) (:features :js-ffi :state)
-        'set-viewer-scale! $ %{} 'CodeEntry (:doc |)
+        'set-viewer-scale! $ %{} 'CodeEntry
           :code $ quote $ defn set-viewer-scale! (v) (reset! *viewer-scale v) &unit
-          :examples $ []
           :schema $ quote $ Fn Number (-> Unit) (:features :state)
-        'set-viewer-upward-js! $ %{} 'CodeEntry (:doc |)
+        'set-viewer-upward-js! $ %{} 'CodeEntry
           :code $ quote $ defn set-viewer-upward-js! (arr)
             reset! *viewer-upward $ decode-map-as (calcit.js/to-calcit-data arr) (List Number)
             , &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsObject (-> Unit) (:features :js-ffi :state)
-        'spin-glance-by! $ %{} 'CodeEntry (:doc |)
+        'spin-glance-by! $ %{} 'CodeEntry
           :code $ quote $ defn spin-glance-by! (v)
             if (not= v 0)
               let
@@ -4392,9 +4082,8 @@
                   v-scale rightward $ sin da
                 , &unit
               , &unit
-          :examples $ []
           :schema $ quote $ Fn Number (-> Unit) (:features :state)
-        'to-viewer-axis $ %{} 'CodeEntry (:doc |)
+        'to-viewer-axis $ %{} 'CodeEntry
           :code $ quote $ defn to-viewer-axis (x y z)
             let
                 forward @*viewer-forward
@@ -4405,11 +4094,10 @@
                   v-scale rightward $ - 0 x
                   v-scale upward y
                 v-scale forward $ - 0 z
-          :examples $ []
           :schema $ quote $ Fn Number Number Number
             -> $ List Number
             :features :state
-        'transform-3d $ %{} 'CodeEntry (:doc |)
+        'transform-3d $ %{} 'CodeEntry
           :code $ quote $ defn transform-3d (p0)
             let
                 point $ v-sub p0 @*viewer-position
@@ -4425,25 +4113,22 @@
                   , screen-scale
                 scale @*viewer-scale
               [] (* xp scale) (* yp scale) (* r scale)
-          :examples $ []
           :schema $ quote $ Fn (List Number)
             -> $ List Number
             :features :state
-        'v-add $ %{} 'CodeEntry (:doc |)
+        'v-add $ %{} 'CodeEntry
           :code $ quote $ defn v-add (a b)
             []
               + (v-at a 0) (v-at b 0)
               + (v-at a 1) (v-at b 1)
               + (v-at a 2) (v-at b 2)
-          :examples $ []
           :schema $ quote $ Fn (List Number) (List Number)
             -> $ List Number
-        'v-at $ %{} 'CodeEntry (:doc |)
+        'v-at $ %{} 'CodeEntry
           :code $ quote $ defn v-at (v idx)
             .unwrap-or (nth v idx) 0
-          :examples $ []
           :schema $ quote $ Fn (List Number) Number (-> Number)
-        'v-cross $ %{} 'CodeEntry (:doc |)
+        'v-cross $ %{} 'CodeEntry
           :code $ quote $ defn v-cross (a b)
             let
                 ax $ v-at a 0
@@ -4456,256 +4141,212 @@
                 - (* ay bz) (* az by)
                 - (* az bx) (* ax bz)
                 - (* ax by) (* ay bx)
-          :examples $ []
           :schema $ quote $ Fn (List Number) (List Number)
             -> $ List Number
-        'v-dot $ %{} 'CodeEntry (:doc |)
+        'v-dot $ %{} 'CodeEntry
           :code $ quote $ defn v-dot (a b)
             +
               * (v-at a 0) (v-at b 0)
               * (v-at a 1) (v-at b 1)
               * (v-at a 2) (v-at b 2)
-          :examples $ []
           :schema $ quote $ Fn (List Number) (List Number) (-> Number)
-        'v-length $ %{} 'CodeEntry (:doc |)
+        'v-length $ %{} 'CodeEntry
           :code $ quote $ defn v-length (v)
             sqrt $ v-square v
-          :examples $ []
           :schema $ quote $ Fn (List Number) (-> Number)
-        'v-normalize $ %{} 'CodeEntry (:doc |)
+        'v-normalize $ %{} 'CodeEntry
           :code $ quote $ defn v-normalize (v)
             let
                 len $ v-length v
               if (> len 0.000001)
                 v-scale v $ / 1 len
                 , v
-          :examples $ []
           :schema $ quote $ Fn (List Number)
             -> $ List Number
-        'v-scale $ %{} 'CodeEntry (:doc |)
+        'v-scale $ %{} 'CodeEntry
           :code $ quote $ defn v-scale (v s)
             []
               * (v-at v 0) s
               * (v-at v 1) s
               * (v-at v 2) s
-          :examples $ []
           :schema $ quote $ Fn (List Number) Number
             -> $ List Number
-        'v-square $ %{} 'CodeEntry (:doc |)
+        'v-square $ %{} 'CodeEntry
           :code $ quote $ defn v-square (v)
             let
                 x $ v-at v 0
                 y $ v-at v 1
                 z $ v-at v 2
               + (* x x) (* y y) (* z z)
-          :examples $ []
           :schema $ quote $ Fn (List Number) (-> Number)
-        'v-sub $ %{} 'CodeEntry (:doc |)
+        'v-sub $ %{} 'CodeEntry
           :code $ quote $ defn v-sub (a b)
             []
               - (v-at a 0) (v-at b 0)
               - (v-at a 1) (v-at b 1)
               - (v-at a 2) (v-at b 2)
-          :examples $ []
           :schema $ quote $ Fn (List Number) (List Number)
             -> $ List Number
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.core.perspective
-          :require $ lagopus.core.state :refer $ cone-back-scale
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.core.perspective $ :require
+          lagopus.core.state :refer $ cone-back-scale
     'lagopus.core.state $ %{} 'FileEntry
       :defs $ {}
-        '*bloom-enabled $ %{} 'CodeEntry (:doc |)
+        '*bloom-enabled $ %{} 'CodeEntry
           :code $ quote $ defref *bloom-enabled false
-          :examples $ []
           :schema $ quote $ Ref Bool
-        '*buffer-need-clear $ %{} 'CodeEntry (:doc |)
+        '*buffer-need-clear $ %{} 'CodeEntry
           :code $ quote $ defref *buffer-need-clear true
-          :examples $ []
           :schema $ quote $ Ref Bool
-        '*canvas-texture $ %{} 'CodeEntry (:doc |)
+        '*canvas-texture $ %{} 'CodeEntry
           :code $ quote $ defref *canvas-texture None
-          :examples $ []
           :schema $ quote $ Ref (Option JsValue)
-        '*clear-color $ %{} 'CodeEntry (:doc |)
+        '*clear-color $ %{} 'CodeEntry
           :code $ quote $ defref *clear-color None
-          :examples $ []
           :schema $ quote $ Ref (Option JsValue)
-        '*context $ %{} 'CodeEntry (:doc |)
+        '*context $ %{} 'CodeEntry
           :code $ quote $ defref *context None
-          :examples $ []
           :schema $ quote $ Ref (Option JsValue)
-        '*depth-texture $ %{} 'CodeEntry (:doc |)
+        '*depth-texture $ %{} 'CodeEntry
           :code $ quote $ defref *depth-texture None
-          :examples $ []
           :schema $ quote $ Ref (Option JsValue)
-        '*device $ %{} 'CodeEntry (:doc |)
+        '*device $ %{} 'CodeEntry
           :code $ quote $ defref *device None
-          :examples $ []
           :schema $ quote $ Ref (Option JsValue)
-        '*lagopus-tree $ %{} 'CodeEntry (:doc |)
+        '*lagopus-tree $ %{} 'CodeEntry
           :code $ quote $ defref *lagopus-tree None
-          :examples $ []
           :schema $ quote $ Ref (Option JsValue)
-        '*mouse-holding-paths $ %{} 'CodeEntry (:doc |)
+        '*mouse-holding-paths $ %{} 'CodeEntry
           :code $ quote $ defref *mouse-holding-paths ([])
-          :examples $ []
           :schema $ quote $ Ref
             List $ List Number
-        '*paint-counter $ %{} 'CodeEntry (:doc |)
+        '*paint-counter $ %{} 'CodeEntry
           :code $ quote $ defref *paint-counter 0
-          :examples $ []
           :schema $ quote $ Ref Number
-        '*proxied-dispatch $ %{} 'CodeEntry (:doc |)
+        '*proxied-dispatch $ %{} 'CodeEntry
           :code $ quote $ defref *proxied-dispatch None
-          :examples $ []
           :schema $ quote $ Ref (Option JsValue)
-        'cone-back-scale $ %{} 'CodeEntry (:doc |)
+        'cone-back-scale $ %{} 'CodeEntry
           :code $ quote $ def cone-back-scale 0.5
-          :examples $ []
           :schema $ quote Number
-        'get-bloom-enabled $ %{} 'CodeEntry (:doc |)
+        'get-bloom-enabled $ %{} 'CodeEntry
           :code $ quote $ defn get-bloom-enabled () @*bloom-enabled
-          :examples $ []
           :schema $ quote $ Fn (-> Bool) (:features :state)
-        'get-buffer-need-clear $ %{} 'CodeEntry (:doc |)
+        'get-buffer-need-clear $ %{} 'CodeEntry
           :code $ quote $ defn get-buffer-need-clear () @*buffer-need-clear
-          :examples $ []
           :schema $ quote $ Fn (-> Bool) (:features :state)
-        'get-canvas-texture $ %{} 'CodeEntry (:doc |)
+        'get-canvas-texture $ %{} 'CodeEntry
           :code $ quote $ defn get-canvas-texture () (unwrap-js-opt @*canvas-texture)
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> JsValue) (:features :js-ffi :state)
-        'get-clear-color $ %{} 'CodeEntry (:doc |)
+        'get-clear-color $ %{} 'CodeEntry
           :code $ quote $ defn get-clear-color () (unwrap-js-opt @*clear-color)
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> JsValue) (:features :js-ffi :state)
-        'get-context $ %{} 'CodeEntry (:doc |)
+        'get-context $ %{} 'CodeEntry
           :code $ quote $ defn get-context () (unwrap-js-opt @*context)
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> JsValue) (:features :js-ffi :state)
-        'get-depth-texture $ %{} 'CodeEntry (:doc |)
+        'get-depth-texture $ %{} 'CodeEntry
           :code $ quote $ defn get-depth-texture () (unwrap-js-opt @*depth-texture)
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> JsValue) (:features :js-ffi :state)
-        'get-device $ %{} 'CodeEntry (:doc |)
+        'get-device $ %{} 'CodeEntry
           :code $ quote $ defn get-device () (unwrap-js-opt @*device)
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> JsValue) (:features :js-ffi :state)
-        'get-lagopus-tree $ %{} 'CodeEntry (:doc |)
+        'get-lagopus-tree $ %{} 'CodeEntry
           :code $ quote $ defn get-lagopus-tree () (unwrap-js-opt @*lagopus-tree)
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> JsValue) (:features :js-ffi :state)
-        'get-proxied-dispatch $ %{} 'CodeEntry (:doc |)
+        'get-proxied-dispatch $ %{} 'CodeEntry
           :code $ quote $ defn get-proxied-dispatch () (unwrap-js-opt @*proxied-dispatch)
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> JsValue) (:features :js-ffi :state)
-        'next-paint-counter! $ %{} 'CodeEntry (:doc |)
+        'next-paint-counter! $ %{} 'CodeEntry
           :code $ quote $ defn next-paint-counter! ()
             let
                 c @*paint-counter
               swap! *paint-counter inc
               , c
-          :examples $ []
           :schema $ quote $ Fn (-> Number) (:features :state)
-        'set-bloom-enabled! $ %{} 'CodeEntry (:doc |)
+        'set-bloom-enabled! $ %{} 'CodeEntry
           :code $ quote $ defn set-bloom-enabled! (v) (reset! *bloom-enabled v) &unit
-          :examples $ []
           :schema $ quote $ Fn Bool (-> Unit) (:features :state)
-        'set-buffer-need-clear! $ %{} 'CodeEntry (:doc |)
+        'set-buffer-need-clear! $ %{} 'CodeEntry
           :code $ quote $ defn set-buffer-need-clear! (v) (reset! *buffer-need-clear v) &unit
-          :examples $ []
           :schema $ quote $ Fn Bool (-> Unit) (:features :state)
-        'set-canvas-texture! $ %{} 'CodeEntry (:doc |)
+        'set-canvas-texture! $ %{} 'CodeEntry
           :code $ quote $ defn set-canvas-texture! (v)
             reset! *canvas-texture $ wrap-js-opt v
             , &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsValue (-> Unit) (:features :js-ffi :state)
-        'set-clear-color! $ %{} 'CodeEntry (:doc |)
+        'set-clear-color! $ %{} 'CodeEntry
           :code $ quote $ defn set-clear-color! (v)
             reset! *clear-color $ wrap-js-opt v
             , &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsValue (-> Unit) (:features :js-ffi :state)
-        'set-context! $ %{} 'CodeEntry (:doc |)
+        'set-context! $ %{} 'CodeEntry
           :code $ quote $ defn set-context! (v)
             reset! *context $ wrap-js-opt v
             , &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsValue (-> Unit) (:features :js-ffi :state)
-        'set-depth-texture! $ %{} 'CodeEntry (:doc |)
+        'set-depth-texture! $ %{} 'CodeEntry
           :code $ quote $ defn set-depth-texture! (v)
             reset! *depth-texture $ wrap-js-opt v
             , &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsValue (-> Unit) (:features :js-ffi :state)
-        'set-device! $ %{} 'CodeEntry (:doc |)
+        'set-device! $ %{} 'CodeEntry
           :code $ quote $ defn set-device! (v)
             reset! *device $ wrap-js-opt v
             , &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsValue (-> Unit) (:features :js-ffi :state)
-        'set-lagopus-tree! $ %{} 'CodeEntry (:doc |)
+        'set-lagopus-tree! $ %{} 'CodeEntry
           :code $ quote $ defn set-lagopus-tree! (v)
             reset! *lagopus-tree $ wrap-js-opt v
             , &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsValue (-> Unit) (:features :js-ffi :state)
-        'set-proxied-dispatch! $ %{} 'CodeEntry (:doc |)
+        'set-proxied-dispatch! $ %{} 'CodeEntry
           :code $ quote $ defn set-proxied-dispatch! (v)
             reset! *proxied-dispatch $ wrap-js-opt v
             , &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsValue (-> Unit) (:features :js-ffi :state)
-        'threshold $ %{} 'CodeEntry (:doc |)
+        'threshold $ %{} 'CodeEntry
           :code $ quote $ def threshold 0.016
-          :examples $ []
           :schema $ quote Number
-        'unwrap-js-opt $ %{} 'CodeEntry (:doc |)
+        'unwrap-js-opt $ %{} 'CodeEntry
           :code $ quote $ defn unwrap-js-opt (opt)
             match opt
               (:some v) v
               (:none) (js-value:from js/null)
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (Option JsValue) (-> JsValue) (:features :js-ffi)
-        'wrap-js-opt $ %{} 'CodeEntry (:doc |)
+        'wrap-js-opt $ %{} 'CodeEntry
           :code $ quote $ defn wrap-js-opt (v)
             if (js-nullish? v) None $ Some v
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsValue
             -> $ Option JsValue
             :features :js-ffi
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.core.state
-          :require $ calcit.js :as js
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.core.state $ :require (calcit.js :as js)
     'lagopus.core.widgets $ %{} 'FileEntry
       :defs $ {}
-        '*drag-cache $ %{} 'CodeEntry (:doc |)
+        '*drag-cache $ %{} 'CodeEntry
           :code $ quote $ defref *drag-cache ([] 0 0)
-          :examples $ []
           :schema $ quote $ Ref (List Number)
-        'PointerXY $ %{} 'CodeEntry (:doc |)
+        'PointerXY $ %{} 'CodeEntry
           :code $ quote $ deftrait PointerXY (:client-x Number) (:client-y Number)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'build-octa-renderer $ %{} 'CodeEntry (:doc |)
+        'build-octa-renderer $ %{} 'CodeEntry
           :code $ quote $ defn build-octa-renderer (label pos-list size color-list hit-region)
             let
                 geo $ [] ([] 1 0 0) ([] -1 0 0) ([] 0 1 0) ([] 0 -1 0) ([] 0 0 1) ([] 0 0 -1)
@@ -4747,10 +4388,9 @@
                 :getParams js/null
                 :textures $ calcit.js/js-array
                 :computeOptions js/null
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn String (List Number) Number (List Number) JsObject (-> JsObject) (:features :js-ffi :state)
-        'calculate-drag-scale $ %{} 'CodeEntry (:doc |)
+        'calculate-drag-scale $ %{} 'CodeEntry
           :code $ quote $ defn calculate-drag-scale (pos-list look-dist s)
             let
                 diff $ persp/v-sub pos-list @persp/*viewer-position
@@ -4759,10 +4399,9 @@
                 scale-radio $ * (win :inner-width) 0.002 0.5
                 screen-scale $ / (+ r s) (+ s 1)
               * (/ screen-scale scale-radio) (/ 1 @persp/*viewer-scale)
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (List Number) (List Number) Number (-> Number) (:features :js-ffi :state)
-        'comp-button $ %{} 'CodeEntry (:doc |)
+        'comp-button $ %{} 'CodeEntry
           :code $ quote $ defn comp-button (props on-click)
             let
                 pv $ js-value:from props
@@ -4779,10 +4418,9 @@
                     fn-type $ Fn JsObject JsValue (-> Unit) (:features :js-ffi)
                     cb! e d
               build-octa-renderer |button pos-list size color-list hit-region
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsObject JsValue (-> JsObject) (:features :js-ffi :state)
-        'comp-drag-point $ %{} 'CodeEntry (:doc |)
+        'comp-drag-point $ %{} 'CodeEntry
           :code $ quote $ defn comp-drag-point (props on-move)
             let
                 pv $ js-value:from props
@@ -4836,10 +4474,9 @@
                         ev $ js-cast e PointerXY
                       handle-drag! (ev :client-x) (ev :client-y) d
               build-octa-renderer |drag-point pos-list size color-list hit-region
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsObject JsValue (-> JsObject) (:features :js-ffi :state)
-        'comp-flat-button $ %{} 'CodeEntry (:doc |)
+        'comp-flat-button $ %{} 'CodeEntry
           :code $ quote $ defn comp-flat-button (props on-click)
             let
                 pv $ js-value:from props
@@ -4893,10 +4530,9 @@
                   calcit.js/js-array size 0 0 0
                 :textures $ calcit.js/js-array
                 :computeOptions js/null
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsObject JsValue (-> JsObject) (:features :js-ffi :state)
-        'comp-slider $ %{} 'CodeEntry (:doc |)
+        'comp-slider $ %{} 'CodeEntry
           :code $ quote $ defn comp-slider (props on-move)
             let
                 pv $ js-value:from props
@@ -4937,27 +4573,23 @@
                         ev $ js-cast e PointerXY
                       handle-drag! (ev :client-x) (ev :client-y) d
               build-octa-renderer |slider pos-list size color-list hit-region
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsObject JsValue (-> JsObject) (:features :js-ffi :state)
-        'wgsl-widget-flat-button $ %{} 'CodeEntry (:doc |)
+        'wgsl-widget-flat-button $ %{} 'CodeEntry
           :code $ quote $ def wgsl-widget-flat-button (inline-shader |widget-flat-button)
-          :examples $ []
           :schema $ quote String
-        'wgsl-widget-triangle $ %{} 'CodeEntry (:doc |)
+        'wgsl-widget-triangle $ %{} 'CodeEntry
           :code $ quote $ def wgsl-widget-triangle (inline-shader |widget-triangle)
-          :examples $ []
           :schema $ quote String
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.core.widgets
-          :require (lagopus.core.state :as state) (lagopus.core.perspective :as persp) (lagopus.core.gpu :as core-gpu)
-            lagopus.config :refer $ inline-shader
-            js-ffi.contract :as contract
-            webgpu-ffi.types :refer $ WindowHost
-            lagopus.core.gpu :refer $ raw-prop
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.core.widgets $ :require (lagopus.core.state :as state) (lagopus.core.perspective :as persp) (lagopus.core.gpu :as core-gpu)
+          lagopus.config :refer $ inline-shader
+          js-ffi.contract :as contract
+          webgpu-ffi.types :refer $ WindowHost
+          lagopus.core.gpu :refer $ raw-prop
     'lagopus.cursor $ %{} 'FileEntry
       :defs $ {}
-        '>> $ %{} 'CodeEntry (:doc |)
+        '>> $ %{} 'CodeEntry
           :code $ quote $ defn >> (states k)
             let
                 parent-cursor $ match (get states :cursor)
@@ -4971,14 +4603,12 @@
                       _ $ {}
                   (:none) ({})
               assoc branch :cursor $ conj parent-cursor k
-          :examples $ []
           :schema $ quote $ Fn (Map Tag StateValue) Tag
             -> $ Map Tag StateValue
-        'StateValue $ %{} 'CodeEntry (:doc |)
+        'StateValue $ %{} 'CodeEntry
           :code $ quote $ defunion StateValue Bool Number String Tag quaternion.vector/V3 quaternion.complex/Complex (List StateValue) (Map Tag StateValue)
-          :examples $ []
           :schema $ quote UnionDef
-        'assoc-state-path $ %{} 'CodeEntry (:doc |)
+        'assoc-state-path $ %{} 'CodeEntry
           :code $ quote $ defn assoc-state-path (states path new-state)
             match (destruct-list path)
               (:none) states
@@ -4993,10 +4623,9 @@
                             _ empty-map
                         (:none) empty-map
                     assoc states k $ assoc-state-path child rest new-state
-          :examples $ []
           :schema $ quote $ Fn (Map Tag StateValue) (List Tag) StateValue
             -> $ Map Tag StateValue
-        'update-states $ %{} 'CodeEntry (:doc |)
+        'update-states $ %{} 'CodeEntry
           :code $ quote $ defn update-states (store cursor new-state)
             let
                 empty-states $ assert-type ({}) (Map Tag StateValue)
@@ -5007,18 +4636,16 @@
                       _ empty-states
                   (:none) empty-states
               assoc store :states $ assoc-state-path current-states (cursor.append :data) new-state
-          :examples $ []
           :schema $ quote $ Fn (Map Tag StateValue) (List Tag) StateValue
             -> $ Map Tag StateValue
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.cursor
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.cursor
     'lagopus.dsl $ %{} 'FileEntry
       :defs $ {}
-        'ShaderRecipe $ %{} 'CodeEntry (:doc |)
+        'ShaderRecipe $ %{} 'CodeEntry
           :code $ quote $ defstruct ShaderRecipe (:warp Tag) (:field Tag) (:optics Tag) (:palette Tag)
-          :examples $ []
           :schema $ quote StructDef
-        'compose-optical-wgsl $ %{} 'CodeEntry (:doc |)
+        'compose-optical-wgsl $ %{} 'CodeEntry
           :code $ quote $ defn compose-optical-wgsl (r)
             let
                 preamble "|#import optics::frame\n#import optics::params\n#import optics::math\n#import optics::sdf\nstruct Particle { pos: vec4f, vel: vec4f };\n@group(1) @binding(0) var<storage, read> particles_in: array<Particle>;\n@group(1) @binding(1) var<storage, read_write> particles_out: array<Particle>;\n@group(2) @binding(0) var scene_sampler: sampler;\n@group(2) @binding(1) var scene_tex: texture_2d<f32>;\n"
@@ -5029,7 +4656,6 @@
                 field-wgsl $ :field r
                 palette-wgsl $ :palette r
                 , compute-body render-body $ optics-wgsl $ :optics r
-          :examples $ []
           :schema $ quote $ Fn ShaderRecipe (-> String)
           :tests $ [] $ %{} 'TestEntry (:name |composes-valid-wgsl-entries)
             :code $ quote $ let
@@ -5038,85 +4664,73 @@
               assert= true $ .includes? code "|fn compute_main("
               assert= true $ .includes? code "|fn dsl_warp("
               assert= true $ .includes? code "|fn optics_frag("
-        'dsl-demo $ %{} 'CodeEntry (:doc |)
+        'dsl-demo $ %{} 'CodeEntry
           :code $ quote $ defn dsl-demo (id title particle-count r)
             demo-spec id title :dsl-optics (compose-optical-wgsl r) particle-count false 135.0 $ [] (param-spec :ior "|折射率" 1.52 1.06 2.2 0.02) (param-spec :dispersion "|色散" 1.40 0.0 2.8 0.05) (param-spec :twist "|空间扭曲" 1.0 0.0 3.0 0.05) (param-spec :speed "|流速" 1.0 0.0 2.5 0.05) (param-spec :bounces "|折反次数" 8.0 2.0 10.0 1.0)
-          :examples $ []
           :schema $ quote $ Fn Tag String Number ShaderRecipe (-> OpticalDemoSpec)
-        'field-wgsl $ %{} 'CodeEntry (:doc |)
+        'field-wgsl $ %{} 'CodeEntry
           :code $ quote $ defn field-wgsl (field)
             match field
               :apollonian-attract "|fn dsl_force(pos: vec3f, phase: f32, t: f32) -> vec3f {\n  let wp = dsl_warp(pos, t);\n  let ap = apollonian_aura(wp * 0.85, t);\n  let r = max(length(pos), 1.0);\n  let dir = pos / r;\n  let xz_len = max(length(pos.xz), 1.0);\n  let spin = vec3f(-pos.z / xz_len, 0.0, pos.x / xz_len);\n  let target_r = 125.0 + 95.0 * fract(phase * 5.0) + 25.0 * sin(ap.y * 8.0 + t);\n  return spin * 95.0 + (target_r - r) * dir * 1.4 + swirl_field(wp, t * 0.8) * 52.0;\n}\n"
               :chladni-wave "|fn dsl_force(pos: vec3f, phase: f32, t: f32) -> vec3f {\n  let wp = dsl_warp(pos, t);\n  let k = 0.016;\n  let wv = cos(wp.x * k * 2.0 + t * 0.3) * cos(wp.z * k * 2.0) + sin(wp.y * k * 1.8 - t * 0.2);\n  let g = vec3f(-sin(wp.x * k * 2.0 + t * 0.3), cos(wp.y * k * 1.8 - t * 0.2), -sin(wp.z * k * 2.0));\n  return -wv * g * 58.0 + swirl_field(wp, t * 0.6) * 34.0;\n}\n"
               _ "|fn dsl_force(pos: vec3f, phase: f32, t: f32) -> vec3f {\n  let wp = dsl_warp(pos, t);\n  let xz_len = max(length(pos.xz), 1.0);\n  let spin = vec3f(-pos.z / xz_len, 0.0, pos.x / xz_len);\n  return spin * 90.0 + swirl_field(wp, t * 0.75) * 48.0;\n}\n"
-          :examples $ []
           :schema $ quote $ Fn Tag (-> String)
-        'optics-wgsl $ %{} 'CodeEntry (:doc |)
+        'optics-wgsl $ %{} 'CodeEntry
           :code $ quote $ defn optics-wgsl (optics)
             match optics
               :dual-refract "|fn dsl_trace_channel(ro_in: vec3f, rd_in: vec3f, ior_val: f32, max_b: u32, t: f32) -> vec3f {\n  var ro = ro_in;\n  var rd = rd_in;\n  var th = vec3f(1.0);\n  var acc = vec3f(0.0);\n  for (var b = 0u; b < max_b; b++) {\n    var best_t = 1e9;\n    var kind = 0;\n    var hit_n = vec3f(0.0, 1.0, 0.0);\n    let hs = intersect_sphere(ro, rd, vec3f(0.0), 82.0);\n    if (hs.hit) {\n      let ct = select(hs.t_far, hs.t_near, hs.t_near > 0.4);\n      if (ct > 0.4 && ct < best_t) { best_t = ct; kind = 1; hit_n = normalize((ro + rd * ct)); }\n    }\n    let cav = intersect_mirror_cavity(ro, rd, 340.0);\n    if (cav.hit && cav.t < best_t) { best_t = cav.t; kind = 2; hit_n = cav.inward_normal; }\n    if (kind == 0) { break; }\n    let hp = ro + rd * best_t;\n    if (kind == 1) {\n      let ds = step_dielectric(rd, hit_n, ior_val);\n      let uv = clamp(world_to_uv(hp + ds.dir * 180.0), vec2f(0.002), vec2f(0.998));\n      let p = textureSampleLevel(scene_tex, scene_sampler, uv, 0.0).rgb;\n      let rim = hsl_to_rgb(fract(0.08 + f32(b) * 0.14 + t * 0.05), 0.9, 0.62) * pow(1.0 - max(dot(ds.face_normal, -rd), 0.0), 2.8);\n      acc += th * (p / (vec3f(1.0) + p * 0.5) * 0.35 + rim * 0.45);\n      th *= vec3f(0.88, 0.92, 0.98);\n      ro = hp + ds.dir * 0.6;\n      rd = ds.dir;\n    } else {\n      let rdir = reflect(rd, hit_n);\n      let uv = clamp(world_to_uv(hp + rdir * 210.0), vec2f(0.002), vec2f(0.998));\n      let p = textureSampleLevel(scene_tex, scene_sampler, uv, 0.5).rgb;\n      let ap = apollonian_aura(dsl_warp(hp * 0.5, t), t);\n      let aura = hsl_to_rgb(fract(0.55 + f32(b) * 0.12 + ap.y * 0.4), 0.9, 0.6) * exp(-ap.x * 4.2) * 0.35;\n      acc += th * (p / (vec3f(1.0) + p * 0.55) * 0.38 + aura);\n      th *= vec3f(0.76, 0.80, 0.88);\n      ro = hp + hit_n * 0.6;\n      rd = rdir;\n    }\n    if (max(th.r, max(th.g, th.b)) < 0.04) { break; }\n  }\n  return acc;\n}\n@fragment fn optics_frag(in: FullscreenOut) -> @location(0) vec4f {\n  let t = frame.time * p_speed();\n  let ray = compute_camera_ray(in.ndc);\n  let raw_p = textureSampleLevel(scene_tex, scene_sampler, in.uv, 0.0).rgb;\n  let soft_p = raw_p / (vec3f(1.0) + raw_p * 0.45);\n  let max_b = u32(clamp(p_bounces(), 2.0, 10.0));\n  let ior = p_ior();\n  let disp = p_dispersion();\n  let cr = dsl_trace_channel(ray.origin, ray.dir, ior - disp * 0.08, max_b, t).r;\n  let cg = dsl_trace_channel(ray.origin, ray.dir, ior, max_b, t).g;\n  let cb = dsl_trace_channel(ray.origin, ray.dir, ior + disp * 0.10, max_b, t).b;\n  return vec4f(aces_tonemap(vec3f(cr, cg, cb) + soft_p * 0.45), 1.0);\n}\n"
               _ "|@fragment fn optics_frag(in: FullscreenOut) -> @location(0) vec4f {\n  let raw_p = textureSampleLevel(scene_tex, scene_sampler, in.uv, 0.0).rgb;\n  return vec4f(aces_tonemap(raw_p / (vec3f(1.0) + raw_p * 0.4)), 1.0);\n}\n"
-          :examples $ []
           :schema $ quote $ Fn Tag (-> String)
-        'palette-wgsl $ %{} 'CodeEntry (:doc |)
+        'palette-wgsl $ %{} 'CodeEntry
           :code $ quote $ defn palette-wgsl (palette)
             match palette
               :prism-fire "|fn dsl_particle_color(phase: f32, speed: f32, t: f32) -> vec3f {\n  let h = fract(0.04 + 0.16 * sin(phase * 19.0 + t * 0.4) + clamp(speed * 0.002, 0.0, 0.28));\n  return hsl_to_rgb(h, 0.94, 0.60) * 0.62;\n}\n"
               :abyss "|fn dsl_particle_color(phase: f32, speed: f32, t: f32) -> vec3f {\n  let h = fract(0.48 + 0.18 * cos(phase * 13.0 - t * 0.3));\n  return hsl_to_rgb(h, 0.90, 0.58) * 0.62;\n}\n"
               _ "|fn dsl_particle_color(phase: f32, speed: f32, t: f32) -> vec3f {\n  let h = fract(phase * 3.0 + t * 0.08 + speed * 0.001);\n  return hsl_to_rgb(h, 0.90, 0.60) * 0.60;\n}\n"
-          :examples $ []
           :schema $ quote $ Fn Tag (-> String)
-        'recipe $ %{} 'CodeEntry (:doc |)
+        'recipe $ %{} 'CodeEntry
           :code $ quote $ defn recipe (warp field optics palette)
             ShaderRecipe :warp warp :field field :optics optics :palette palette
-          :examples $ []
           :schema $ quote $ Fn Tag Tag Tag Tag (-> ShaderRecipe)
-        'warp-wgsl $ %{} 'CodeEntry (:doc |)
+        'warp-wgsl $ %{} 'CodeEntry
           :code $ quote $ defn warp-wgsl (warp)
             match warp
               :helix-twist "|fn dsl_warp(p: vec3f, t: f32) -> vec3f {\n  let ang = p.y * 0.008 * p_twist() + t * 0.45;\n  let xz = rot2(p.xz, ang);\n  return vec3f(xz.x, p.y, xz.y);\n}\n"
               :kaleido-fold "|fn dsl_warp(p: vec3f, t: f32) -> vec3f {\n  let a = atan2(p.z, p.x);\n  let r = length(p.xz);\n  let seg = TAU / 6.0;\n  let folded = abs(((a + t * 0.25) % seg) - seg * 0.5) * (1.0 + 0.35 * p_twist());\n  return vec3f(cos(folded) * r, p.y, sin(folded) * r);\n}\n"
               :mobius-4d "|fn dsl_warp(p: vec3f, t: f32) -> vec3f {\n  let r2 = max(dot(p, p) * 0.00004, 0.25);\n  let inv = p / r2;\n  let xz = rot2(inv.xz, t * 0.3 * p_twist());\n  return mix(p, vec3f(xz.x, inv.y, xz.y), 0.35);\n}\n"
               _ "|fn dsl_warp(p: vec3f, t: f32) -> vec3f { return p; }\n"
-          :examples $ []
           :schema $ quote $ Fn Tag (-> String)
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.dsl
-          :require $ lagopus.optics :refer $ OpticalDemoSpec ParamSpec param-spec demo-spec
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.dsl $ :require
+          lagopus.optics :refer $ OpticalDemoSpec ParamSpec param-spec demo-spec
     'lagopus.gpu $ %{} 'FileEntry
       :defs $ {}
-        'Bitmap $ %{} 'CodeEntry (:doc |)
+        'Bitmap $ %{} 'CodeEntry
           :code $ quote $ deftrait Bitmap (:width 'Number) (:height 'Number)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'Blob $ %{} 'CodeEntry (:doc |)
+        'Blob $ %{} 'CodeEntry
           :code $ quote $ deftrait Blob (:size 'Number)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'Context $ %{} 'CodeEntry (:doc |)
+        'Context $ %{} 'CodeEntry
           :code $ quote $ deftrait Context (:device 'lagopus.gpu/Device)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'Device $ %{} 'CodeEntry (:doc |)
+        'Device $ %{} 'CodeEntry
           :code $ quote $ deftrait Device (:label 'String)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'Response $ %{} 'CodeEntry (:doc |)
+        'Response $ %{} 'CodeEntry
           :code $ quote $ deftrait Response
             .blob $ Fn lagopus.gpu/Response (-> lagopus.gpu/Blob) (:async)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'Texture $ %{} 'CodeEntry (:doc |)
+        'Texture $ %{} 'CodeEntry
           :code $ quote $ deftrait Texture (:width 'Number) (:height 'Number)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'initialize-device! $ %{} 'CodeEntry (:doc |)
+        'initialize-device! $ %{} 'CodeEntry
           :code $ quote $ defn initialize-device! ()
             let
                 ctx-val $ calcit.js/js-await $ core-gpu/initialize-context!
@@ -5124,10 +4738,9 @@
                 let
                     ctx $ js-cast ctx-val Context
                   ctx :device
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> Device) (:features :js-ffi :state) (:async)
-        'load-texture! $ %{} 'CodeEntry (:doc |)
+        'load-texture! $ %{} 'CodeEntry
           :code $ quote $ defn load-texture! (device url)
             let
                 fetch! $ js-cast js/fetch $ Fn String (-> Response) (:async)
@@ -5141,31 +4754,26 @@
                     :w $ bitmap :width
                     :h $ bitmap :height
               js-cast raw-tex Texture
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn Device String (-> Texture) (:features :js-ffi) (:async)
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.gpu
-          :require (lagopus.core.gpu :as core-gpu) (js-ffi.contract :as contract)
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.gpu $ :require (lagopus.core.gpu :as core-gpu) (js-ffi.contract :as contract)
     'lagopus.main $ %{} 'FileEntry
       :defs $ {}
-        '*store $ %{} 'CodeEntry (:doc |)
+        '*store $ %{} 'CodeEntry
           :code $ quote $ defref *store
             {}
               :states $ {}
               :tab :water-scatter
-          :examples $ []
           :schema $ quote $ Ref (Map Tag lagopus.cursor/StateValue)
-        'DemoOp $ %{} 'CodeEntry (:doc |)
+        'DemoOp $ %{} 'CodeEntry
           :code $ quote $ defenum DemoOp
             :state (List Tag) (Map Tag DemoPosition)
             :tab Tag
-          :examples $ []
           :schema $ quote EnumDef
         'DemoPosition $ %{} 'CodeEntry
           :doc "|Demo control position accepts the initial numeric list or a V3 emitted by dragging; this is demo state, not the renderer input contract."
           :code $ quote $ defunion DemoPosition (List Number) quaternion.vector/V3
-          :examples $ []
           :schema $ quote UnionDef
           :tests $ [] $ %{} 'TestEntry (:name |accepts-list-and-vector)
             :code $ quote $ do
@@ -5188,11 +4796,10 @@
                 (:ok _) false
                 (:err _) true
             :tags $ #{} :regression :unit
-        'canvas $ %{} 'CodeEntry (:doc |)
+        'canvas $ %{} 'CodeEntry
           :code $ quote $ def canvas (browser/query-canvas!)
-          :examples $ []
           :schema $ quote browser/Canvas
-        'dispatch! $ %{} 'CodeEntry (:doc |)
+        'dispatch! $ %{} 'CodeEntry
           :code $ quote $ defn dispatch! (op)
             if dev? $ println op
             let
@@ -5203,9 +4810,8 @@
               if (not= next-store store)
                 do (reset! *store next-store) (render-app!)
               , &unit
-          :examples $ []
           :schema $ quote $ Fn DemoOp (-> Unit) (:features :io :state)
-        'main! $ %{} 'CodeEntry (:doc |)
+        'main! $ %{} 'CodeEntry
           :code $ quote $ defn main! ()
             if
               and bloom? $ not $ mobile-info :any
@@ -5224,20 +4830,18 @@
             runtime/paint!
             if remote-control? $ runtime/setup-remote!
             , &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state) (:async)
-        'reload! $ %{} 'CodeEntry (:doc |)
+        'reload! $ %{} 'CodeEntry
           :code $ quote $ defn reload! ()
             let
                 show! $ js-cast hud! $ Fn String String (-> Unit)
               if (js-nullish? build-errors)
                 do (lagopus.alias/clear-object-cache!) (optics-demos/clear-optical-cache!) (render-app!) (println |Reloaded.) (show! |ok~ |OK)
                 show! |error $ str build-errors
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
-        'render-app! $ %{} 'CodeEntry (:doc |)
+        'render-app! $ %{} 'CodeEntry
           :code $ quote $ defn render-app! ()
             let
                 store @*store
@@ -5257,30 +4861,27 @@
               optics/sync-showcase-hud! optics-demos/all-hud-tabs tab active-optical $ fn (next-tab)
                 fn-type $ Fn Tag (-> Unit) (:features :io :state)
                 dispatch! $ DemoOp :tab next-tab
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
-        'resize! $ %{} 'CodeEntry (:doc |)
+        'resize! $ %{} 'CodeEntry
           :code $ quote $ defn resize! (_event) (runtime/reset-canvas! canvas) (runtime/initialize-textures!) (runtime/paint!)
-          :examples $ []
           :schema $ quote $ Fn JsObject (-> Unit) (:features :state)
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.main
-          :require
-            lagopus.comp.container :refer $ comp-container
-            lagopus.config :refer $ dev? mobile-info bloom? bg-color remote-control?
-            lagopus.util :refer $ handle-compilation reset-clear-color!
-            |bottom-tip :default hud!
-            |./calcit.build-errors :default build-errors
-            lagopus.cursor :refer $ update-states
-            lagopus.gpu :as gpu
-            lagopus.browser :as browser
-            lagopus.runtime :as runtime
-            lagopus.optics :as optics
-            lagopus.comp.optics-demos :as optics-demos
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.main $ :require
+          lagopus.comp.container :refer $ comp-container
+          lagopus.config :refer $ dev? mobile-info bloom? bg-color remote-control?
+          lagopus.util :refer $ handle-compilation reset-clear-color!
+          |bottom-tip :default hud!
+          |./calcit.build-errors :default build-errors
+          lagopus.cursor :refer $ update-states
+          lagopus.gpu :as gpu
+          lagopus.browser :as browser
+          lagopus.runtime :as runtime
+          lagopus.optics :as optics
+          lagopus.comp.optics-demos :as optics-demos
     'lagopus.math $ %{} 'FileEntry
       :defs $ {}
-        'fibo-grid-n $ %{} 'CodeEntry (:doc |)
+        'fibo-grid-n $ %{} 'CodeEntry
           :code $ quote $ defn fibo-grid-n (n total)
             let
                 z $ dec $ &/
@@ -5291,28 +4892,24 @@
                 x $ &* t $ cos t2
                 y $ &* t $ sin t2
               v3 x y z
-          :examples $ []
           :schema $ quote $ Fn Number Number (-> quaternion.vector/V3)
-        'fibo-grid-range $ %{} 'CodeEntry (:doc |)
+        'fibo-grid-range $ %{} 'CodeEntry
           :code $ quote $ defn fibo-grid-range (total)
             -> (range total)
               map $ fn (n)
                 fibo-grid-n (inc n) total
-          :examples $ []
           :schema $ quote $ Fn Number
             -> $ List quaternion.vector/V3
-        'phi $ %{} 'CodeEntry (:doc |)
+        'phi $ %{} 'CodeEntry
           :code $ quote $ def phi
             * 0.5 $ dec $ sqrt 5
-          :examples $ []
           :schema $ quote Number
         'require-v3 $ %{} 'CodeEntry
           :doc "|Validate an existing nominal V3 without accepting Map or List conversions. Calcit 0.31.0 preserves the validated value identity."
           :code $ quote $ defn require-v3 (value)
             if (enum? value) (decode-map-as value 'quaternion.vector/V3) (raise |Expected-V3)
-          :examples $ []
           :schema $ quote $ Fn Input (-> quaternion.vector/V3) (:generics Input) (:open :decode)
-        'rotate-3d $ %{} 'CodeEntry (:doc |)
+        'rotate-3d $ %{} 'CodeEntry
           :code $ quote $ defn rotate-3d (origin axis-0 angle p)
             let
                 cos-d $ cos angle
@@ -5324,9 +4921,8 @@
                 rot-direction $ v-normalize $ v-cross flat-p-v axis-0
                 rot-v $ v-scale rot-direction $ v-length flat-p-v
               v+ origin h-v (v-scale flat-p-v cos-d) (v-scale rot-v sin-d)
-          :examples $ []
           :schema $ quote $ Fn quaternion.vector/V3 quaternion.vector/V3 Number quaternion.vector/V3 (-> quaternion.vector/V3) (:features :io)
-        'rotate-3d-fn $ %{} 'CodeEntry (:doc |)
+        'rotate-3d-fn $ %{} 'CodeEntry
           :code $ quote $ defn rotate-3d-fn (origin axis angle)
             let
                 axis-0 $ v-normalize axis
@@ -5341,29 +4937,25 @@
                     rot-direction $ v-normalize $ v-cross flat-p-v axis-0
                     rot-v $ v-scale rot-direction $ v-length flat-p-v
                   v+ origin h-v (v-scale flat-p-v cos-d) (v-scale rot-v sin-d)
-          :examples $ []
           :schema $ quote $ Fn quaternion.vector/V3 quaternion.vector/V3 Number
             -> $ Fn quaternion.vector/V3 $ -> quaternion.vector/V3
             :features :io
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.math
-          :require $ quaternion.vector :refer $ v-dot v-normalize &v- v-scale v-cross v+ &v+ v-length v3
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.math $ :require
+          quaternion.vector :refer $ v-dot v-normalize &v- v-scale v-cross v+ &v+ v-length v3
     'lagopus.optics $ %{} 'FileEntry
       :defs $ {}
-        'HudTabItem $ %{} 'CodeEntry (:doc |)
+        'HudTabItem $ %{} 'CodeEntry
           :code $ quote $ defstruct HudTabItem (:id Tag) (:label String) (:group Tag)
-          :examples $ []
           :schema $ quote StructDef
-        'OpticalDemoSpec $ %{} 'CodeEntry (:doc |)
+        'OpticalDemoSpec $ %{} 'CodeEntry
           :code $ quote $ defstruct OpticalDemoSpec (:id Tag) (:title String) (:group Tag) (:shader String) (:particle-count Number) (:has-mesh? Bool) (:mesh-scale Number)
             :params $ List ParamSpec
-          :examples $ []
           :schema $ quote StructDef
-        'ParamSpec $ %{} 'CodeEntry (:doc |)
+        'ParamSpec $ %{} 'CodeEntry
           :code $ quote $ defstruct ParamSpec (:key Tag) (:label String) (:default Number) (:min Number) (:max Number) (:step Number)
-          :examples $ []
           :schema $ quote StructDef
-        'build-params-wgsl $ %{} 'CodeEntry (:doc |)
+        'build-params-wgsl $ %{} 'CodeEntry
           :code $ quote $ defn build-params-wgsl (params)
             let
                 header "|struct DemoParams {\n  data: array<vec4f, 8>,\n};\n@group(0) @binding(1) var<uniform> params: DemoParams;\n"
@@ -5377,14 +4969,13 @@
               foldl getters header $ fn (acc line)
                 fn-type $ Fn String String $ -> String
                 str acc line
-          :examples $ []
           :schema $ quote $ Fn (List ParamSpec) (-> String)
           :tests $ [] $ %{} 'TestEntry (:name |generates-named-param-getters)
             :code $ quote $ let
                 code $ build-params-wgsl $ [] (param-spec :ior |IOR 1.5 1.0 2.0 0.05) (param-spec :speed |Speed 1.0 0.0 2.0 0.1)
               assert= true $ .includes? code "|fn p_ior() -> f32 { return params.data[0].x; }"
               assert= true $ .includes? code "|fn p_speed() -> f32 { return params.data[0].y; }"
-        'create-optical-demo! $ %{} 'CodeEntry (:doc |)
+        'create-optical-demo! $ %{} 'CodeEntry
           :code $ quote $ defn create-optical-demo! (spec)
             let
                 make-scene! $ js-cast createOpticalSceneV2 $ Fn JsObject (-> JsObject)
@@ -5403,23 +4994,20 @@
                 :hasMesh $ :has-mesh? spec
                 :meshScale $ :mesh-scale spec
                 :paramsSpec js-params
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn OpticalDemoSpec (-> JsObject) (:features :js-ffi)
-        'demo-spec $ %{} 'CodeEntry (:doc |)
+        'demo-spec $ %{} 'CodeEntry
           :code $ quote $ defn demo-spec (id title group shader particle-count has-mesh? mesh-scale params)
             OpticalDemoSpec :id id :title title :group group :shader shader :particle-count particle-count :has-mesh? has-mesh? :mesh-scale mesh-scale :params params
-          :examples $ []
           :schema $ quote $ Fn Tag String Tag String Number Bool Number (List ParamSpec) (-> OpticalDemoSpec)
-        'dispose-all-scenes! $ %{} 'CodeEntry (:doc |)
+        'dispose-all-scenes! $ %{} 'CodeEntry
           :code $ quote $ defn dispose-all-scenes! ()
             let
                 invoke! $ js-cast disposeAllOpticalScenes $ Fn (-> Unit)
               invoke!
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> Unit) (:features :js-ffi)
-        'find-demo $ %{} 'CodeEntry (:doc |)
+        'find-demo $ %{} 'CodeEntry
           :code $ quote $ defn find-demo (demos tab)
             foldl demos
               assert-type None $ Option OpticalDemoSpec
@@ -5432,7 +5020,6 @@
                       = (:id spec) tab
                       Some spec
                       , None
-          :examples $ []
           :schema $ quote $ Fn (List OpticalDemoSpec) Tag
             -> $ Option OpticalDemoSpec
           :tests $ [] $ %{} 'TestEntry (:name |finds-demo-by-id)
@@ -5449,20 +5036,18 @@
               assert= true $ match (find-demo demos :missing)
                 (:none) true
                 (:some _) false
-        'hud-tab $ %{} 'CodeEntry (:doc |)
+        'hud-tab $ %{} 'CodeEntry
           :code $ quote $ defn hud-tab (id label group) (HudTabItem :id id :label label :group group)
-          :examples $ []
           :schema $ quote $ Fn Tag String Tag (-> HudTabItem)
-        'hud-tab->js $ %{} 'CodeEntry (:doc |)
+        'hud-tab->js $ %{} 'CodeEntry
           :code $ quote $ defn hud-tab->js (item)
             js-object
               :id $ to-string $ :id item
               :label $ :label item
               :group $ to-string $ :group item
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn HudTabItem (-> JsObject) (:features :js-ffi)
-        'inject-optics-snippets $ %{} 'CodeEntry (:doc |)
+        'inject-optics-snippets $ %{} 'CodeEntry
           :code $ quote $ defn inject-optics-snippets (code params)
             -> code
               browser/replace-first "|#import optics::params" $ build-params-wgsl params
@@ -5473,24 +5058,20 @@
               browser/replace-first "|#import optics::volume" wgsl-optics-volume-read
               browser/replace-first "|#import optics::cards" wgsl-optics-cards
               inject-shader-snippets
-          :examples $ []
           :schema $ quote $ Fn String (List ParamSpec) (-> String)
-        'mesh-demo $ %{} 'CodeEntry (:doc |)
+        'mesh-demo $ %{} 'CodeEntry
           :code $ quote $ defn mesh-demo (id title shader particle-count mesh-scale params)
             demo-spec id title :mesh-optics shader particle-count true mesh-scale params
-          :examples $ []
           :schema $ quote $ Fn Tag String String Number Number (List ParamSpec) (-> OpticalDemoSpec)
-        'optical-demo $ %{} 'CodeEntry (:doc |)
+        'optical-demo $ %{} 'CodeEntry
           :code $ quote $ defn optical-demo (id title shader particle-count params)
             demo-spec id title :optics shader particle-count false 135.0 params
-          :examples $ []
           :schema $ quote $ Fn Tag String String Number (List ParamSpec) (-> OpticalDemoSpec)
-        'param-spec $ %{} 'CodeEntry (:doc |)
+        'param-spec $ %{} 'CodeEntry
           :code $ quote $ defn param-spec (key label default-val min-val max-val step-val)
             ParamSpec :key key :label label :default default-val :min min-val :max max-val :step step-val
-          :examples $ []
           :schema $ quote $ Fn Tag String Number Number Number Number (-> ParamSpec)
-        'param-spec->js $ %{} 'CodeEntry (:doc |)
+        'param-spec->js $ %{} 'CodeEntry
           :code $ quote $ defn param-spec->js (p)
             js-object
               :key $ to-string $ :key p
@@ -5499,10 +5080,9 @@
               :min $ :min p
               :max $ :max p
               :step $ :step p
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn ParamSpec (-> JsObject) (:features :js-ffi)
-        'read-url-tab! $ %{} 'CodeEntry (:doc |)
+        'read-url-tab! $ %{} 'CodeEntry
           :code $ quote $ defn read-url-tab! (fallback valid-tabs)
             let
                 read! $ js-cast readUrlTab $ Fn String JsObject (-> String)
@@ -5511,26 +5091,23 @@
                     fn-type $ Fn Tag $ -> String
                     to-string t
               to-tag $ read! (to-string fallback) js-ids
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn Tag (List Tag) (-> Tag) (:features :js-ffi)
-        'start-animation! $ %{} 'CodeEntry (:doc |)
+        'start-animation! $ %{} 'CodeEntry
           :code $ quote $ defn start-animation! ()
             let
                 invoke! $ js-cast startAnimationLoop $ Fn (-> Unit)
               invoke!
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> Unit) (:features :js-ffi)
-        'stop-animation! $ %{} 'CodeEntry (:doc |)
+        'stop-animation! $ %{} 'CodeEntry
           :code $ quote $ defn stop-animation! ()
             let
                 invoke! $ js-cast stopAnimationLoop $ Fn (-> Unit)
               invoke!
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> Unit) (:features :js-ffi)
-        'sync-showcase-hud! $ %{} 'CodeEntry (:doc |)
+        'sync-showcase-hud! $ %{} 'CodeEntry
           :code $ quote $ defn sync-showcase-hud! (tabs active-tab active-obj on-select)
             let
                 sync! $ js-cast syncShowcaseHud $ Fn JsObject String JsValue
@@ -5540,163 +5117,135 @@
               sync! js-tabs (to-string active-tab) active-obj $ fn (tab-name)
                 fn-type $ Fn String (-> Unit) (:features :io :state)
                 on-select $ to-tag tab-name
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (List HudTabItem) Tag JsValue
             Fn Tag (-> Unit) (:features :io :state)
             -> Unit
             :features :io :js-ffi :state
-        'wgsl-optics-cards $ %{} 'CodeEntry (:doc |)
+        'wgsl-optics-cards $ %{} 'CodeEntry
           :code $ quote $ def wgsl-optics-cards (inline-shader |optics-cards)
-          :examples $ []
           :schema $ quote String
-        'wgsl-optics-frame $ %{} 'CodeEntry (:doc |)
+        'wgsl-optics-frame $ %{} 'CodeEntry
           :code $ quote $ def wgsl-optics-frame (inline-shader |optics-frame)
-          :examples $ []
           :schema $ quote String
-        'wgsl-optics-math $ %{} 'CodeEntry (:doc |)
+        'wgsl-optics-math $ %{} 'CodeEntry
           :code $ quote $ def wgsl-optics-math (inline-shader |optics-math)
-          :examples $ []
           :schema $ quote String
-        'wgsl-optics-mesh $ %{} 'CodeEntry (:doc |)
+        'wgsl-optics-mesh $ %{} 'CodeEntry
           :code $ quote $ def wgsl-optics-mesh (inline-shader |optics-mesh)
-          :examples $ []
           :schema $ quote String
-        'wgsl-optics-mesh-gbuffer $ %{} 'CodeEntry (:doc |)
+        'wgsl-optics-mesh-gbuffer $ %{} 'CodeEntry
           :code $ quote $ def wgsl-optics-mesh-gbuffer (inline-shader |optics-mesh-gbuffer)
-          :examples $ []
           :schema $ quote String
-        'wgsl-optics-mipmap $ %{} 'CodeEntry (:doc |)
+        'wgsl-optics-mipmap $ %{} 'CodeEntry
           :code $ quote $ def wgsl-optics-mipmap (inline-shader |optics-mipmap)
-          :examples $ []
           :schema $ quote String
-        'wgsl-optics-postfx $ %{} 'CodeEntry (:doc |)
+        'wgsl-optics-postfx $ %{} 'CodeEntry
           :code $ quote $ def wgsl-optics-postfx (inline-shader |optics-postfx)
-          :examples $ []
           :schema $ quote String
-        'wgsl-optics-sdf $ %{} 'CodeEntry (:doc |)
+        'wgsl-optics-sdf $ %{} 'CodeEntry
           :code $ quote $ def wgsl-optics-sdf (inline-shader |optics-sdf)
-          :examples $ []
           :schema $ quote String
-        'wgsl-optics-volume $ %{} 'CodeEntry (:doc |)
+        'wgsl-optics-volume $ %{} 'CodeEntry
           :code $ quote $ def wgsl-optics-volume (inline-shader |optics-volume)
-          :examples $ []
           :schema $ quote String
-        'wgsl-optics-volume-read $ %{} 'CodeEntry (:doc |)
+        'wgsl-optics-volume-read $ %{} 'CodeEntry
           :code $ quote $ def wgsl-optics-volume-read (inline-shader |optics-volume-read)
-          :examples $ []
           :schema $ quote String
-        'wgsl-swizzle $ %{} 'CodeEntry (:doc |)
+        'wgsl-swizzle $ %{} 'CodeEntry
           :code $ quote $ defn wgsl-swizzle (lane)
             if (= lane 0) |x $ if (= lane 1) |y $ if (= lane 2) |z |w
-          :examples $ []
           :schema $ quote $ Fn Number (-> String)
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.optics
-          :require
-            |../runtime/optics-host.mjs :refer $ createOpticalSceneV2 startAnimationLoop stopAnimationLoop disposeAllOpticalScenes readUrlTab syncShowcaseHud
-            lagopus.camera-rig :as camera-rig
-            lagopus.config :refer $ inline-shader
-            lagopus.browser :as browser
-            lagopus.alias :refer $ inject-shader-snippets
-            js-ffi.contract :as contract
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.optics $ :require
+          |../runtime/optics-host.mjs :refer $ createOpticalSceneV2 startAnimationLoop stopAnimationLoop disposeAllOpticalScenes readUrlTab syncShowcaseHud
+          lagopus.camera-rig :as camera-rig
+          lagopus.config :refer $ inline-shader
+          lagopus.browser :as browser
+          lagopus.alias :refer $ inject-shader-snippets
+          js-ffi.contract :as contract
     'lagopus.runtime $ %{} 'FileEntry
       :defs $ {}
-        'enable-bloom! $ %{} 'CodeEntry (:doc |)
+        'enable-bloom! $ %{} 'CodeEntry
           :code $ quote $ defn enable-bloom! () (core-gpu/enable-bloom!)
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> Unit) (:features :js-ffi :state)
-        'initialize-textures! $ %{} 'CodeEntry (:doc |)
+        'initialize-textures! $ %{} 'CodeEntry
           :code $ quote $ defn initialize-textures! () (core-gpu/initialize-canvas-textures!)
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> Unit) (:features :js-ffi :state)
-        'load-gamepad! $ %{} 'CodeEntry (:doc |)
+        'load-gamepad! $ %{} 'CodeEntry
           :code $ quote $ defn load-gamepad! () (core-events/load-gamepad-control!)
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> Unit) (:features :js-ffi)
-        'paint! $ %{} 'CodeEntry (:doc |)
+        'paint! $ %{} 'CodeEntry
           :code $ quote $ defn paint! () (core-gpu/paint-lagopus-tree!)
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> Unit) (:features :js-ffi :state)
-        'register-shader-result! $ %{} 'CodeEntry (:doc |)
+        'register-shader-result! $ %{} 'CodeEntry
           :code $ quote $ defn register-shader-result! (handler)
             core-events/register-shader-result! $ js-value:from handler
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn
             Fn CompilationInfo String $ -> Unit
             -> Unit
             :features :js-ffi
-        'render-tree! $ %{} 'CodeEntry (:doc |)
+        'render-tree! $ %{} 'CodeEntry
           :code $ quote $ defn render-tree! (tree dispatch!)
             core-gpu/render-lagopus-tree! tree $ js-value:from dispatch!
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn JsObject
             Fn Op (-> Unit) (:features :io :state)
             -> Unit
             :generics Op
             :features :io :js-ffi :state
-        'reset-canvas! $ %{} 'CodeEntry (:doc |)
+        'reset-canvas! $ %{} 'CodeEntry
           :code $ quote $ defn reset-canvas! (canvas)
             core-gpu/reset-canvas-size! $ contract/expect-object |canvas $ js-value:from canvas
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn Canvas (-> Unit) (:features :js-ffi)
-        'setup-mouse! $ %{} 'CodeEntry (:doc |)
+        'setup-mouse! $ %{} 'CodeEntry
           :code $ quote $ defn setup-mouse! (canvas)
             core-events/setup-mouse-events! $ contract/expect-object |canvas $ js-value:from canvas
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn Canvas (-> Unit) (:features :js-ffi :state)
-        'setup-remote! $ %{} 'CodeEntry (:doc |)
+        'setup-remote! $ %{} 'CodeEntry
           :code $ quote $ defn setup-remote! () (core-events/setup-remote-control!)
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> Unit) (:features :js-ffi)
-        'start-controls! $ %{} 'CodeEntry (:doc |)
+        'start-controls! $ %{} 'CodeEntry
           :code $ quote $ defn start-controls! ()
             ; Touch-screen joystick overlay removed; camera & UI are controlled via Gamepad + mouse click/drag.
             , &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn (-> Unit) (:features :js-ffi :state)
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.runtime
-          :require (lagopus.core.gpu :as core-gpu) (lagopus.core.events :as core-events)
-            lagopus.browser :refer $ Canvas
-            js-ffi.contract :as contract
-            lagopus.util :refer $ CompilationInfo
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.runtime $ :require (lagopus.core.gpu :as core-gpu) (lagopus.core.events :as core-events)
+          lagopus.browser :refer $ Canvas
+          js-ffi.contract :as contract
+          lagopus.util :refer $ CompilationInfo
     'lagopus.util $ %{} 'FileEntry
       :defs $ {}
-        'ColorAtom $ %{} 'CodeEntry (:doc |)
+        'ColorAtom $ %{} 'CodeEntry
           :code $ quote $ deftrait ColorAtom
             .reset $ Fn ColorAtom JsObject $ -> Unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'CompilationInfo $ %{} 'CodeEntry (:doc |)
+        'CompilationInfo $ %{} 'CodeEntry
           :code $ quote $ deftrait CompilationInfo (:messages 'lagopus.util/ShaderMessages)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'ShaderMessage $ %{} 'CodeEntry (:doc |)
+        'ShaderMessage $ %{} 'CodeEntry
           :code $ quote $ deftrait ShaderMessage (:line-num 'Number) (:line-pos 'Number) (:message 'String)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
             :names $ {} (:line-num |lineNum) (:line-pos |linePos) (:message |message)
           :schema $ quote Trait
-        'ShaderMessages $ %{} 'CodeEntry (:doc |)
+        'ShaderMessages $ %{} 'CodeEntry
           :code $ quote $ deftrait ShaderMessages
             .at $ Fn lagopus.util/ShaderMessages Number $ -> (JsNullish lagopus.util/ShaderMessage)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'handle-compilation $ %{} 'CodeEntry (:doc |)
+        'handle-compilation $ %{} 'CodeEntry
           :code $ quote $ defn handle-compilation (info code)
             let
                 messages $ info :messages
@@ -5723,10 +5272,9 @@
                     show! |error $ str "|WGSL Errors:" &newline message
                 (:none) &unit
             , &unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn CompilationInfo String (-> Unit) (:features :js-ffi)
-        'reset-clear-color! $ %{} 'CodeEntry (:doc |)
+        'reset-clear-color! $ %{} 'CodeEntry
           :code $ quote $ defn reset-clear-color! (color)
             let
                 host-color $ if (enum? color)
@@ -5740,9 +5288,120 @@
                     _ $ raise $ str "|unknown color: " color
                   contract/expect-object |clear-color $ calcit.js/to-js-data color
               core-state/set-clear-color! $ js-value:from host-color
-          :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn Color (-> Unit) (:generics Color) (:features :js-ffi :state) (:open :decode)
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns lagopus.util
-          :require (|bottom-tip :default hud!) (lagopus.core.state :as core-state) (js-ffi.contract :as contract) (js-ffi.shared :as js-shared)
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.util $ :require (|bottom-tip :default hud!) (lagopus.core.state :as core-state) (js-ffi.contract :as contract) (js-ffi.shared :as js-shared)
+    'lagopus.webxr.deck $ %{} 'FileEntry
+      :defs $ {}
+        'CardRowItem $ %{} 'CodeEntry
+          :doc "|A concise bullet row on a low-glare 3D Retina spatial reference card."
+          :code $ quote $ defstruct CardRowItem (:badge String) (:heading String) (:body String) (:meta String)
+          :schema $ quote StructDef
+        'SpatialChapter $ %{} 'CodeEntry
+          :doc "|Declarative 6DoF Rubik's Cube + understated right-margin Retina card chapter."
+          :code $ quote $ defstruct SpatialChapter (:id Tag) (:short-title String) (:act-label String) (:badge String) (:title String) (:theme String) (:accent String)
+            :formula-tokens $ List String
+            :formula-text String
+            :formula-caption String
+            :setup-moves String
+            :demo-moves String
+            :explode Number
+            :xray Number
+            :arc-mode Number
+            :mirror-weight Number
+            :spotlight-mode String
+            :rows $ List CardRowItem
+          :schema $ quote StructDef
+        'all-spatial-chapters $ %{} 'CodeEntry
+          :doc "|Six minimalist dark-slate 6DoF Rubik's Cube group-theory chapters."
+          :code $ quote $ def all-spatial-chapters
+            []
+              SpatialChapter :id :skeleton-orbits :short-title "|六轴十字与双轨道" :act-label "|01/06 · 三维透视骨架" :badge "|3×3 结构" :title "|六轴十字与棱角双轨道" :theme |glass-dark :accent |#60a5fa :formula-tokens ([]) :formula-text "|G₃×₃ ⊂ 1₆ × (S₁₂ ⋉ Z₂¹²) × (S₈ ⋉ Z₃⁸)" :formula-caption | :setup-moves | :demo-moves "|R U R' U'" :explode 0.72 :xray 0.52 :arc-mode 1 :mirror-weight 0.9 :spotlight-mode |centers-edges :rows $ [] (card-row |1 "|凌空炸开直视内部黄铜六轴" | "|6DoF 真透视") (card-row |2 "|六轴十字焊死中心参照系" | "|不动点") (card-row |3 "|12 棱与 8 角双轨永不串门" | "|轨道解耦")
+              SpatialChapter :id :generator-order :short-title "|生成元与有限群阶" :act-label "|02/06 · 置换群生成元" :badge "|Order = 6" :title "|四步触发器：重复 6 次必归零" :theme |blueprint :accent |#38bdf8 :formula-tokens ([] |R |U |R' |U') :formula-text | :formula-caption | :setup-moves | :demo-moves "|R U R' U' R U R' U' R U R' U' R U R' U' R U R' U' R U R' U'" :explode 0.0 :xray 0.25 :arc-mode 1 :mirror-weight 0.92 :spotlight-mode |active-slice :rows $ [] (card-row |1 "|注视上方彩色胶囊捏合可单步拨动" | "|可点击胶囊") (card-row |2 "|左下底座积木全程毫发无损" | "|局域支撑集") (card-row |3 "|周期 lcm(2, 3) = 6 次自动复原" | |Lagrange)
+              SpatialChapter :id :commutator-surgery :short-title "|换位子单点手术椅" :act-label "|03/06 · 第一把数学钥匙" :badge "|[A², B]" :title "|换位子 [A², B]：正反倒带自愈" :theme |glass-dark :accent |#fbbf24 :formula-tokens
+                [] |R' |D' |R |D |R' |D' |R |D |U |D' |R' |D |R |D' |R' |D |R |U'
+                , :formula-text | :formula-caption | :setup-moves "|R' D' R D R' D' R D U D' R' D R D' R' D R U'" :demo-moves "|R' D' R D R' D' R D U D' R' D R D' R' D R U'" :explode 0.08 :xray 0.80 :arc-mode 2 :mirror-weight 0.95 :spotlight-mode |top-right-slot :rows $ [] (card-row |1 "|X 光透视底层：先暂乱后 100% 自愈" | |X-Ray) (card-row |2 "|右上角单点手术椅原地翻色" | "|交集 = 1") (card-row |3 "|拨 U 换块入座倒带：两角同时翻正" | "|[A², B]")
+              SpatialChapter :id :conjugate-setup :short-title "|共轭借道与归还" :act-label "|04/06 · 第二把数学钥匙" :badge "|S M S⁻¹" :title "|共轭 S M S⁻¹：借道上台原路送回" :theme |blueprint :accent |#a78bfa :formula-tokens ([] |F |R |U |R' |U' |F') :formula-text | :formula-caption | :setup-moves "|F R U' R' U' R U R' F'" :demo-moves "|F R U R' U' F'" :explode 0.05 :xray 0.62 :arc-mode 3 :mirror-weight 0.90 :spotlight-mode |active-slice :rows $ [] (card-row |1 "|Setup 借道动作 S = F 送入手术位" | |Setup) (card-row |2 "|核心微操 M 不变循环同构结构" | "|同构搬移") (card-row |3 "|Undo 逆动作 S⁻¹ = F' 严丝合缝归还" | |Undo)
+              SpatialChapter :id :corner-3cycle :short-title "|纯角块精准三轮换" :act-label "|05/06 · 单点交集定理" :badge |3-Cycle :title "|纯角块三轮换 [R' D' R, U]" :theme |glass-dark :accent |#34d399 :formula-tokens
+                [] |R' |D' |R |U |R' |D |R |U'
+                , :formula-text | :formula-caption | :setup-moves "|U R' D' R U' R' D R" :demo-moves "|R' D' R U R' D R U'" :explode 0.16 :xray 0.78 :arc-mode 2 :mirror-weight 0.92 :spotlight-mode |corners-only :rows $ [] (card-row |1 "|单点交集 |Supp(A) ∩ U| = 1" | |3-Cycle) (card-row |2 "|12 块双色棱全程 100% 零扰动" | "|正交解耦") (card-row |3 "|直接通杀四阶中心与五魔方五边形" | "|跨阶普适")
+              SpatialChapter :id :conservation-laws :short-title "|三大拓扑守恒律" :act-label "|06/06 · 不可达平行宇宙" :badge "|1/12 可达" :title "|三大守恒律：11/12 强拆不可解" :theme |blueprint :accent |#f472b6 :formula-tokens ([] |R |U2 |R' |U' |R |U' |R') :formula-text | :formula-caption | :setup-moves "|R U R' U R U2 R'" :demo-moves "|R U2 R' U' R U' R'" :explode 0.56 :xray 0.45 :arc-mode 4 :mirror-weight 0.92 :spotlight-mode |all :rows $ [] (card-row |1 "|角棱置换奇偶同号（禁单换两块）" | "|sgn 同态") (card-row |2 "|棱色向和 mod 2 = 0（禁单翻一棱）" | "|Z₂ 守恒") (card-row |3 "|角色向和 mod 3 = 0（禁单扭一角）" | "|Z₃ 守恒")
+          :schema $ quote $ List SpatialChapter
+        'card-row $ %{} 'CodeEntry (:doc "|Constructs a CardRowItem.")
+          :code $ quote $ defn card-row (badge heading body meta)
+            CardRowItem :badge badge :heading heading :body body :meta meta
+          :schema $ quote $ Fn String String String String (-> CardRowItem)
+        'chapter-count $ %{} 'CodeEntry
+          :doc "|Returns the number of spatial chapters in the built-in deck."
+          :code $ quote $ defn chapter-count () (count all-spatial-chapters)
+          :schema $ quote $ Fn (-> Number)
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.webxr.deck
+    'lagopus.webxr.main $ %{} 'FileEntry
+      :defs $ {}
+        '*last-event $ %{} 'CodeEntry
+          :doc "|Tracks the most recent interactive WebXR UI action."
+          :code $ quote $ defref *last-event |init
+          :schema $ quote $ Ref String
+        'chapter->js $ %{} 'CodeEntry
+          :doc "|Serializes a typed Calcit SpatialChapter into a host JS spec object."
+          :code $ quote $ defn chapter->js (ch)
+            js-object
+              :id $ to-string $ :id ch
+              :shortTitle $ :short-title ch
+              :actLabel $ :act-label ch
+              :badge $ :badge ch
+              :title $ :title ch
+              :theme $ :theme ch
+              :accent $ :accent ch
+              :formulaTokens $ calcit.js/js-array & $ :formula-tokens ch
+              :formulaText $ :formula-text ch
+              :formulaCaption $ :formula-caption ch
+              :setupMoves $ :setup-moves ch
+              :demoMoves $ :demo-moves ch
+              :explode $ :explode ch
+              :xray $ :xray ch
+              :arcMode $ :arc-mode ch
+              :mirrorWeight $ :mirror-weight ch
+              :spotlightMode $ :spotlight-mode ch
+              :rows $ calcit.js/js-array & $ map (:rows ch) row->js
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn SpatialChapter (-> JsObject) (:features :js-ffi)
+        'main! $ %{} 'CodeEntry
+          :doc "|Entry point for the standalone `:webxr` target in `calcit.cirru`."
+          :code $ quote $ defn main! () (calcit.js/load-console-formatter!) (mount-spatial-app!)
+            println "|[Lagopus WebXR] Spatial 6DoF Rubik's & Retina Cards ready."
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'mount-spatial-app! $ %{} 'CodeEntry
+          :doc "|Mounts or hot-updates the WebGL2 + WebXR spatial player from Calcit deck data."
+          :code $ quote $ defn mount-spatial-app! ()
+            let
+                mount! $ js-cast mountWebXrSpatialApp $ Fn JsObject
+                  Fn String (-> Unit) (:features :io :state)
+                  -> JsObject
+                js-chapters $ calcit.js/js-array & $ map all-spatial-chapters chapter->js
+              mount! js-chapters $ fn (ev) (reset! *last-event ev) &unit
+              , &unit
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'reload! $ %{} 'CodeEntry
+          :doc "|Vite HMR reload callback for the `:webxr` entry."
+          :code $ quote $ defn reload! () (mount-spatial-app!) (println "|[Lagopus WebXR] Hot-reloaded spatial chapters.")
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'row->js $ %{} 'CodeEntry
+          :doc "|Serializes a CardRowItem into a host JS row object."
+          :code $ quote $ defn row->js (r)
+            js-object
+              :badge $ :badge r
+              :heading $ :heading r
+              :body $ :body r
+              :meta $ :meta r
+          :ffi $ {} (:backend :js) (:target :browser)
+          :schema $ quote $ Fn CardRowItem (-> JsObject) (:features :js-ffi)
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns lagopus.webxr.main $ :require
+          |../runtime/webxr-spatial-player.mjs :refer $ mountWebXrSpatialApp
+          lagopus.webxr.deck :refer $ CardRowItem SpatialChapter all-spatial-chapters

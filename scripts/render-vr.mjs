@@ -92,9 +92,11 @@ Options:
   --ipd <N>             Stereo IPD in world units [default: 18.0]
   --cam-pos <x,y,z>     Override initial camera world position (e.g. 0,0,140 for close-up VR)
   --param <key=val>     Override any demo parameter by name (repeatable, Rust backend)
-  --shards <1..8>       Parallel time-sharded GPU + dual-VideoToolbox workers (GOP-aligned lossless merge) [default: 1]
-  --tile-bands <1..32>  Horizontal Scissor bands per 4K/8K frame for silky desktop responsiveness [default: 4]
-  --yield-ms <ms>       Optional pause in ms between GPU bands for minimal desktop contention [default: 0]
+  --stem <name>         Optional output filename prefix override (default: <demo>)
+  --mvhevc-out <dir>    Optional separate output folder for Vision Pro MV-HEVC .mov files
+  --shards <1..8>       Parallel time-sharded GPU workers (1 recommended on single-GPU Mac for zero UI lag) [default: 1]
+  --tile-bands <0..64>  Horizontal Scissor bands per frame (0 = auto TBDR-optimal: 16 at 8K, 10 at 4K) [default: 0]
+  --yield-ms <ms>       Pause in ms between GPU bands (0 = auto adaptive WindowServer yield) [default: 0]
   --bgm <mood>          auto | ethereal | cosmic | crystal | deep-sea | quantum | cathedral | zen-garden | music-box | cyber-pulse | singing-bowl | baroque-lute | aurora-shimmer | mute [default: auto]
   --out <dir>           Output directory [default: ./exports]
   --open                Open output folder in Finder when finished`);
@@ -186,6 +188,14 @@ function spawnAsync(cmd, cmdArgs, opts = {}) {
   return spawnManagedChild(cmd, cmdArgs, opts).done;
 }
 
+function runNiceSwiftEncoder(swiftArgs) {
+  const useNice = process.platform === "darwin" || process.platform === "linux";
+  if (useNice) {
+    return spawnSync("nice", ["-n", "10", "swift", ...swiftArgs], { stdio: "inherit" });
+  }
+  return spawnSync("swift", swiftArgs, { stdio: "inherit" });
+}
+
 function computeGopAlignedShards(totalFrames, shardCount, gopUnit) {
   // Always split strictly on whole GOP boundaries so stream-copy concatenation preserves the published 5s keyframe cadence!
   const wholeGops = Math.floor(totalFrames / Math.max(1, gopUnit));
@@ -213,10 +223,10 @@ function computeGopAlignedShards(totalFrames, shardCount, gopUnit) {
 function resolveDemoCardSourcePath(demoId) {
   const cleanId = String(demoId || "").trim().replace(/^:/, "");
   const candidates = [
-    path.join(repoRoot, "assets", "cards", `${cleanId}.cards.json`),
-    path.join(repoRoot, "assets", "demos", cleanId, "cards.json"),
     path.join(repoRoot, "assets", "demos", cleanId, "sheets.lgpa"),
     path.join(repoRoot, "public", "assets", "demos", cleanId, "sheets.lgpa"),
+    path.join(repoRoot, "assets", "cards", `${cleanId}.cards.json`),
+    path.join(repoRoot, "assets", "demos", cleanId, "cards.json"),
   ];
   for (const c of candidates) {
     if (fs.existsSync(c) && fs.statSync(c).isFile()) {
@@ -336,6 +346,21 @@ async function runRustEncodePass({
     }
   }
 
+  const effTileBands =
+    tileBands > 0
+      ? tileBands
+      : width * height >= 7680 * 3840
+        ? 16
+        : width * height >= 3840 * 2160
+          ? 10
+          : 6;
+  const effYieldMs = ranges.length > 1 ? Math.max(yieldMs, 4) : yieldMs;
+  if (ranges.length > 1 && process.platform === "darwin") {
+    console.log(
+      `ℹ Note: running ${ranges.length} concurrent Metal shards with ${effTileBands} bands + ${effYieldMs}ms yield (use --shards 1 for lowest desktop GPU contention).`
+    );
+  }
+
   const buildWorkerArgs = ({ startFrame, frameCount, targetPath, withAudio }) => {
     const a = [
       "--repo",
@@ -365,9 +390,9 @@ async function runRustEncodePass({
       "--bitrate",
       String(Math.round(bitrateMbps)),
       "--tile-bands",
-      String(tileBands),
+      String(effTileBands),
       "--yield-ms",
-      String(yieldMs),
+      String(effYieldMs),
     ];
     if (hdr) a.push("--hdr");
     if (intraFast) a.push("--intra-fast");
@@ -481,6 +506,8 @@ async function runRustEncodePass({
 async function renderWithRustBackend({
   rustBin,
   demo,
+  stemOverride,
+  mvhevcOutDir,
   platform,
   mode,
   presetName,
@@ -508,6 +535,9 @@ async function renderWithRustBackend({
   const hdrSuffix = hdr ? "-hdr" : "";
   const hdrTag = hdr ? "HLG-HDR10bit" : `${bitDepth}bit-SDR`;
   const effectiveVrBitrate = bitrateOverride || (platform && platform.bitrateMbps) || null;
+  const namePrefix = stemOverride || demo;
+  const targetMvDir = mvhevcOutDir || outDir;
+  fs.mkdirSync(targetMvDir, { recursive: true });
 
   // Synthesize seamless 48kHz stereo ambient soundtrack directly in Node (100% shared audio-synth.mjs)
   let audioWavPath = null;
@@ -539,12 +569,14 @@ async function renderWithRustBackend({
     const height = eyeH & ~1;
     const totalFrames = Math.max(1, Math.round(durationSec * fps));
     const bitrateMbps = effectiveVrBitrate || preset.bitrateMbps;
-    const stemBase = platform ? `${demo}-${platform.id}${hdrSuffix}` : `${demo}-${presetName}${hdrSuffix}`;
+    const stemBase = platform
+      ? `${namePrefix}-${platform.id}${hdrSuffix}`
+      : `${namePrefix}-${presetName}${hdrSuffix}`;
     const moonOutput = path.join(
       outDir,
       stemBase.endsWith("_180_LR") ? `${stemBase}.mp4` : `${stemBase}_180_LR.mp4`
     );
-    const mvhevcOutput = path.join(outDir, `${stemBase}-visionpro-vr180.mov`);
+    const mvhevcOutput = path.join(targetMvDir, `${stemBase}-visionpro-vr180.mov`);
 
     console.log(
       `→ [Rust Metal/wgpu] VR180 SBS (${hdrTag}, ${ssaa}x SSAA): ${width}x${height} @ ${fps}fps (${durationSec}s, ${totalFrames} frames, bands=${tileBands}, shards=${shards})...`
@@ -611,19 +643,15 @@ async function renderWithRustBackend({
           tempDir: tempRoot,
         });
       }
-      const swRes = spawnSync(
-        "swift",
-        [
-          swiftEncoderPath,
-          "--exact-frame-pts",
-          swiftSource,
-          mvhevcOutput,
-          String(bitrateMbps),
-          String(eyeW),
-          String(eyeH),
-        ],
-        { stdio: "inherit" }
-      );
+      const swRes = runNiceSwiftEncoder([
+        swiftEncoderPath,
+        "--exact-frame-pts",
+        swiftSource,
+        mvhevcOutput,
+        String(bitrateMbps),
+        String(eyeW),
+        String(eyeH),
+      ]);
       if (swRes.status !== 0) throw new Error(`Swift VR180 MV-HEVC encoder failed (${swRes.status || 1})`);
       console.log(`✓ Ready for Apple Vision Pro Files/Photos (MV-HEVC): ${mvhevcOutput}`);
     }
@@ -640,12 +668,14 @@ async function renderWithRustBackend({
     const height = (eyeH * 2) & ~1;
     const totalFrames = Math.max(1, Math.round(durationSec * fps));
     const bitrateMbps = effectiveVrBitrate || preset.bitrateMbps;
-    const stemBase = platform ? `${demo}-${platform.id}${hdrSuffix}` : `${demo}-${presetName}${hdrSuffix}`;
+    const stemBase = platform
+      ? `${namePrefix}-${platform.id}${hdrSuffix}`
+      : `${namePrefix}-${presetName}${hdrSuffix}`;
     const moonOutput = path.join(
       outDir,
       stemBase.endsWith("_360_TB") ? `${stemBase}.mp4` : `${stemBase}_360_TB.mp4`
     );
-    const mvhevcOutput = path.join(outDir, `${stemBase}-visionpro-vr360.mov`);
+    const mvhevcOutput = path.join(targetMvDir, `${stemBase}-visionpro-vr360.mov`);
 
     console.log(
       `→ [Rust Metal/wgpu] VR360 Over-Under (${hdrTag}, ${ssaa}x SSAA): ${width}x${height} (${eyeW}x${eyeH}/eye) @ ${fps}fps (${durationSec}s, ${totalFrames} frames, bands=${tileBands}, shards=${shards})...`
@@ -712,20 +742,16 @@ async function renderWithRustBackend({
           tempDir: tempRoot,
         });
       }
-      const swRes = spawnSync(
-        "swift",
-        [
-          swiftEncoderPath,
-          "--exact-frame-pts",
-          swiftSource,
-          mvhevcOutput,
-          String(bitrateMbps),
-          String(eyeW),
-          String(eyeH),
-          "vr360",
-        ],
-        { stdio: "inherit" }
-      );
+      const swRes = runNiceSwiftEncoder([
+        swiftEncoderPath,
+        "--exact-frame-pts",
+        swiftSource,
+        mvhevcOutput,
+        String(bitrateMbps),
+        String(eyeW),
+        String(eyeH),
+        "vr360",
+      ]);
       if (swRes.status !== 0) throw new Error(`Swift VR360 MV-HEVC encoder failed (${swRes.status || 1})`);
       console.log(`✓ Ready for Apple Vision Pro Files/Photos 360° (MV-HEVC): ${mvhevcOutput}`);
     }
@@ -742,9 +768,9 @@ async function renderWithRustBackend({
     const height = eyeH;
     const totalFrames = Math.max(1, Math.round(durationSec * fps));
     const bitrateMbps = effectiveVrBitrate || preset.bitrateMbps;
-    const baseStem = `${demo}-${presetName}`;
+    const baseStem = `${namePrefix}-${presetName}`;
     const moonOutput = path.join(outDir, `${baseStem}_3D_LR.mp4`);
-    const mvhevcOutput = path.join(outDir, `${baseStem}-spatial.mov`);
+    const mvhevcOutput = path.join(targetMvDir, `${baseStem}-spatial.mov`);
 
     console.log(
       `→ [Rust Metal/wgpu] Apple Spatial Video SBS (${ssaa}x SSAA): ${width}x${height} (${eyeW}x${eyeH}/eye) @ ${fps}fps (${durationSec}s, ${totalFrames} frames, bands=${tileBands}, shards=${shards})...`
@@ -807,20 +833,16 @@ async function renderWithRustBackend({
           tempDir: tempRoot,
         });
       }
-      const swRes = spawnSync(
-        "swift",
-        [
-          swiftEncoderPath,
-          "--exact-frame-pts",
-          swiftSource,
-          mvhevcOutput,
-          String(bitrateMbps),
-          String(eyeW),
-          String(eyeH),
-          "spatial",
-        ],
-        { stdio: "inherit" }
-      );
+      const swRes = runNiceSwiftEncoder([
+        swiftEncoderPath,
+        "--exact-frame-pts",
+        swiftSource,
+        mvhevcOutput,
+        String(bitrateMbps),
+        String(eyeW),
+        String(eyeH),
+        "spatial",
+      ]);
       if (swRes.status !== 0) throw new Error(`Swift Spatial MV-HEVC encoder failed (${swRes.status || 1})`);
       console.log(`✓ Ready for Apple Vision Pro Spatial Video (Photos / Files MV-HEVC): ${mvhevcOutput}`);
     }
@@ -844,7 +866,7 @@ async function renderWithRustBackend({
     : isPortrait
       ? `9x16-4k60${hdrSuffix}`
       : `${is8kTag ? "8k60" : "4k60"}${hdrSuffix}`;
-  const outMp4 = path.join(outDir, `${demo}-${tag}.mp4`);
+  const outMp4 = path.join(outDir, `${namePrefix}-${tag}.mp4`);
 
   console.log(
     `→ [Rust Metal/wgpu] ${isPortrait ? "Vertical 9:16 Portrait" : "2D 16:9"} (${hdrTag}, ${ssaa}x SSAA): ${targetW}x${targetH} @ ${targetFps}fps (${durationSec}s, ${totalFrames} frames, bands=${tileBands}, shards=${shards})...`
@@ -1072,9 +1094,11 @@ async function main() {
   let ipd = 18.0;
   let bgmMood = "auto";
   let outDir = path.join(repoRoot, "exports");
+  let mvhevcOutDir = null;
+  let stemOverride = null;
   let openFinder = false;
   let shards = 1;
-  let tileBands = 4;
+  let tileBands = 0;
   let yieldMs = 0;
   let camPos = null;
   const paramOverrides = [];
@@ -1136,7 +1160,7 @@ async function main() {
       shards = readNumericOperand(i, "--shards", { min: 1, max: 8, integer: true });
       i++;
     } else if (a === "--tile-bands") {
-      tileBands = readNumericOperand(i, "--tile-bands", { min: 1, max: 32, integer: true });
+      tileBands = readNumericOperand(i, "--tile-bands", { min: 0, max: 64, integer: true });
       i++;
     } else if (a === "--yield-ms") {
       yieldMs = readNumericOperand(i, "--yield-ms", { min: 0, max: 100, integer: true });
@@ -1145,6 +1169,10 @@ async function main() {
       camPos = args[++i];
     } else if (a === "--param" && args[i + 1]) {
       paramOverrides.push(args[++i]);
+    } else if (a === "--stem" && args[i + 1]) {
+      stemOverride = args[++i];
+    } else if (a === "--mvhevc-out" && args[i + 1]) {
+      mvhevcOutDir = path.resolve(args[++i]);
     } else if (a === "--bgm" && args[i + 1]) bgmMood = args[++i];
     else if (a === "--out" && args[i + 1]) outDir = path.resolve(args[++i]);
     else if (a === "--open") openFinder = true;
@@ -1243,6 +1271,8 @@ async function main() {
       await renderWithRustBackend({
         rustBin,
         demo,
+        stemOverride,
+        mvhevcOutDir,
         platform,
         mode,
         presetName,
@@ -1279,6 +1309,11 @@ async function main() {
   }
 
   // Legacy Headless Chrome WebGPU + WebCodecs Fallback (`--backend chrome`)
+  if (paramOverrides.length > 0) {
+    throw new Error(
+      `--param overrides (${paramOverrides.join(", ")}) require the native Rust GPU backend (--backend rust); Chrome fallback does not apply shader parameter overrides.`
+    );
+  }
   ensureFrontendBundle();
 
   const profileDir = path.join(tempRoot, "chrome-profile");
@@ -1540,9 +1575,20 @@ async function main() {
     }
 
     const hdrSuffix = hdr ? "-hdr" : "";
+    const namePrefix = stemOverride || demo;
     const effectiveVrBitrate = bitrateOverride || (platform && platform.bitrateMbps) || null;
+    const relocateMovIfNeeded = (movName) => {
+      if (!mvhevcOutDir || mvhevcOutDir === outDir) return;
+      const srcMov = path.join(outDir, movName);
+      if (fs.existsSync(srcMov)) {
+        fs.mkdirSync(mvhevcOutDir, { recursive: true });
+        fs.renameSync(srcMov, path.join(mvhevcOutDir, movName));
+      }
+    };
     if (mode === "vr180") {
-      const stemBase = platform ? `${demo}-${platform.id}${hdrSuffix}` : `${demo}-${presetName}${hdrSuffix}`;
+      const stemBase = platform
+        ? `${namePrefix}-${platform.id}${hdrSuffix}`
+        : `${namePrefix}-${presetName}${hdrSuffix}`;
       const outStem = path.join(outDir, stemBase);
       const encArgs = [
         path.join(__dirname, "encode-vr180.mjs"),
@@ -1562,8 +1608,13 @@ async function main() {
       }
       const res = spawnSync(process.execPath, encArgs, { stdio: "inherit" });
       if (res.status !== 0) throw new Error(`encode-vr180 exited with status ${res.status || 1}`);
+      if (formatMode === "mvhevc" || formatMode === "both") {
+        relocateMovIfNeeded(`${stemBase}-visionpro-vr180.mov`);
+      }
     } else if (mode === "vr360") {
-      const stemBase = platform ? `${demo}-${platform.id}${hdrSuffix}` : `${demo}-${presetName}${hdrSuffix}`;
+      const stemBase = platform
+        ? `${namePrefix}-${platform.id}${hdrSuffix}`
+        : `${namePrefix}-${presetName}${hdrSuffix}`;
       const outStem = path.join(outDir, stemBase);
       const encArgs = [
         path.join(__dirname, "encode-vr360.mjs"),
@@ -1583,8 +1634,12 @@ async function main() {
       }
       const res = spawnSync(process.execPath, encArgs, { stdio: "inherit" });
       if (res.status !== 0) throw new Error(`encode-vr360 exited with status ${res.status || 1}`);
+      if (formatMode === "mvhevc" || formatMode === "both") {
+        relocateMovIfNeeded(`${stemBase}-visionpro-vr360.mov`);
+      }
     } else if (mode === "spatial") {
-      const outStem = path.join(outDir, `${demo}-${presetName}`);
+      const baseStem = `${namePrefix}-${presetName}`;
+      const outStem = path.join(outDir, baseStem);
       const encArgs = [
         path.join(__dirname, "encode-spatial.mjs"),
         webmPath,
@@ -1601,6 +1656,9 @@ async function main() {
       }
       const res = spawnSync(process.execPath, encArgs, { stdio: "inherit" });
       if (res.status !== 0) throw new Error(`encode-spatial exited with status ${res.status || 1}`);
+      if (formatMode === "mvhevc" || formatMode === "both") {
+        relocateMovIfNeeded(`${baseStem}-spatial.mov`);
+      }
     } else {
       const is8kTag = target2dW >= 7680 || presetName === "8k60" || presetName === "8k";
       const tag = platform
@@ -1608,7 +1666,7 @@ async function main() {
         : mode === "portrait"
           ? `9x16-4k60${hdrSuffix}`
           : `${is8kTag ? "8k60" : "4k60"}${hdrSuffix}`;
-      const outMp4 = path.join(outDir, `${demo}-${tag}.mp4`);
+      const outMp4 = path.join(outDir, `${namePrefix}-${tag}.mp4`);
       const ffArgs = [
         "-y",
         "-i",

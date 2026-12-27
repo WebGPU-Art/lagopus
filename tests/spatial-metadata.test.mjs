@@ -153,6 +153,11 @@ test("buildSpatialMediaBoxes generates valid st3d + sv3d boxes for VR180 and VR3
 
   const vr360 = buildSpatialMediaBoxes({ mode: "vr360" });
   assert.equal(vr360.readUInt8(12), 1); // top-bottom
+
+  const spatialRect = buildSpatialMediaBoxes({ mode: "spatial" });
+  assert.equal(spatialRect.length, 13);
+  assert.equal(spatialRect.toString("ascii", 4, 8), "st3d");
+  assert.equal(spatialRect.readUInt8(12), 2); // left-right, no sv3d!
 });
 
 const hasFfmpeg =

@@ -57,6 +57,46 @@ export const ORIGINAL_VR180_BATCH = [
   { demo: "jellyfish-bloom-vr", mode: "vr180", preset: "60fps-8k", ssaa: 2, duration: 12, title: "Bioluminescent Deep-Sea Jellyfish Bloom (Original VR180)" },
 ];
 
+// 3 Alpine Forest Path-Traced Foliage & Eroded Valley VR180 Flythroughs (NVIDIA HPG 2026 vk_forest_ray_tracing)
+export const FOREST_VR180_BATCH = [
+  {
+    demo: "alpine-forest-vr",
+    stem: "alpine-forest-canopy-breakout-vr",
+    mode: "vr180",
+    preset: "60fps-8k",
+    ssaa: 2,
+    bitrate: 110,
+    duration: 20,
+    bgm: "zen-garden",
+    params: ["flight_mode=0", "wind_speed=1.15", "veil_mist=0.58"],
+    title: "Alpine Giant Fir Corridor & Canopy Valley Breakout (VR180 8K60 2xSSAA 110M)",
+  },
+  {
+    demo: "alpine-forest-vr",
+    stem: "alpine-forest-creek-slalom-vr",
+    mode: "vr180",
+    preset: "60fps-8k",
+    ssaa: 2,
+    bitrate: 110,
+    duration: 15,
+    bgm: "ethereal",
+    params: ["flight_mode=1", "wind_speed=0.95", "veil_mist=0.52"],
+    title: "Emerald Mountain Creek Slalom & Silver Birch Dappled Sun (VR180 8K60 2xSSAA 110M)",
+  },
+  {
+    demo: "alpine-forest-vr",
+    stem: "alpine-forest-sunset-godrays-vr",
+    mode: "vr180",
+    preset: "60fps-8k",
+    ssaa: 2,
+    bitrate: 110,
+    duration: 15,
+    bgm: "aurora-shimmer",
+    params: ["flight_mode=2", "wind_speed=1.25", "veil_mist=0.82"],
+    title: "Twilight Redwood Bench & Veil Sunset Volumetric God-Rays (VR180 8K60 2xSSAA 110M)",
+  },
+];
+
 // 6 High-Dimensional (4D / 6D / 8D) Masterpieces in Close-Up Immersive VR180 (7680x3840 @ 60fps, 2x SSAA, ~100° stereo FOV)
 export const HIGHDIM_VR180_BATCH = [
   { demo: "calabi-yau-quintic", mode: "vr180", preset: "60fps-8k", ssaa: 2, duration: 12, camPos: "0,0,130", title: "6D Quintic Calabi-Yau Manifold (VR180 8K Close-Up)" },
@@ -112,24 +152,33 @@ function resolveItemOutDir(item, baseOutDir, explicitOutProvided) {
   return path.join(baseOutDir, "flatscreen-8k");
 }
 
-function expectedOutputFiles(item, itemOutDir, defaultFormatMode) {
+function resolveMvhevcOutDir(item, baseOutDir, explicitOutProvided) {
+  if (explicitOutProvided) return baseOutDir;
+  if (item.mode === "vr180") return path.join(baseOutDir, "visionpro-vr180-mvhevc");
+  if (item.mode === "vr360") return path.join(baseOutDir, "moonplayer-vr360-8k");
+  if (item.mode === "spatial") return path.join(baseOutDir, "visionpro-spatial-native");
+  return path.join(baseOutDir, "flatscreen-8k");
+}
+
+function expectedOutputFiles(item, itemOutDir, mvOutDir, defaultFormatMode) {
   const fmt = item.format || defaultFormatMode;
+  const prefix = item.stem || item.demo;
   if (item.mode === "2d") {
     const tag = item.preset === "8k60" || item.preset === "8k" ? "8k60" : "4k60";
-    return [path.join(itemOutDir, `${item.demo}-${tag}.mp4`)];
+    return [path.join(itemOutDir, `${prefix}-${tag}.mp4`)];
   }
   if (item.mode === "spatial") {
-    const mov = path.join(itemOutDir, `${item.demo}-${item.preset}-spatial.mov`);
-    const mp4 = path.join(itemOutDir, `${item.demo}-${item.preset}_3D_LR.mp4`);
+    const mov = path.join(mvOutDir, `${prefix}-${item.preset}-spatial.mov`);
+    const mp4 = path.join(itemOutDir, `${prefix}-${item.preset}_3D_LR.mp4`);
     return fmt === "both" ? [mp4, mov] : fmt === "moonplayer" ? [mp4] : [mov];
   }
   if (item.mode === "vr180") {
-    const mov = path.join(itemOutDir, `${item.demo}-${item.preset}-visionpro-vr180.mov`);
-    const mp4 = path.join(itemOutDir, `${item.demo}-${item.preset}_180_LR.mp4`);
+    const mov = path.join(mvOutDir, `${prefix}-${item.preset}-visionpro-vr180.mov`);
+    const mp4 = path.join(itemOutDir, `${prefix}-${item.preset}_180_LR.mp4`);
     return fmt === "both" ? [mp4, mov] : fmt === "mvhevc" ? [mov] : [mp4];
   }
-  const mov = path.join(itemOutDir, `${item.demo}-${item.preset}-visionpro-vr360.mov`);
-  const mp4 = path.join(itemOutDir, `${item.demo}-${item.preset}_360_TB.mp4`);
+  const mov = path.join(mvOutDir, `${prefix}-${item.preset}-visionpro-vr360.mov`);
+  const mp4 = path.join(itemOutDir, `${prefix}-${item.preset}_360_TB.mp4`);
   return fmt === "both" ? [mp4, mov] : fmt === "mvhevc" ? [mov] : [mp4];
 }
 
@@ -194,7 +243,14 @@ function spawnRenderJob(cmdArgs, label) {
       }
     });
     child.stderr.on("data", (d) => {
-      logBuf += d.toString("utf8");
+      const s = d.toString("utf8");
+      logBuf += s;
+      for (const line of s.split("\n")) {
+        const trimmed = line.trim();
+        if (trimmed.startsWith("[rust-wgpu] frame") || trimmed.startsWith("✓ Native Rust")) {
+          console.log(`  [${label}] ${trimmed}`);
+        }
+      }
     });
     child.on("error", reject);
     child.on("close", (code) => {
@@ -208,7 +264,7 @@ async function main() {
   const args = process.argv.slice(2);
   if (args.includes("-h") || args.includes("--help")) {
     console.log(`Lagopus Curated Batch 8K Level-6.0 Smooth VR & Spatial Video Renderer
-Usage: node scripts/render-batch.mjs [--group all|all-vr|fractal-vr180|vr180|original|highdim-vr180|vr360|highdim|spatial|2d|others] [--duration N] [--ssaa 1|2|4] [--jobs 2] [--backend auto|rust|chrome] [--format moonplayer|mvhevc|both] [--out ./exports] [--clean-old-4k] [--skip-existing] [--open]`);
+Usage: node scripts/render-batch.mjs [--group all|all-vr|forest-vr180|fractal-vr180|vr180|original|highdim-vr180|vr360|highdim|spatial|2d|others] [--duration N] [--ssaa 1|2|4] [--jobs 1] [--shards 1] [--tile-bands 0] [--yield-ms 5] [--backend auto|rust|chrome] [--format moonplayer|mvhevc|both] [--out ./exports] [--clean-old-4k] [--skip-existing] [--open]`);
     process.exit(0);
   }
 
@@ -216,7 +272,10 @@ Usage: node scripts/render-batch.mjs [--group all|all-vr|fractal-vr180|vr180|ori
   let backend = "auto";
   let durationOverride = null;
   let ssaaOverride = null;
-  let concurrency = 2;
+  let concurrency = 1;
+  let shards = 1;
+  let tileBands = 0;
+  let yieldMs = 5;
   let formatMode = "moonplayer";
   let outDir = path.join(repoRoot, "exports");
   let explicitOutProvided = false;
@@ -231,6 +290,9 @@ Usage: node scripts/render-batch.mjs [--group all|all-vr|fractal-vr180|vr180|ori
     else if (a === "--duration" && args[i + 1]) durationOverride = Math.max(1, Number(args[++i]) || 12);
     else if (a === "--ssaa" && args[i + 1]) ssaaOverride = Math.max(1, Math.min(8, Math.round(Number(args[++i]) || 1)));
     else if (a === "--jobs" && args[i + 1]) concurrency = Math.max(1, Math.min(12, Math.round(Number(args[++i]) || 1)));
+    else if (a === "--shards" && args[i + 1]) shards = Math.max(1, Math.min(8, Math.round(Number(args[++i]) || 1)));
+    else if (a === "--tile-bands" && args[i + 1]) tileBands = Math.max(0, Math.min(64, Math.round(Number(args[++i]) || 0)));
+    else if (a === "--yield-ms" && args[i + 1]) yieldMs = Math.max(0, Math.min(100, Math.round(Number(args[++i]) || 0)));
     else if (a === "--format" && args[i + 1]) formatMode = args[++i].toLowerCase();
     else if (a === "--out" && args[i + 1]) {
       outDir = path.resolve(args[++i]);
@@ -241,7 +303,8 @@ Usage: node scripts/render-batch.mjs [--group all|all-vr|fractal-vr180|vr180|ori
   }
 
   let jobs = [];
-  if (group === "fractal-vr180") jobs = FRACTAL_VR180_BATCH;
+  if (group === "forest-vr180" || group === "forest") jobs = FOREST_VR180_BATCH;
+  else if (group === "fractal-vr180") jobs = FRACTAL_VR180_BATCH;
   else if (group === "vr180") jobs = SHADERTOY_VR180_BATCH;
   else if (group === "original") jobs = ORIGINAL_VR180_BATCH;
   else if (group === "highdim") jobs = HIGHDIM_SHOWCASE_BATCH;
@@ -315,8 +378,10 @@ Usage: node scripts/render-batch.mjs [--group all|all-vr|fractal-vr180|vr180|ori
       const item = jobs[idx];
       const itemFmt = item.format || formatMode;
       const itemOutDir = resolveItemOutDir(item, outDir, explicitOutProvided);
+      const itemMvOutDir = resolveMvhevcOutDir(item, outDir, explicitOutProvided);
       fs.mkdirSync(itemOutDir, { recursive: true });
-      const targets = expectedOutputFiles(item, itemOutDir, formatMode);
+      fs.mkdirSync(itemMvOutDir, { recursive: true });
+      const targets = expectedOutputFiles(item, itemOutDir, itemMvOutDir, formatMode);
       const dur = durationOverride ?? item.duration ?? 12;
       const ssaa = ssaaOverride ?? item.ssaa ?? 2;
 
@@ -340,8 +405,9 @@ Usage: node scripts/render-batch.mjs [--group all|all-vr|fractal-vr180|vr180|ori
         continue;
       }
 
+      const labelName = item.stem || item.demo;
       console.log(
-        `→ [${idx + 1}/${jobs.length}] START ${item.title} (${item.demo} | ${item.mode.toUpperCase()} ${item.preset} | ${dur}s | ${ssaa}x SSAA)`
+        `→ [${idx + 1}/${jobs.length}] START ${item.title} (${labelName} | ${item.mode.toUpperCase()} ${item.preset} | ${dur}s | ${ssaa}x SSAA | shards=${shards} | yield=${yieldMs}ms)`
       );
       const cmdArgs = [
         renderScript,
@@ -355,13 +421,35 @@ Usage: node scripts/render-batch.mjs [--group all|all-vr|fractal-vr180|vr180|ori
         item.preset,
         "--ssaa",
         String(ssaa),
+        "--shards",
+        String(shards),
+        "--tile-bands",
+        String(tileBands),
+        "--yield-ms",
+        String(yieldMs),
         "--duration",
         String(dur),
         "--format",
         itemFmt,
         "--out",
         itemOutDir,
+        "--mvhevc-out",
+        itemMvOutDir,
       ];
+      if (item.stem) {
+        cmdArgs.push("--stem", item.stem);
+      }
+      if (item.bitrate) {
+        cmdArgs.push("--bitrate", String(item.bitrate));
+      }
+      if (item.bgm) {
+        cmdArgs.push("--bgm", item.bgm);
+      }
+      if (Array.isArray(item.params)) {
+        for (const kv of item.params) {
+          cmdArgs.push("--param", kv);
+        }
+      }
       if (item.camPos) {
         cmdArgs.push("--cam-pos", item.camPos);
       }

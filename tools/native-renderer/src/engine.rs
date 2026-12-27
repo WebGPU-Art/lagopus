@@ -951,6 +951,7 @@ pub fn render_video(
             | "christmas-plaza-202m-vr"
             | "spatial-cards-showcase-vr"
             | "rubiks-tutor-vr"
+            | "alpine-forest-vr"
     );
     let mut postfx_base: [f32; 12] = if is_lorenz || is_zero_bloom {
         [0.0, 0.0, 0.0, 0.08, 0.0, 0.0, 0.0, 0.0, 1.5, 0.90, 0.0, 0.0]
@@ -1707,10 +1708,21 @@ pub fn render_video(
         }
     }
 
-    let tile_bands = if width * height >= 3840 * 2160 {
-        cfg.tile_bands.clamp(1, 32)
+    let total_pixels = (width as u64) * (height as u64);
+    // Keep band count in the Apple Silicon TBDR sweet spot (16 at 8K, 10 at 4K):
+    // short enough (~20-40ms/band) for silky WindowServer preemption without excessive full-frame LoadOp::Load traffic.
+    let tile_bands = if cfg.tile_bands == 0 {
+        if total_pixels >= 7680 * 3840 {
+            16
+        } else if total_pixels >= 3840 * 2160 {
+            10
+        } else if total_pixels >= 1920 * 1080 {
+            6
+        } else {
+            4
+        }
     } else {
-        1
+        cfg.tile_bands.clamp(1, 64)
     };
     let start_instant = Instant::now();
     let mut pending_staging: Option<(usize, wgpu::SubmissionIndex)> = None;
@@ -2025,11 +2037,22 @@ pub fn render_video(
                     opass.set_scissor_rect(0, y0, width, bh);
                     opass.draw(0..3, 0..1);
                 }
+                let band_t0 = Instant::now();
                 let band_sub = queue.submit([band_enc.finish()]);
                 if tile_bands > 1 {
                     device.poll(wgpu::Maintain::WaitForSubmissionIndex(band_sub));
-                    if cfg.yield_ms > 0 {
-                        thread::sleep(Duration::from_millis(cfg.yield_ms));
+                    let band_ms = band_t0.elapsed().as_secs_f64() * 1000.0;
+                    let sleep_ms = if cfg.yield_ms > 0 {
+                        cfg.yield_ms
+                    } else if cfg.background_qos && band_ms >= 6.0 {
+                        // Adaptive WindowServer breathing room: yield 3..6ms after heavy bands so
+                        // 60Hz/120Hz ProMotion UI compositing always gets an uncontested GPU slot.
+                        ((band_ms * 0.14).round() as u64).clamp(3, 6)
+                    } else {
+                        0
+                    };
+                    if sleep_ms > 0 {
+                        thread::sleep(Duration::from_millis(sleep_ms));
                     }
                 }
             }
