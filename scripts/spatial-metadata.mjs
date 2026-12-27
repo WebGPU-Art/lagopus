@@ -62,7 +62,7 @@ function makeFullBox(type, version, flags, body) {
  */
 export function buildSpatialMediaBoxes({
   mode = "vr180",
-  stereo = mode === "vr180" || mode === "spatial"
+  stereo = mode === "vr180" || mode === "spatial" || mode === "sbs-rectilinear"
     ? "left-right"
     : mode === "vr360"
       ? "top-bottom"

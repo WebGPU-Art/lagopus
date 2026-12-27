@@ -838,6 +838,7 @@ export async function loadDemoCardAndCompanionAssets(
     // Note: even when `skipCardDeck` is true (bundled fallback deck already uploaded at frame 0),
     // if an explicit `sheetsUrl` (`sheets.lgpa`) or `preloaded.sheets` exists, upgrade to it!
     const hasSheetUpgrade = Boolean((preloaded && preloaded.sheets) || (entry && entry.sheetsUrl));
+    let sheetUpgradeFailed = false;
     if (!skipCardDeck || hasSheetUpgrade) {
       if (preloaded && preloaded.deckSpec && !hasSheetUpgrade) {
         const built = createCardAtlasFromDeckSpec(device, preloaded.deckSpec, `${cleanId}@card-deck`);
@@ -858,12 +859,14 @@ export async function loadDemoCardAndCompanionAssets(
           cardTex = uploadCardAtlasWithMips(device, decoded, `${cleanId}@sheet-atlas`);
           cardMeta = { width: decoded.width, height: decoded.height, layers: decoded.layers };
         } catch (sheetErr) {
+          sheetUpgradeFailed = true;
           if (!isOptional) throw sheetErr;
         }
       }
     }
 
-    if ((preloaded && preloaded.timeline) || (entry && entry.timelineUrl)) {
+    // Keep the full timeline paired with its matching sheet atlas; if `sheets.lgpa` failed, retain fallback animation + cards!
+    if (!sheetUpgradeFailed && ((preloaded && preloaded.timeline) || (entry && entry.timelineUrl))) {
       try {
         const lgtlBuf =
           preloaded && preloaded.timeline

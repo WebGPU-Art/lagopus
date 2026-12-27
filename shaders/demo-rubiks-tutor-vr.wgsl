@@ -101,18 +101,33 @@ fn write_fallback_cube_piece(idx: u32, t: f32) {
       particles_out[s0 + 1u] = Particle(q_inv0, vec4f(34.0, 8.0, 0.0, 0.0));
       return;
     }
-    var c_loc = vec3f(f32(ix), f32(iy), f32(iz));
-    let rad_sum = abs(ix) + abs(iy) + abs(iz);
+    var cur_i = vec3i(ix, iy, iz);
+    var q_p = vec4f(0.0, 0.0, 0.0, 1.0);
+    // Preserve all completed quarter-turns of the 4-move prefix (R, U, R', U') before the current fractional turn!
+    if (card_idx >= 0.5) {
+      for (var m = 0u; m < step_slot; m = m + 1u) {
+        let m_ax = select(0u, 1u, (m & 1u) != 0u);
+        let m_sgn = select(-1.0, 1.0, m >= 2u);
+        let m_in = select(cur_i.x == 1, cur_i.y == 1, m_ax == 1u);
+        if (m_in) {
+          let q_m = quat_axis_angle(axis_unit_vec(m_ax), m_sgn * 1.5707963);
+          let rp = quat_rot(q_m, vec3f(f32(cur_i.x), f32(cur_i.y), f32(cur_i.z)));
+          cur_i = vec3i(i32(round(rp.x)), i32(round(rp.y)), i32(round(rp.z)));
+          q_p = normalize(quat_mul(q_m, q_p));
+        }
+      }
+    }
+    var c_loc = vec3f(f32(cur_i.x), f32(cur_i.y), f32(cur_i.z));
+    let rad_sum = abs(cur_i.x) + abs(cur_i.y) + abs(cur_i.z);
     if (breath_exp > 0.001) {
       let rb = select(select(1.05, 1.30, rad_sum == 2), 1.54, rad_sum == 3);
       c_loc *= 1.0 + breath_exp * rb * 0.56;
     }
-    var q_p = vec4f(0.0, 0.0, 0.0, 1.0);
-    let in_slice = select(ix == 1, iy == 1, turn_axis == 1u);
+    let in_slice = select(cur_i.x == 1, cur_i.y == 1, turn_axis == 1u);
     if (in_slice && abs(turn_ang) > 1e-4) {
       let q_sl = quat_axis_angle(axis_unit_vec(turn_axis), turn_ang);
       c_loc = quat_rot(q_sl, c_loc);
-      q_p = q_sl;
+      q_p = normalize(quat_mul(q_sl, q_p));
     }
     let c_w = quat_rot(q_g, c_loc);
     let q_w = normalize(quat_mul(q_g, q_p));

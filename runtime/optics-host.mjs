@@ -1504,9 +1504,9 @@ export function createOpticalSceneV2(options) {
     renderPaperSheetCanvas,
     setPaperSheetCanvases: (canvases) => {
       if (disposed || !Array.isArray(canvases) || canvases.length === 0) return;
+      const nextTex = createPaperTextureArrayFromCanvases(device, canvases, `${label}@canvas-sheets`);
       cardDeckGeneration += 1;
       companionLoadError = null;
-      const nextTex = createPaperTextureArrayFromCanvases(device, canvases, `${label}@canvas-sheets`);
       const prevTex = cardAtlasTex;
       cardAtlasTex = nextTex;
       if (prevTex) prevTex.destroy();

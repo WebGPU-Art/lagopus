@@ -279,13 +279,14 @@ fn compute_forest_flight_camera(t: f32, is_spherical_vr: bool) -> CameraPose {
     let t_cycle = t % 42.0;
     let climb_u = smoother01((t_cycle - 6.2) / 8.8);
     let settle_u = smoother01((t_cycle - 33.0) / 8.0);
-    let climb_h = mix(3.5, 35.0, climb_u) * (1.0 - 0.86 * settle_u);
+    let climb_h = mix(mix(3.5, 35.0, climb_u), 3.5, settle_u);
     agl_now = max(3.0, climb_h + 0.38 * sin(t * 0.52));
 
     let t_ah = (t + 1.5) % 42.0;
     let cu_ah = smoother01((t_ah - 6.2) / 8.8);
     let su_ah = smoother01((t_ah - 33.0) / 8.0);
-    agl_ahead = max(3.0, mix(3.5, 35.0, cu_ah) * (1.0 - 0.86 * su_ah));
+    let climb_ah = mix(mix(3.5, 35.0, cu_ah), 3.5, su_ah);
+    agl_ahead = max(3.0, climb_ah + 0.38 * sin((t + 1.5) * 0.52));
   } else if (mode_id == 1) {
     agl_now = 2.45 + 0.50 * sin(t * 0.40);
     agl_ahead = 2.45 + 0.50 * sin((t + 1.5) * 0.40);

@@ -109,12 +109,27 @@ function resolveSafeFile(urlPathname) {
     return null;
   }
   const rel = decoded === "/" ? "/webxr.html" : decoded;
-  for (const root of [DIST_DIR, PUBLIC_DIR, REPO_ROOT]) {
+  const roots = [DIST_DIR, PUBLIC_DIR];
+  for (const root of roots) {
     if (!fs.existsSync(root)) continue;
     const candidate = path.resolve(root, "." + rel);
     if (candidate !== root && !candidate.startsWith(root + path.sep)) continue;
     if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
       return candidate;
+    }
+  }
+  // Allow only explicit companion asset reads under `/assets/` (never unrestricted REPO_ROOT like `/.git/config`!)
+  if (rel.startsWith("/assets/")) {
+    const assetsRoot = path.join(REPO_ROOT, "assets");
+    if (fs.existsSync(assetsRoot)) {
+      const candidate = path.resolve(assetsRoot, "." + rel.slice("/assets".length));
+      if (
+        (candidate === assetsRoot || candidate.startsWith(assetsRoot + path.sep)) &&
+        fs.existsSync(candidate) &&
+        fs.statSync(candidate).isFile()
+      ) {
+        return candidate;
+      }
     }
   }
   return null;
@@ -124,7 +139,14 @@ const ips = getLanIpv4List();
 const tlsOpts = ensureSelfSignedCert(ips);
 
 const server = https.createServer(tlsOpts, (req, res) => {
-  const parsed = new URL(req.url || "/", `https://${req.headers.host || "localhost"}`);
+  let parsed;
+  try {
+    parsed = new URL(req.url || "/", `https://${req.headers.host || "localhost"}`);
+  } catch {
+    res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end("400 Bad Request");
+    return;
+  }
   const filePath = resolveSafeFile(parsed.pathname);
   if (!filePath) {
     res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });

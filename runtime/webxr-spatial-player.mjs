@@ -852,6 +852,7 @@ uniform int u_c012;
 uniform int u_c345;
 uniform int u_clipMirror;
 uniform vec3 u_mirrorCtr;
+uniform vec3 u_mirrorNormal;
 uniform float u_mirrorRad;
 
 out vec4 outColor;
@@ -962,7 +963,18 @@ vec3 acesTonemap(vec3 x) {
 
 void main() {
   if (u_clipMirror == 1) {
-    if (length(v_worldPos - u_mirrorCtr) > u_mirrorRad * 0.985) {
+    // Clip the virtual reflected image through the projected mirror disc plane (eye-ray/plane intersection)
+    vec3 rayDir = v_worldPos - u_eyePos;
+    float denom = dot(rayDir, u_mirrorNormal);
+    if (abs(denom) < 1e-5) {
+      discard;
+    }
+    float tPlane = dot(u_mirrorCtr - u_eyePos, u_mirrorNormal) / denom;
+    if (tPlane <= 0.0 || tPlane > 1.0) {
+      discard;
+    }
+    vec3 hitPt = u_eyePos + rayDir * tPlane;
+    if (length(hitPt - u_mirrorCtr) > u_mirrorRad * 0.985) {
       discard;
     }
   }
@@ -1431,6 +1443,7 @@ export function createWebXrSpatialPlayer({ canvas, chapters = [], onUiStateChang
     c345: gl.getUniformLocation(pieceProg, "u_c345"),
     clipMirror: gl.getUniformLocation(pieceProg, "u_clipMirror"),
     mirrorCtr: gl.getUniformLocation(pieceProg, "u_mirrorCtr"),
+    mirrorNormal: gl.getUniformLocation(pieceProg, "u_mirrorNormal"),
     mirrorRad: gl.getUniformLocation(pieceProg, "u_mirrorRad"),
   };
 
@@ -1659,7 +1672,17 @@ export function createWebXrSpatialPlayer({ canvas, chapters = [], onUiStateChang
     }
   }
 
+  let modeRequestId = 0;
+
   function loadChapter(idx) {
+    modeRequestId += 1;
+    if (state.sourceMode !== "deck") {
+      if (lectureAssets.audioEl) {
+        state.lectureFallbackTime = lectureAssets.audioEl.currentTime;
+        lectureAssets.audioEl.pause();
+      }
+      state.sourceMode = "deck";
+    }
     const safeIdx = ((idx % Math.max(1, chapters.length)) + chapters.length) % Math.max(1, chapters.length);
     state.chapterIdx = safeIdx;
     const ch = chapters[safeIdx];
@@ -1884,8 +1907,10 @@ export function createWebXrSpatialPlayer({ canvas, chapters = [], onUiStateChang
   }
 
   async function switchSourceMode(targetMode) {
+    const reqId = ++modeRequestId;
     if (targetMode === "lecture") {
       const ok = await tryLoadFullLectureAssets();
+      if (reqId !== modeRequestId) return;
       if (!ok) {
         state.statusNote = "未找到本地 20 分钟讲堂伴随资产 (timeline.lgtl)，保持轻量矢量交互卡片模式。";
         emitUiState();
@@ -2302,6 +2327,8 @@ export function createWebXrSpatialPlayer({ canvas, chapters = [], onUiStateChang
 
     // 4. Rear-Inspection Mirror Disc + True Planar-Reflected 3D Puzzle!
     if (snap.mirrorWeight > 0.05) {
+      // Disable depth writes for the mirror backing so it never depth-occludes reflected virtual pieces behind the plane!
+      gl.depthMask(false);
       gl.useProgram(quadProg);
       gl.bindVertexArray(quadVao);
       gl.uniformMatrix4fv(quadLoc.viewProj, false, viewProj);
@@ -2312,8 +2339,9 @@ export function createWebXrSpatialPlayer({ canvas, chapters = [], onUiStateChang
       gl.uniform1i(quadLoc.kind, 2);
       gl.uniform1f(quadLoc.progress, snap.mirrorWeight);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
+      gl.depthMask(true);
 
-      // Reflected opaque pieces clipped to mirror disc radius
+      // Reflected opaque pieces clipped cleanly through the projected mirror disc
       mat4PlanarReflection(tmpRefl, stage.mirrorCtr, stage.mirrorNormal);
       drawPuzzlePieces(viewProj, eyePos, stage, snap, true, tmpRefl);
     }
@@ -2391,6 +2419,7 @@ export function createWebXrSpatialPlayer({ canvas, chapters = [], onUiStateChang
     gl.uniform1f(pieceLoc.time, snap.nowSec);
     gl.uniform1i(pieceLoc.clipMirror, isReflected ? 1 : 0);
     gl.uniform3fv(pieceLoc.mirrorCtr, stage.mirrorCtr);
+    gl.uniform3fv(pieceLoc.mirrorNormal, stage.mirrorNormal);
     gl.uniform1f(pieceLoc.mirrorRad, stage.mirrorRad);
     gl.uniform1f(pieceLoc.flipWinding, isReflected ? -1.0 : 1.0);
 

@@ -223,10 +223,10 @@ function computeGopAlignedShards(totalFrames, shardCount, gopUnit) {
 function resolveDemoCardSourcePath(demoId) {
   const cleanId = String(demoId || "").trim().replace(/^:/, "");
   const candidates = [
-    path.join(repoRoot, "assets", "cards", `${cleanId}.cards.json`),
-    path.join(repoRoot, "assets", "demos", cleanId, "cards.json"),
     path.join(repoRoot, "assets", "demos", cleanId, "sheets.lgpa"),
     path.join(repoRoot, "public", "assets", "demos", cleanId, "sheets.lgpa"),
+    path.join(repoRoot, "assets", "cards", `${cleanId}.cards.json`),
+    path.join(repoRoot, "assets", "demos", cleanId, "cards.json"),
   ];
   for (const c of candidates) {
     if (fs.existsSync(c) && fs.statSync(c).isFile()) {
@@ -1309,6 +1309,11 @@ async function main() {
   }
 
   // Legacy Headless Chrome WebGPU + WebCodecs Fallback (`--backend chrome`)
+  if (paramOverrides.length > 0) {
+    throw new Error(
+      `--param overrides (${paramOverrides.join(", ")}) require the native Rust GPU backend (--backend rust); Chrome fallback does not apply shader parameter overrides.`
+    );
+  }
   ensureFrontendBundle();
 
   const profileDir = path.join(tempRoot, "chrome-profile");
@@ -1570,9 +1575,20 @@ async function main() {
     }
 
     const hdrSuffix = hdr ? "-hdr" : "";
+    const namePrefix = stemOverride || demo;
     const effectiveVrBitrate = bitrateOverride || (platform && platform.bitrateMbps) || null;
+    const relocateMovIfNeeded = (movName) => {
+      if (!mvhevcOutDir || mvhevcOutDir === outDir) return;
+      const srcMov = path.join(outDir, movName);
+      if (fs.existsSync(srcMov)) {
+        fs.mkdirSync(mvhevcOutDir, { recursive: true });
+        fs.renameSync(srcMov, path.join(mvhevcOutDir, movName));
+      }
+    };
     if (mode === "vr180") {
-      const stemBase = platform ? `${demo}-${platform.id}${hdrSuffix}` : `${demo}-${presetName}${hdrSuffix}`;
+      const stemBase = platform
+        ? `${namePrefix}-${platform.id}${hdrSuffix}`
+        : `${namePrefix}-${presetName}${hdrSuffix}`;
       const outStem = path.join(outDir, stemBase);
       const encArgs = [
         path.join(__dirname, "encode-vr180.mjs"),
@@ -1592,8 +1608,13 @@ async function main() {
       }
       const res = spawnSync(process.execPath, encArgs, { stdio: "inherit" });
       if (res.status !== 0) throw new Error(`encode-vr180 exited with status ${res.status || 1}`);
+      if (formatMode === "mvhevc" || formatMode === "both") {
+        relocateMovIfNeeded(`${stemBase}-visionpro-vr180.mov`);
+      }
     } else if (mode === "vr360") {
-      const stemBase = platform ? `${demo}-${platform.id}${hdrSuffix}` : `${demo}-${presetName}${hdrSuffix}`;
+      const stemBase = platform
+        ? `${namePrefix}-${platform.id}${hdrSuffix}`
+        : `${namePrefix}-${presetName}${hdrSuffix}`;
       const outStem = path.join(outDir, stemBase);
       const encArgs = [
         path.join(__dirname, "encode-vr360.mjs"),
@@ -1613,8 +1634,12 @@ async function main() {
       }
       const res = spawnSync(process.execPath, encArgs, { stdio: "inherit" });
       if (res.status !== 0) throw new Error(`encode-vr360 exited with status ${res.status || 1}`);
+      if (formatMode === "mvhevc" || formatMode === "both") {
+        relocateMovIfNeeded(`${stemBase}-visionpro-vr360.mov`);
+      }
     } else if (mode === "spatial") {
-      const outStem = path.join(outDir, `${demo}-${presetName}`);
+      const baseStem = `${namePrefix}-${presetName}`;
+      const outStem = path.join(outDir, baseStem);
       const encArgs = [
         path.join(__dirname, "encode-spatial.mjs"),
         webmPath,
@@ -1631,6 +1656,9 @@ async function main() {
       }
       const res = spawnSync(process.execPath, encArgs, { stdio: "inherit" });
       if (res.status !== 0) throw new Error(`encode-spatial exited with status ${res.status || 1}`);
+      if (formatMode === "mvhevc" || formatMode === "both") {
+        relocateMovIfNeeded(`${baseStem}-spatial.mov`);
+      }
     } else {
       const is8kTag = target2dW >= 7680 || presetName === "8k60" || presetName === "8k";
       const tag = platform
