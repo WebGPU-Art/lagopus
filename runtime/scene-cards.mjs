@@ -10,12 +10,14 @@
 //   2. Lossless `LGPA` pixel-RLE 2D texture arrays (`sheets.lgpa`) + `LGTL` timeline buffers (`timeline.lgtl`)
 //   3. Full sRGB-aware mipmap pyramid generation (`rgba8unorm` `2d-array`) for shimmer-free 8K VR viewing
 
+import rubiksTutorFallbackDeck from "../assets/cards/rubiks-tutor-vr.cards.json" with { type: "json" };
 import spatialCardsShowcaseDeck from "../assets/cards/spatial-cards-showcase-vr.cards.json" with { type: "json" };
 
 export const LGPA_MAGIC = 0x4150474c; // "LGPA" little-endian u32
 
 export const BUNDLED_CARD_DECKS = {
   "spatial-cards-showcase-vr": spatialCardsShowcaseDeck,
+  "rubiks-tutor-vr": rubiksTutorFallbackDeck,
 };
 
 export const CARD_THEMES = {
@@ -785,8 +787,10 @@ export const DEMO_CARD_MANIFEST = {
     bundledDeck: true,
   },
   "rubiks-tutor-vr": {
+    bundledDeck: true,
     sheetsUrl: "./assets/demos/rubiks-tutor-vr/sheets.lgpa",
     timelineUrl: "./assets/demos/rubiks-tutor-vr/timeline.lgtl",
+    optionalCompanions: true,
   },
 };
 
@@ -830,43 +834,55 @@ export async function loadDemoCardAndCompanionAssets(
   let timelineBytes = 0;
 
   try {
-    if (!skipCardDeck) {
-      if (preloaded && preloaded.deckSpec) {
+    const isOptional = Boolean(entry && entry.optionalCompanions);
+    // Note: even when `skipCardDeck` is true (bundled fallback deck already uploaded at frame 0),
+    // if an explicit `sheetsUrl` (`sheets.lgpa`) or `preloaded.sheets` exists, upgrade to it!
+    const hasSheetUpgrade = Boolean((preloaded && preloaded.sheets) || (entry && entry.sheetsUrl));
+    if (!skipCardDeck || hasSheetUpgrade) {
+      if (preloaded && preloaded.deckSpec && !hasSheetUpgrade) {
         const built = createCardAtlasFromDeckSpec(device, preloaded.deckSpec, `${cleanId}@card-deck`);
         cardTex = built.texture;
         cardMeta = built.meta;
-      } else if (entry && entry.cardsUrl) {
+      } else if (entry && entry.cardsUrl && !hasSheetUpgrade) {
         const deckSpec = await tryFetchJson(entry.cardsUrl);
         const built = createCardAtlasFromDeckSpec(device, deckSpec, `${cleanId}@card-deck`);
         cardTex = built.texture;
         cardMeta = built.meta;
-      } else if ((preloaded && preloaded.sheets) || (entry && entry.sheetsUrl)) {
-        const lgpaBuf =
-          preloaded && preloaded.sheets
-            ? preloaded.sheets
-            : await tryFetchArrayBuffer(entry.sheetsUrl);
-        const decoded = decodeLgpaRle(lgpaBuf);
-        cardTex = uploadCardAtlasWithMips(device, decoded, `${cleanId}@sheet-atlas`);
-        cardMeta = { width: decoded.width, height: decoded.height, layers: decoded.layers };
+      } else if (hasSheetUpgrade) {
+        try {
+          const lgpaBuf =
+            preloaded && preloaded.sheets
+              ? preloaded.sheets
+              : await tryFetchArrayBuffer(entry.sheetsUrl);
+          const decoded = decodeLgpaRle(lgpaBuf);
+          cardTex = uploadCardAtlasWithMips(device, decoded, `${cleanId}@sheet-atlas`);
+          cardMeta = { width: decoded.width, height: decoded.height, layers: decoded.layers };
+        } catch (sheetErr) {
+          if (!isOptional) throw sheetErr;
+        }
       }
     }
 
     if ((preloaded && preloaded.timeline) || (entry && entry.timelineUrl)) {
-      const lgtlBuf =
-        preloaded && preloaded.timeline
-          ? preloaded.timeline
-          : await tryFetchArrayBuffer(entry.timelineUrl);
-      const tlBytes = lgtlBuf instanceof Uint8Array ? lgtlBuf : new Uint8Array(lgtlBuf);
-      const alignedSize = Math.max(64, (tlBytes.byteLength + 15) & ~15);
-      timelineBuf = device.createBuffer({
-        label: `${cleanId}@timeline-lgtl`,
-        size: alignedSize,
-        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-        mappedAtCreation: true,
-      });
-      new Uint8Array(timelineBuf.getMappedRange()).set(tlBytes);
-      timelineBuf.unmap();
-      timelineBytes = tlBytes.byteLength;
+      try {
+        const lgtlBuf =
+          preloaded && preloaded.timeline
+            ? preloaded.timeline
+            : await tryFetchArrayBuffer(entry.timelineUrl);
+        const tlBytes = lgtlBuf instanceof Uint8Array ? lgtlBuf : new Uint8Array(lgtlBuf);
+        const alignedSize = Math.max(64, (tlBytes.byteLength + 15) & ~15);
+        timelineBuf = device.createBuffer({
+          label: `${cleanId}@timeline-lgtl`,
+          size: alignedSize,
+          usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+          mappedAtCreation: true,
+        });
+        new Uint8Array(timelineBuf.getMappedRange()).set(tlBytes);
+        timelineBuf.unmap();
+        timelineBytes = tlBytes.byteLength;
+      } catch (tlErr) {
+        if (!isOptional) throw tlErr;
+      }
     }
 
     return {

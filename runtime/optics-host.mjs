@@ -20,8 +20,10 @@ import { buildProceduralTorusKnot, loadMeshFromFile } from "./mesh-loader.mjs";
 import {
   createBundledDemoCardAtlas,
   createCardAtlasFromDeckSpec,
+  createPaperTextureArrayFromCanvases,
   DEMO_CARD_MANIFEST,
   loadDemoCardAndCompanionAssets,
+  renderPaperSheetCanvas,
 } from "./scene-cards.mjs";
 import {
   get_camera_state_js as getCameraState,
@@ -760,7 +762,12 @@ export function createOpticalSceneV2(options) {
     label === "spatial-cards-showcase-vr" ||
     demoId === "rubiks-tutor-vr" ||
     demoId === ":rubiks-tutor-vr" ||
-    label === "rubiks-tutor-vr";
+    label === "rubiks-tutor-vr" ||
+    label === "三维魔方空间数学 VR 讲堂" ||
+    demoId === "alpine-forest-vr" ||
+    demoId === ":alpine-forest-vr" ||
+    label === "alpine-forest-vr" ||
+    label === "万顷林海光追穿行 VR";
   const opaqueParticles = isLorenz;
   const postFxArray = opaqueParticles || isZeroBloomSelfLit
     ? new Float32Array([0.0, 0.0, 0.0, 0.08, 0.0, 0.0, 0.0, 0.0, 1.5, 0.90, 0.0, 0.0])
@@ -1493,6 +1500,35 @@ export function createOpticalSceneV2(options) {
         throw companionLoadError;
       }
     },
+    waitCompanionAssets: () => sceneHandle.waitReady(),
+    renderPaperSheetCanvas,
+    setPaperSheetCanvases: (canvases) => {
+      if (disposed || !Array.isArray(canvases) || canvases.length === 0) return;
+      cardDeckGeneration += 1;
+      companionLoadError = null;
+      const nextTex = createPaperTextureArrayFromCanvases(device, canvases, `${label}@canvas-sheets`);
+      const prevTex = cardAtlasTex;
+      cardAtlasTex = nextTex;
+      if (prevTex) prevTex.destroy();
+      if (sceneTex) {
+        sceneTexBindGroup = device.createBindGroup({
+          layout: sceneTexLayout,
+          entries: [
+            { binding: 0, resource: sceneSampler },
+            { binding: 1, resource: sceneTex.createView() },
+            { binding: 2, resource: (meshFrontTex || sharedDummyTex).createView() },
+            { binding: 3, resource: (meshBackTex || sharedDummyTex).createView() },
+            { binding: 4, resource: (meshIdTex || sharedDummyTex).createView() },
+            { binding: 5, resource: radianceVolumeTex.createView() },
+            {
+              binding: 6,
+              resource: cardAtlasTex.createView({ dimension: "2d-array" }),
+            },
+          ],
+        });
+      }
+      paintLagopusTree();
+    },
     replaceCardDeck: (deckSpec) => {
       if (disposed || !deckSpec) return;
       cardDeckGeneration += 1;
@@ -2126,6 +2162,7 @@ if (typeof window !== "undefined") {
   window.__lagopusSetSsaa = setSsaaConfig;
   window.__lagopusGetSsaa = getSsaaConfig;
   window.__lagopusWaitSceneReady = waitActiveSceneReady;
+  window.__lagopusWaitCompanionAssets = waitActiveSceneReady;
   window.__lagopusWaitGpuIdle = waitGpuIdle;
   window.__lagopusPauseLoop = () => {
     const wasRunning = animRunning;

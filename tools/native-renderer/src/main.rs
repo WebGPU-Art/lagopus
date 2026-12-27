@@ -47,8 +47,8 @@ Rendering Options:
   --raw-stdout           Stream raw planar yuv420p10le frames to stdout instead of spawning ffmpeg
 
 Desktop Smoothness & GPU Pacing:
-  --tile-bands <1..32>   Horizontal Scissor bands per 4K/8K frame with Metal fence pacing [default: 4]
-  --yield-ms <ms>        Optional millisecond pause between bands [default: 0]
+  --tile-bands <0..64>   Horizontal Scissor bands per frame (0 = auto TBDR-optimal: 16 at 8K, 10 at 4K) [default: 0]
+  --yield-ms <ms>        Pause in ms between bands (0 = auto adaptive yield for WindowServer) [default: 0]
   --fg-qos               Disable macOS QOS_CLASS_UTILITY background GPU scheduling"
     );
 }
@@ -98,7 +98,7 @@ fn run() -> Result<(), String> {
     let mut audio_wav: Option<PathBuf> = None;
     let mut out_path: Option<PathBuf> = None;
     let mut raw_stdout = false;
-    let mut tile_bands = 4u32;
+    let mut tile_bands = 0u32;
     let mut yield_ms = 0u64;
     let mut background_qos = true;
     let mut cam_pos: Option<[f32; 3]> = None;
@@ -199,7 +199,7 @@ fn run() -> Result<(), String> {
                 tile_bands = next_val(&mut i, a)?
                     .parse::<u32>()
                     .map_err(|e| format!("Invalid --tile-bands: {e}"))?
-                    .clamp(1, 32);
+                    .clamp(0, 64);
             }
             "--yield-ms" => {
                 yield_ms = next_val(&mut i, a)?

@@ -3,6 +3,7 @@
 .calcit-error.cirru
 
 js-out/
+js-out-webxr/
 node_modules
 node_modules/
 dist/

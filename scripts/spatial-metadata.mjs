@@ -62,7 +62,11 @@ function makeFullBox(type, version, flags, body) {
  */
 export function buildSpatialMediaBoxes({
   mode = "vr180",
-  stereo = mode === "vr180" ? "left-right" : mode === "vr360" ? "top-bottom" : "mono",
+  stereo = mode === "vr180" || mode === "spatial"
+    ? "left-right"
+    : mode === "vr360"
+      ? "top-bottom"
+      : "mono",
   yawDeg = 0,
   pitchDeg = 0,
   rollDeg = 0,
@@ -76,6 +80,11 @@ export function buildSpatialMediaBoxes({
   // 1. st3d FullBox (13 bytes)
   const st3dBody = Buffer.from([stereoCode]);
   const st3d = makeFullBox("st3d", 0, 0, st3dBody);
+
+  // Rectilinear Side-by-Side 3D (`spatial`): emit ONLY `st3d` without spherical `sv3d` projection!
+  if (mode === "spatial" || mode === "sbs-rectilinear") {
+    return st3d;
+  }
 
   // 2. sv3d Container Box -> svhd + proj(prhd + equi)
   const srcBytes = Buffer.from(`${metadataSource}\0`, "utf8");
@@ -598,9 +607,9 @@ function collectVrMp4Files(dir) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   if (args.length === 0 || args.includes("-h") || args.includes("--help")) {
-    console.log(`Lagopus ISO-BMFF Spatial Media Metadata Injector (YouTube VR / Quest / DeoVR)
+    console.log(`Lagopus ISO-BMFF Spatial Media Metadata Injector (YouTube VR / Quest / DeoVR / Spatial 3D)
 Usage:
-  node scripts/spatial-metadata.mjs --mode <vr180|vr360|360-mono> <input.mp4> [output.mp4]
+  node scripts/spatial-metadata.mjs --mode <vr180|vr360|spatial|360-mono> <input.mp4> [output.mp4]
   node scripts/spatial-metadata.mjs --inspect <file.mp4>
   node scripts/spatial-metadata.mjs --batch-exports [exportsDir]`);
     process.exit(0);
@@ -639,5 +648,6 @@ Usage:
   }
   const output = positional[1] || input;
   const res = injectSpatialMetadataFile(input, output, { mode });
-  console.log(`✓ Injected ${mode.toUpperCase()} Spatial Media metadata (st3d + sv3d, +${res.deltaBytes}B): ${output}`);
+  const boxDesc = mode === "spatial" || mode === "sbs-rectilinear" ? "st3d rectilinear SBS" : "st3d + sv3d";
+  console.log(`✓ Injected ${mode.toUpperCase()} Spatial Media metadata (${boxDesc}, +${res.deltaBytes}B): ${output}`);
 }

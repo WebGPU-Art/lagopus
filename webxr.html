@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Lagopus WebXR · 三维魔方与视网膜卡片 6DoF 空间讲堂</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --glass-bg: rgba(14, 22, 38, 0.78);
+      --glass-border: rgba(125, 211, 252, 0.24);
+      --accent: #38bdf8;
+      --accent-strong: #2563eb;
+      --text-main: #f1f5f9;
+      --text-sub: #94a3b8;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #060911;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
+      color: var(--text-main);
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #webxr-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      touch-action: none;
+    }
+    .hud-panel {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      width: min(390px, calc(100vw - 32px));
+      max-height: calc(100vh - 32px);
+      overflow-y: auto;
+      padding: 16px 18px;
+      border-radius: 20px;
+      background: var(--glass-bg);
+      border: 1px solid var(--glass-border);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.52);
+      z-index: 10;
+    }
+    .hud-panel.collapsed .hud-body {
+      display: none;
+    }
+    .hud-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .hud-title {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+      margin: 0;
+    }
+    .hud-badge {
+      font-size: 11px;
+      font-weight: 700;
+      color: #7dd3fc;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      padding: 3px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .collapse-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      color: var(--text-main);
+      border-radius: 10px;
+      padding: 4px 9px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .status-banner {
+      margin-top: 10px;
+      padding: 8px 11px;
+      border-radius: 12px;
+      background: rgba(30, 41, 59, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      font-size: 12px;
+      line-height: 1.45;
+      color: #cbd5e1;
+    }
+    .xr-launch-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .xr-cta {
+      padding: 11px 14px;
+      border-radius: 14px;
+      border: 1px solid rgba(125, 211, 252, 0.42);
+      background: linear-gradient(135deg, rgba(37, 99, 235, 0.72), rgba(14, 165, 233, 0.62));
+      color: #ffffff;
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.12s ease, filter 0.12s ease;
+    }
+    .xr-cta.secondary {
+      background: rgba(30, 41, 59, 0.85);
+      border-color: rgba(148, 163, 184, 0.35);
+      font-weight: 600;
+    }
+    .xr-cta.ready {
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.38);
+    }
+    .xr-cta:active { transform: scale(0.98); }
+    .section-label {
+      margin: 13px 0 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--text-sub);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .mode-row, .action-row, .wca-row, .pill-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .xr-pill, .mini-btn {
+      padding: 6px 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      background: rgba(30, 41, 59, 0.75);
+      color: #e2e8f0;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .xr-pill.active, .mini-btn.active {
+      background: rgba(37, 99, 235, 0.68);
+      border-color: #7dd3fc;
+      color: #ffffff;
+    }
+    .slider-row {
+      display: grid;
+      grid-template-columns: 76px 1fr 46px;
+      align-items: center;
+      gap: 8px;
+      margin-top: 7px;
+      font-size: 12px;
+      color: #cbd5e1;
+    }
+    .slider-row input[type="range"] {
+      width: 100%;
+      accent-color: #38bdf8;
+    }
+    .hint-foot {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(148, 163, 184, 0.16);
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: var(--text-sub);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="webxr-canvas"></canvas>
+
+  <aside class="hud-panel" id="hud-panel">
+    <div class="hud-header">
+      <div>
+        <h1 class="hud-title">三维魔方 · WebXR 6DoF 空间讲堂</h1>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <span class="hud-badge">~40 PPD · 90Hz</span>
+        <button type="button" class="collapse-btn" id="btn-collapse" onclick="document.getElementById('hud-panel').classList.toggle('collapsed')">收起</button>
+      </div>
+    </div>
+
+    <div class="hud-body">
+      <div class="status-banner" id="xr-status-banner">正在初始化 WebGL2 + WebXR 6DoF 空间管线...</div>
+
+      <div class="xr-launch-grid">
+        <button type="button" class="xr-cta" id="btn-enter-ar">进入混合现实 AR (透视房间 · 推荐)</button>
+        <button type="button" class="xr-cta secondary" id="btn-enter-vr">进入沉浸暗场 VR (90Hz 剧院穹顶)</button>
+      </div>
+
+      <div class="section-label">数据源模式对比（纯矢量脚本 vs 全程旁白）</div>
+      <div class="mode-row">
+        <button type="button" class="mini-btn active" id="btn-mode-deck">&lt;50KB 矢量交互卡片 (6 幕)</button>
+        <button type="button" class="mini-btn" id="btn-mode-lecture">20.6m 全程语音讲堂 (~21MB)</button>
+      </div>
+
+      <div class="section-label">空间章节卡片（Calcit 声明式驱动）</div>
+      <div class="pill-grid" id="chapter-pills"></div>
+
+      <div class="section-label">实时手动拨魔方（支持点击 3D 卡片胶囊或键盘 R/U/F/L/D/B）</div>
+      <div class="wca-row">
+        <button type="button" class="mini-btn" data-wca-move="R">R</button>
+        <button type="button" class="mini-btn" data-wca-move="R'">R'</button>
+        <button type="button" class="mini-btn" data-wca-move="U">U</button>
+        <button type="button" class="mini-btn" data-wca-move="U'">U'</button>
+        <button type="button" class="mini-btn" data-wca-move="F">F</button>
+        <button type="button" class="mini-btn" data-wca-move="F'">F'</button>
+        <button type="button" class="mini-btn" data-wca-move="L">L</button>
+        <button type="button" class="mini-btn" data-wca-move="L'">L'</button>
+        <button type="button" class="mini-btn" data-wca-move="D">D</button>
+        <button type="button" class="mini-btn" data-wca-move="D'">D'</button>
+        <button type="button" class="mini-btn" data-wca-move="B">B</button>
+        <button type="button" class="mini-btn" data-wca-move="B'">B'</button>
+        <button type="button" class="mini-btn" data-wca-move="R U R' U'">R U R' U'</button>
+        <button type="button" class="mini-btn" id="btn-reset-cube">↺ 复原魔方</button>
+      </div>
+
+      <div class="section-label">空间透视与人机工学距离</div>
+      <div class="slider-row">
+        <span>拆解炸开</span>
+        <input type="range" id="slider-explode" min="0" max="100" value="72" />
+        <span id="val-explode">72%</span>
+      </div>
+      <div class="slider-row">
+        <span>X光透视</span>
+        <input type="range" id="slider-xray" min="0" max="100" value="52" />
+        <span id="val-xray">52%</span>
+      </div>
+      <div class="slider-row">
+        <span>悬浮距离</span>
+        <input type="range" id="slider-dist" min="85" max="240" value="102" />
+        <span id="val-dist">1.02m</span>
+      </div>
+
+      <div class="action-row" style="margin-top:10px;">
+        <button type="button" class="mini-btn" id="btn-play-toggle">⏸ 暂停演示</button>
+        <button type="button" class="mini-btn" id="btn-recenter">🎯 重置正前方</button>
+      </div>
+
+      <div class="hint-foot">
+        • <b>Vision Pro 手势</b>：进入 AR/VR 后，<b>注视下方 3D 悬浮控制坞并双指捏合</b>即可切章节/炸开/透视；<b>对着魔方捏合拖拽</b>可凌空旋转魔方，把头凑近 30cm 可无限清晰观察内部铜轴与公式角标。<br/>
+        • <b>桌面预览</b>：左键拖拽旋转魔方，Shift+拖拽环绕相机，滚轮缩放，也可直接点击画面下方的 3D 空间按钮坞。
+      </div>
+    </div>
+  </aside>
+
+  <script type="module" src="./webxr-main.mjs"></script>
+</body>
+</html>

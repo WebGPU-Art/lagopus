@@ -1337,6 +1337,16 @@ pub fn load_demo_card_and_companion_assets(
                 &format!("{clean_id}@pinned-deck"),
             ))
         }
+    } else if sheets_lgpa_path.is_file() {
+        let raw = fs::read(&sheets_lgpa_path)
+            .map_err(|e| format!("Failed reading {}: {e}", sheets_lgpa_path.display()))?;
+        let atlas = decode_lgpa_rle(&raw)?;
+        Some(upload_mipmapped_card_atlas(
+            device,
+            queue,
+            &atlas,
+            &format!("{clean_id}@sheet-atlas"),
+        ))
     } else if cards_json_primary.is_file() {
         let src = fs::read_to_string(&cards_json_primary)
             .map_err(|e| format!("Failed reading {}: {e}", cards_json_primary.display()))?;
@@ -1356,16 +1366,6 @@ pub fn load_demo_card_and_companion_assets(
             queue,
             &atlas,
             &format!("{clean_id}@card-deck"),
-        ))
-    } else if sheets_lgpa_path.is_file() {
-        let raw = fs::read(&sheets_lgpa_path)
-            .map_err(|e| format!("Failed reading {}: {e}", sheets_lgpa_path.display()))?;
-        let atlas = decode_lgpa_rle(&raw)?;
-        Some(upload_mipmapped_card_atlas(
-            device,
-            queue,
-            &atlas,
-            &format!("{clean_id}@sheet-atlas"),
         ))
     } else {
         None
